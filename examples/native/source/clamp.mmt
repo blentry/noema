@@ -1,0 +1,22 @@
+namespace http://noema.local/examples❚
+import arith http://noema.local/arith❚
+theory Clamp : http://cds.omdoc.org/urtheories?LF =
+ include arith?Ints_Core ❙
+ pre : Int ⟶ Int ⟶ Int ⟶ Bool ❘ = [x : Int, lo : Int, hi : Int] int_le lo hi ❙
+ body : Int ⟶ Int ⟶ Int ⟶ Int ❘ = [x : Int, lo : Int, hi : Int] ite (int_lt x lo) lo (ite (int_gt x hi) hi x) ❙
+ post : Int ⟶ Int ⟶ Int ⟶ Int ⟶ Bool ❘ = [x : Int, lo : Int, hi : Int, result : Int] int_eq result (body x lo hi) ❙
+❚
+theory Instance : http://cds.omdoc.org/urtheories?LF =
+ include ?Clamp ❙
+ bound : Int ⟶ Bool ❘ = [h : Int] int_eq (int_add h 3) 10 ❙
+ domain : Int ⟶ Bool ❘ = [x : Int] true ❙
+ instance_post : Int ⟶ Int ⟶ Bool ❘ = [x : Int, result : Int] int_eq result (body x 3 7) ❙
+❚
+theory Conditional : http://cds.omdoc.org/urtheories?LF =
+ include arith?Ints_Core ❙
+ pre : Int ⟶ Bool ❘ = [x : Int] and (int_le 0 x) (int_le x 5) ❙
+ body : Int ⟶ Int ❘ = [x : Int] x ❙
+ post : Int ⟶ Int ⟶ Bool ❘ = [x : Int, result : Int] int_eq x result ❙
+ upper : Int ⟶ Bool ❘ = [x : Int] int_le x 7 ❙
+ lower : Int ⟶ Bool ❘ = [x : Int] int_ge x -2 ❙
+❚

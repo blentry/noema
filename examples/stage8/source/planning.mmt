@@ -1,0 +1,15 @@
+namespace http://noema.local/stage8❚
+import core http://noema.local/arith❚
+theory Planning : http://cds.omdoc.org/urtheories?LF =
+ include core?Ints_Core ❙
+ all_inputs : Int ⟶ Bool ❘ = [x : Int] true ❙
+ sum_constraint : Int ⟶ Int ⟶ Bool ❘ = [p : Int, q : Int] int_eq (int_add p q) 7 ❙
+ difference_constraint : Int ⟶ Int ⟶ Bool ❘ = [p : Int, q : Int] int_eq (int_sub p q) 1 ❙
+ identity : Int ⟶ Int ⟶ Bool ❘ = [x : Int, result : Int] int_eq result x ❙
+ absolute : Int ⟶ Int ⟶ Bool ❘ = [x : Int, result : Int]
+   and (int_ge result 0)
+       (or (int_eq result x) (int_eq result (int_sub 0 x))) ❙
+ shifted_absolute : Int ⟶ Int ⟶ Int ⟶ Int ⟶ Bool ❘ =
+   [x : Int, p : Int, q : Int, result : Int]
+   int_eq result (int_add (ite (int_lt x p) (int_sub p x) (int_sub x p)) q) ❙
+❚

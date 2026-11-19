@@ -1,0 +1,27 @@
+{
+  "goal": {
+    "question": "Return an integer clamped to [3,7].",
+    "formal_target": "http://noema.local/targets?Clamp37?required",
+    "formal_domain": "http://noema.local/targets?Clamp37?domain",
+    "interpretation_basis": "explicit_formal_target"
+  },
+  "context": {
+    "domain": "mathematical integers",
+    "object": "pure total integer function"
+  },
+  "query": {
+    "operation": "adopt",
+    "theory": "http://noema.local/targets?Clamp37",
+    "precondition_ref": "http://noema.local/targets?Clamp37?domain",
+    "postcondition_ref": "http://noema.local/targets?Clamp37?required",
+    "archives": [
+      {
+        "path": "adoption",
+        "sources": [
+          "source/targets.mmt"
+        ]
+      }
+    ],
+    "name": "clamp37"
+  }
+}

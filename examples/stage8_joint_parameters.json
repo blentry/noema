@@ -1,0 +1,43 @@
+{
+  "goal": {
+    "question": "Construct the shifted absolute-value function from the declared constraints."
+  },
+  "context": {
+    "object": "pure total integer function",
+    "domain": "mathematical integers"
+  },
+  "autonomous": {
+    "inputs": ["x"],
+    "output": "result",
+    "parameters": {"p": null, "q": null},
+    "properties": [
+      {
+        "ref": "http://noema.local/stage8?Planning?shifted_absolute",
+        "arguments": ["x", "p", "q", "result"]
+      }
+    ],
+    "domain": [
+      {
+        "ref": "http://noema.local/stage8?Planning?all_inputs",
+        "arguments": ["x"]
+      }
+    ],
+    "facts": [
+      {
+        "ref": "http://noema.local/stage8?Planning?sum_constraint",
+        "arguments": ["p", "q"]
+      },
+      {
+        "ref": "http://noema.local/stage8?Planning?difference_constraint",
+        "arguments": ["p", "q"]
+      }
+    ],
+    "archives": [
+      {
+        "path": "stage8",
+        "sources": ["source/planning.mmt"]
+      }
+    ],
+    "name": "shifted_absolute"
+  }
+}

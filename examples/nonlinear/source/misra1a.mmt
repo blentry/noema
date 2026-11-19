@@ -1,0 +1,15 @@
+namespace http://noema.local/nonlinear❚
+import q http://noema.local/quantities❚
+theory Misra1a : http://cds.omdoc.org/urtheories?LF =
+ include q?Core ❙
+ pressure_dimension : Dimension ❙
+ volume_dimension : Dimension ❙
+ pressure_kind : QuantityKind ❘ = quantity_kind pressure_dimension ❙
+ volume_kind : QuantityKind ❘ = quantity_kind volume_dimension ❙
+ pressure_coordinate_unit : Unit ❘ = unit pressure_kind (rat 1 1) (rat 0 1) ❙
+ volume_coordinate_unit : Unit ❘ = unit volume_kind (rat 1 1) (rat 0 1) ❙
+ pressure_coordinate : Port ❘ = port pressure_kind pressure_coordinate_unit point ❙
+ volume_coordinate : Port ❘ = port volume_kind volume_coordinate_unit point ❙
+ dental_adsorption_study : Subject ❙
+ published_study_conditions : Environment ❙
+❚

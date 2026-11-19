@@ -1,0 +1,26 @@
+{
+  "goal": {
+    "question": "Solve the declared integer equation.",
+    "formal_target": "http://noema.local/examples?Instance?bound",
+    "interpretation_basis": "explicit_formal_target"
+  },
+  "context": {
+    "domain": "mathematical integers",
+    "object": "pure total integer expressions"
+  },
+  "query": {
+    "operation": "equation",
+    "theory": "http://noema.local/examples?Instance",
+    "name": "native_equation",
+    "archives": [
+      {
+        "path": "native",
+        "sources": [
+          "source/clamp.mmt"
+        ]
+      }
+    ],
+    "conditions": [],
+    "equation_ref": "http://noema.local/examples?Instance?bound"
+  }
+}

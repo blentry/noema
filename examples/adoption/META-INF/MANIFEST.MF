@@ -1,0 +1,3 @@
+id: Noema/adoption-targets
+dependencies: Noema/core,MMT/urtheories
+content-base: http://noema.local/targets

@@ -1,0 +1,23 @@
+namespace http://noema.local/arith❚
+import noema scala://noema❚
+theory Ints_Core : http://cds.omdoc.org/urtheories?LF =
+  include ?QF_Syntax ❙
+  rule noema?IntegerLiteral ❙
+  true : Bool ❙
+  false : Bool ❙
+  not : Bool ⟶ Bool ❙
+  and : Bool ⟶ Bool ⟶ Bool ❙
+  or : Bool ⟶ Bool ⟶ Bool ❙
+  implies : Bool ⟶ Bool ⟶ Bool ❙
+  ite : Bool ⟶ Int ⟶ Int ⟶ Int ❙
+  bool_ite : Bool ⟶ Bool ⟶ Bool ⟶ Bool ❙
+  bool_eq : Bool ⟶ Bool ⟶ Bool ❙
+  int_eq : Int ⟶ Int ⟶ Bool ❙
+  int_lt : Int ⟶ Int ⟶ Bool ❙
+  int_le : Int ⟶ Int ⟶ Bool ❙
+  int_gt : Int ⟶ Int ⟶ Bool ❙
+  int_ge : Int ⟶ Int ⟶ Bool ❙
+  int_add : Int ⟶ Int ⟶ Int ❙
+  int_sub : Int ⟶ Int ⟶ Int ❙
+  int_mul : Int ⟶ Int ⟶ Int ❙
+❚

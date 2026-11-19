@@ -1,0 +1,12 @@
+namespace http://noema.local/targets❚
+import arith http://noema.local/arith❚
+theory Clamp37 : http://cds.omdoc.org/urtheories?LF =
+ include arith?Ints_Core ❙
+ domain : Int ⟶ Bool ❘ = [value : Int] true ❙
+ required : Int ⟶ Int ⟶ Bool ❘ = [value : Int, answer : Int] and (implies (int_lt value 3) (int_eq answer 3)) (and (implies (and (int_le 3 value) (int_le value 7)) (int_eq answer value)) (implies (int_gt value 7) (int_eq answer 7))) ❙
+❚
+theory Identity : http://cds.omdoc.org/urtheories?LF =
+ include arith?Ints_Core ❙
+ domain : Int ⟶ Bool ❘ = [value : Int] and (int_le 0 value) (int_le value 5) ❙
+ required : Int ⟶ Int ⟶ Bool ❘ = [value : Int, answer : Int] int_eq answer value ❙
+❚

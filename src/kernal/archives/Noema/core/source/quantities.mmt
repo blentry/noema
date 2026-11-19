@@ -1,0 +1,23 @@
+namespace http://noema.local/quantities❚
+import arith http://noema.local/arith❚
+theory Core : http://cds.omdoc.org/urtheories?LF =
+ include arith?Ints_Core ❙
+ Real : type ❙
+ rat : Int ⟶ Int ⟶ Real ❙
+ Dimension : type ❙
+ QuantityKind : type ❙
+ QuantityRole : type ❙
+ Unit : type ❙
+ Port : type ❙
+ Subject : type ❙
+ Environment : type ❙
+ AffineModel : type ❙
+ ExponentialModel : type ❙
+ quantity_kind : Dimension ⟶ QuantityKind ❙
+ point : QuantityRole ❙
+ difference : QuantityRole ❙
+ unit : QuantityKind ⟶ Real ⟶ Real ⟶ Unit ❙
+ port : QuantityKind ⟶ Unit ⟶ QuantityRole ⟶ Port ❙
+ affine : Port ⟶ Port ⟶ Subject ⟶ Environment ⟶ Real ⟶ Real ⟶ Real ⟶ Real ⟶ AffineModel ❙
+ exponential_saturation : Port ⟶ Port ⟶ Subject ⟶ Environment ⟶ Real ⟶ Real ⟶ Real ⟶ Real ⟶ ExponentialModel ❙
+❚

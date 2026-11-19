@@ -1,0 +1,36 @@
+{
+  "goal": {
+    "question": "Construct the declared integer function.",
+    "formal_target": "http://noema.local/examples?Instance?instance_post",
+    "interpretation_basis": "explicit_formal_target",
+    "formal_domain": "http://noema.local/examples?Instance?domain"
+  },
+  "context": {
+    "domain": "mathematical integers",
+    "object": "pure total integer expressions"
+  },
+  "query": {
+    "operation": "organize",
+    "theory": "http://noema.local/examples?Instance",
+    "name": "native_organized_clamp",
+    "archives": [
+      {
+        "path": "native",
+        "sources": [
+          "source/clamp.mmt"
+        ]
+      }
+    ],
+    "conditions": [],
+    "precondition_ref": "http://noema.local/examples?Instance?domain",
+    "postcondition_ref": "http://noema.local/examples?Instance?instance_post",
+    "equation_ref": "http://noema.local/examples?Instance?bound",
+    "function_ref": "http://noema.local/examples?Clamp?body",
+    "source_precondition_ref": "http://noema.local/examples?Clamp?pre",
+    "solution_parameter": "hi",
+    "bindings": {
+      "lo": "3"
+    },
+    "source_postcondition_ref": "http://noema.local/examples?Clamp?post"
+  }
+}

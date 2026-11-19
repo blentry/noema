@@ -1,0 +1,11 @@
+namespace http://noema.local/knowledge❚
+import arith http://noema.local/arith❚
+theory Range : http://cds.omdoc.org/urtheories?LF =
+ include arith?Ints_Core ❙
+ permitted : Int ⟶ Int ⟶ Int ⟶ Bool ❘ = [z : Int, minimum : Int, maximum : Int] int_le minimum maximum ❙
+ constrain : Int ⟶ Int ⟶ Int ⟶ Int ❘ = [z : Int, minimum : Int, maximum : Int] ite (int_lt z minimum) minimum (ite (int_gt z maximum) maximum z) ❘
+ tag http://noema.local/discovery?Contract?integer_function ❘
+ link http://noema.local/discovery?Contract?precondition http://noema.local/knowledge?Range?permitted ❘
+ link http://noema.local/discovery?Contract?postcondition http://noema.local/knowledge?Range?guaranteed ❙
+ guaranteed : Int ⟶ Int ⟶ Int ⟶ Int ⟶ Bool ❘ = [z : Int, minimum : Int, maximum : Int, y : Int] int_eq y (constrain z minimum maximum) ❙
+❚

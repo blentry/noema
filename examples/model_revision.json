@@ -1,0 +1,46 @@
+{
+  "goal": {
+    "question": "Research a forward affine response model and evaluate it on the separate finite validation material.",
+    "interpretation_basis": "The structured quantity ports, illustrative object, laboratory, domain and finite material tolerance define this target.",
+    "acceptable_evidence": ["method_support", "empirical_support"]
+  },
+  "context": {
+    "object": "Illustrative sensor A; no actual sensor is measured.",
+    "environment": "Stipulated laboratory example."
+  },
+  "quantity": {
+    "input_port": "http://noema.local/measurement?Types?kelvin_point",
+    "output_port": "http://noema.local/measurement?Types?kelvin_point",
+    "subject": "http://noema.local/measurement?Types?sensor_A",
+    "environment": "http://noema.local/measurement?Types?laboratory",
+    "domain": ["273.15", "275.15"],
+    "claim": "sample_agreement",
+    "archives": [{"path": "quantity/target", "sources": ["source/target.mmt"]}],
+    "validation": {"tolerance": "0.01", "require_measured": false},
+    "output_range": ["274.15", "278.15"],
+    "development": [{
+      "batch_id": "development", "path": "model_revision/development.csv",
+      "input_port": "http://noema.local/measurement?Types?celsius_point",
+      "output_port": "http://noema.local/measurement?Types?celsius_point",
+      "subject": "http://noema.local/measurement?Types?sensor_A",
+      "environment": "http://noema.local/measurement?Types?laboratory",
+      "origin": "synthetic", "purpose": "calibration",
+      "source": "Authored exact arithmetic example, not measurements.",
+      "used_for_model_building": true,
+      "reference_uncertainty": "negligible",
+      "reference_uncertainty_basis": "Coordinates are stipulated exact for this synthetic example."
+    }],
+    "final_validation": [{
+      "batch_id": "validation", "path": "model_revision/validation.csv",
+      "input_port": "http://noema.local/measurement?Types?celsius_point",
+      "output_port": "http://noema.local/measurement?Types?celsius_point",
+      "subject": "http://noema.local/measurement?Types?sensor_A",
+      "environment": "http://noema.local/measurement?Types?laboratory",
+      "origin": "synthetic", "purpose": "validation",
+      "source": "Separate synthetic evaluation rows; no statistical independence or real sensor validation claimed.",
+      "used_for_model_building": false,
+      "reference_uncertainty": "negligible",
+      "reference_uncertainty_basis": "Coordinates are stipulated exact for this synthetic example."
+    }]
+  }
+}

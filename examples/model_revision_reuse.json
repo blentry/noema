@@ -1,0 +1,23 @@
+{
+  "goal": {
+    "question": "Analyze the previously researched nominal model on a new subdomain, fixing its point estimates explicitly.",
+    "interpretation_basis": "The structured target requests model-internal analysis, not total measurement uncertainty."
+  },
+  "context": {"object": "Illustrative sensor A", "environment": "Stipulated laboratory"},
+  "quantity": {
+    "input_port": "http://noema.local/measurement?Types?kelvin_point",
+    "output_port": "http://noema.local/measurement?Types?kelvin_point",
+    "subject": "http://noema.local/measurement?Types?sensor_A",
+    "environment": "http://noema.local/measurement?Types?laboratory",
+    "domain": ["273.65", "274.65"], "claim": "model_analysis",
+    "archives": [{"path": "quantity/target", "sources": ["source/target.mmt"]}],
+    "output_range": ["275.15", "277.15"],
+    "uncertainty": {
+      "means": ["274.15", "0"], "covariance": [["0.04", "0"], ["0", "0.01"]],
+      "input_support": ["273.65", "274.65"],
+      "support_basis": "The illustrative input is stipulated bounded in this interval.",
+      "source": "Given moments of the model input and additive discrepancy, excluding parameter-estimation uncertainty.",
+      "coefficient_treatment": "fixed_estimates"
+    }
+  }
+}

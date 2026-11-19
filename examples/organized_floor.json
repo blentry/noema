@@ -1,0 +1,204 @@
+{
+  "goal": {
+    "question": "Construct a function returning the greater of its integer input and the unique integer threshold determined by 2q=-6."
+  },
+  "context": {
+    "domain": "mathematical integers"
+  },
+  "declarations": [
+    {
+      "local_id": "function_spec",
+      "kind": "knowledge",
+      "content": {
+        "family": "int_function_v1",
+        "name": "floor_at",
+        "parameters": [
+          "x",
+          "t"
+        ],
+        "precondition": {
+          "op": "bool",
+          "value": true
+        },
+        "postcondition": {
+          "op": "eq",
+          "args": [
+            {
+              "op": "var",
+              "name": "result"
+            },
+            {
+              "op": "ite",
+              "args": [
+                {
+                  "op": "lt",
+                  "args": [
+                    {
+                      "op": "var",
+                      "name": "x"
+                    },
+                    {
+                      "op": "var",
+                      "name": "t"
+                    }
+                  ]
+                },
+                {
+                  "op": "var",
+                  "name": "t"
+                },
+                {
+                  "op": "var",
+                  "name": "x"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "local_id": "primitives",
+      "kind": "knowledge",
+      "content": {
+        "family": "int_function_grammar_v1",
+        "operators": [
+          "ite",
+          "lt",
+          "gt"
+        ],
+        "integer_constants": []
+      }
+    },
+    {
+      "local_id": "equation_spec",
+      "kind": "knowledge",
+      "content": {
+        "family": "integer_equation_v1",
+        "symbol": "q",
+        "domain": "Integers",
+        "lhs": {
+          "op": "mul",
+          "args": [
+            {
+              "op": "int",
+              "decimal": "2"
+            },
+            {
+              "op": "var",
+              "name": "q"
+            }
+          ]
+        },
+        "rhs": {
+          "op": "int",
+          "decimal": "-6"
+        }
+      }
+    },
+    {
+      "local_id": "spec",
+      "kind": "knowledge",
+      "content": {
+        "family": "int_function_v1",
+        "name": "floor_instance",
+        "parameters": [
+          "x"
+        ],
+        "precondition": {
+          "op": "bool",
+          "value": true
+        },
+        "postcondition": {
+          "op": "eq",
+          "args": [
+            {
+              "op": "var",
+              "name": "result"
+            },
+            {
+              "op": "ite",
+              "args": [
+                {
+                  "op": "lt",
+                  "args": [
+                    {
+                      "op": "var",
+                      "name": "x"
+                    },
+                    {
+                      "op": "int",
+                      "decimal": "-3"
+                    }
+                  ]
+                },
+                {
+                  "op": "int",
+                  "decimal": "-3"
+                },
+                {
+                  "op": "var",
+                  "name": "x"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "local_id": "interpretation",
+      "kind": "semantic_relation",
+      "relation_type": "operational_definition",
+      "explanation": "The final specification defines the requested integer threshold function.",
+      "participants": [
+        {
+          "role": "goal",
+          "ref": {
+            "local_id": "$goal"
+          }
+        },
+        {
+          "role": "spec",
+          "ref": {
+            "local_id": "spec"
+          }
+        }
+      ]
+    },
+    {
+      "local_id": "binding",
+      "kind": "knowledge",
+      "content": {
+        "family": "integer_parameter_mapping_v1",
+        "equation_symbol": "q",
+        "solution_parameter": "t",
+        "fixed_bindings": {}
+      }
+    }
+  ],
+  "root_input": {
+    "family": "equation_bound_function_v1",
+    "refs": {
+      "spec": {
+        "local_id": "spec"
+      },
+      "function_spec": {
+        "local_id": "function_spec"
+      },
+      "primitives": {
+        "local_id": "primitives"
+      },
+      "equation_spec": {
+        "local_id": "equation_spec"
+      },
+      "binding": {
+        "local_id": "binding"
+      },
+      "interpretation": {
+        "local_id": "interpretation"
+      }
+    },
+    "assumption_refs": []
+  }
+}
