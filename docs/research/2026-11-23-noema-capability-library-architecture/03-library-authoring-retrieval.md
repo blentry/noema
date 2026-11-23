@@ -1,50 +1,43 @@
 # 03 能力库、成果入库与检索
 
-外部 AI 提交目标后，Noema 在本地十万条英文条目中寻找适用的整份配方，也查找能补足目标的独立模块。作者只需说明条目做什么、需要什么、能交付什么。新项目可以按这些事实找到它。[交互契约](08-protocol-api.md) · [组合与否定的范围](04-planning-gaps-composition.md)
+外部 AI 提交目标后，Noema 在当前权限允许的库快照内搜索能力、资料、转换及派生模板，按可访问的引用检查推导能否嵌入。作者说明能力的输入、输出、契约、效果和适用域。检索用于发现候选，连接检查与判断状态决定能否使用。[对外协议](08-protocol-api.md) · [规划和复用](04-planning-gaps-composition.md)
 
-## 条目与身份
+## 条目种类和内容身份
 
-条目信封使用英文。所有发布项共享 `id`、`version`、`kind`、`title`、`summary`、`scope`、`provenance_ref`、`license`、`redistribution`、`judgment_refs` 和 `payload`。固定 `schema = noema.entry/1`。作用域写明 `applies_to` 并列出可检查的 `conditions`。引用均指向具体版本或不可变内容。产品的来源、许可和审核结果可按引用展开。[条目 Schema](schemas/entry.schema.json)
+所有 entry 使用统一信封，entry.kind 仅为 capability、content、adapter。Goal、Method、Derivation、Template 和 Package 使用各自的语义命名空间，不参与 entry.kind 枚举。Template 是推导的派生视图。schema 与 payload 的机器契约见 [entry.schema.json](schemas/entry.schema.json)。
 
-| kind | payload 与可复用对象 |
+| kind | 可复用对象 |
 |---|---|
-| `content` | 已有文件、元器件表或测量数据。引用原件 `blob_ref`、媒体类型、来源修订和可查找的输出端口。 |
-| `capability` | 可执行模块。声明输入、输出、前置与后置检查、执行器及其摘要、效果、确定性和验收样例。一个 PCB 文件只能支持相应文件用途。布局生成程序还要有可调用入口和测试。 |
-| `adapter` | 有方向的输入、输出、转换实现摘要及适用性验收。 |
-| `recipe` | 可引用的配方图。把通用槽、固定节点、数据依赖和整体验收保存在同一份图中。 |
-| `bundle` | 一组固定的条目摘要和集成检查。领域模板、词表、求解器及规则来自显式安装的包。 |
-| `requirement` | 可重复使用的结构化目标，采用目标 Schema。项目可以直接提交新的目标。 |
+| capability | 叶算子。输入输出端口、契约、绑定、效果、确定性、检查器及验收证据。 |
+| content | 数据集、工程文件、器件资料、模型、来源修订、有效域、媒体类型和摘要。 |
+| adapter | 有方向的端口转换、转换实现、适用条件与一致性测试。 |
 
-概念身份采用 `ncap://namespace/domain/name`，发布使用三段 SemVer。磁盘上的原始字节以 SHA-256 寻址。条目内容采用 RFC 8785 规范 JSON，对 UTF-8 字节计算 `SHA256("noema.entry.v1" || JCS(entry))`，摘要在条目外记录。物理量精确数值采用规范字符串。注册时对同版本异内容返回 `version_conflict`。解析依赖时选满足声明条件的最低允许版本，无法同时满足则报告冲突。冻结快照固化全部版本和摘要。收窄输入、放宽承诺、增加必填端口或扩大执行权限须升主版本。声明兼容性须以接口检查和相应样例为依据。[JCS](https://www.rfc-editor.org/rfc/rfc8785) · [SemVer](https://semver.org/)
+检索卡片从条目与判断生成，不手工维护成第二份真值。能力与资料可以有描述、已审核同义词、领域分类、输入/输出签名、适用限制、许可证、分发规则、实例与引用。用户看见的相似性不能代替结构匹配。
 
-## 从项目交付到下次复用
+entry ID 是概念身份，version 表示发行，digest 标识规范化内容。数值和单位使用规范表示。快照固定可见条目的版本、摘要、包与检索策略。相同 ID、version 若对应不同内容，注册返回版本冲突。新快照不改写旧报告。
 
-**项目产物、库条目和新用途判断分别存储。** 例如把一次设计出的电机驱动板登记为 `content`，它的来源指向该次执行与检查。另一块板可复用的布局流程登记为 `recipe`，由独立的适用条件和样例约束。把板文件直接标为可执行能力会被 Schema 拒绝。[有效板文件](examples/entry/board-artifact.valid.json) · [错误能力条目](examples/entry/board-file-as-capability.invalid.json)
+Package 固定一组条目摘要和集成检查，领域词表、规划方法及检查器随包版本安装。目标可在 goal 命名空间保存为 Goal，或用 noema.goal.template/1 包装可复用的目标声明。它只供目标命名空间按标识读取，并在使用时生成独立的 Goal。[目标模板示例](examples/goal_template/tracking.valid.json)
 
-`visibility` 是发布记录上的值。原始材料默认在 `project`。用户明确选择沉淀后登记为 `personal`，有权访问该个人库的项目就能发现候选。作者根据基线测试、来源、分发权、已知反例和独立检查结果决定是否发布到 `curated`。角色、可见性、可分发权和对某项主张的证据强度各自记录。查找条目以及读取原件、证据、引用详情均须按请求者权限检查。共享包只导出获准分发的传递依赖。规则按具体软件、数据表与模型文件的许可判断。[SPDX 许可标识](https://spdx.dev/learn/handling-license-info/) · [KiCad 分项许可](https://www.kicad.org/about/licenses/) · [W3C PROV](https://www.w3.org/TR/prov-dm/)
+Method 单独索引，只在 discover 的 methods 模式返回，不混入能力卡片列表。[Method Schema](schemas/method.schema.json) · [Package Schema](schemas/package.schema.json)
 
-1. 作者从受限的 `missing_capability` 见证生成条目草稿，补写输入、输出、适用条件和验收样例。只有数据缺失时，可以直接向当前项目提交材料。
-2. 本地单写者将原始字节写入同一文件系统的临时文件，计算摘要，刷新并原子重命名，刷新父目录后开始 SQLite 事务。已有相同摘要时核对长度和内容。
-3. 单次事务验证全部引用可读、必需样例和许可，插入条目及其依赖、作用域、证据、发布范围、来源缺口和幂等响应。使用 `UNIQUE(id,version)` 和 `UNIQUE(caller,request_key)`。同一键同一请求体重试返回原响应，同键换请求体返回 `key_conflict`。发布产生不可变快照。结构索引与 FTS5 更新随事务提交。后台向量索引另有就绪的快照号。
-4. 崩溃若发生在事务前，只留下可在离线维护时回收的无引用字节。事务提交后，重试读取持久化结果。对新快照重新规划并执行缺口所需检查，通过后追加关闭事件。原快照与原报告可读。新用途一律重绑和重验。示例包括同一驱动板在 12 V 项目可用，在 24 V 项目返回电压范围差异。[SQLite 原子提交](https://www.sqlite.org/atomiccommit.html)
+## 推导和模板的形成
 
-## 十万条英文库的发现与检索
+项目产物、库条目、Derivation 和新用途 Judgment 分开保存。单次电路板文件可以登记为 Content。一个通过检查的布局候选子图产生可引用的 Derivation；作者可以从一个或多个实例推导出 Template。模板提供可能的参数化做法，不是可执行能力，也不直接给新用途提供判断。
 
-库的事实由 SQLite 关系表与不可变字节保存。为每份可查询快照记录可见条目及输入、输出、源材料、转换关系。生产者 B-tree 以输出类型及适用对象为首要键，另外索引消费者和依赖。规范术语、英文名称和开发者维护的英文别名按概念 ID 关联。多父分类保存 child/parent 边，发布检查环，浏览按稳定 ID 去重与分页。分类只描述使用方向。库在未知产品名下仍可按所需产物查到模块。[SKOS 概念与层次](https://www.w3.org/TR/skos-reference/)
+发布模板时需能追溯其实例推导、参数替换、side conditions 和检查证据。发布门槛见 [Template Schema](schemas/template.schema.json)。模板发布时至少有一条实例 Derivation，且每项适用条件有检查器证明，或有至少三条不同的有效实例；counterexamples 列表中不可留未处理反例，并须有作者签署。每次实例化都要绑定当前输入、能力版本和验收，并创建本次推导；不继承模板、来源推导或旧项目的保证。
 
-| 通道 | 技术路线与使用规则 |
-|---|---|
-| 结构发现 | 从目标输出查生产者、转换与已登记配方，再查每个输入的来源。确认冲突的用户硬约束和可见范围可排除候选。描述缺字段时保留待确认条件。分类猜测和低相似度只影响先后次序。 |
-| 英文词法 | 建立 FTS5 索引，字段为标题、英文别名、用途、端口摘要。使用 `porter unicode61` 和 BM25。标识符、缩写、连字符技术名称同时保留规范化精确键。多父类别用作导航与排名提示。每路固定窗口取前 100 条，稳定条目 ID 消歧。 |
-| 可选语义 | 采用 BGE-small-en-v1.5 固定发布提交的 ONNX 权重与 tokenizer，ONNX Runtime CPU 离线编码。按模型卡处理查询和文档，CLS pooling、L2 归一化、384 维 float32，批量 32。条目摘要变化时重算相应向量。NumPy 分块精确内积取前 100，十万向量约 146.5 MiB。索引元数据固化模型、分词器、预处理摘要和库快照。启用策略要求向量索引已就绪。尚在构建时报告本次使用的词法和结构通道。 |
-| 汇总 | 每路候选用 reciprocal rank fusion，条目分数为出现的各路 `1/(60+rank)` 之和，名次从 1 起，同分按条目 ID、版本与摘要排序。结构约束、证据裁决、有限全量搜索都独立于这份排名。 |
+注册流程先将不可变原始字节写入内容仓并持久化，再由 SQLite 单事务写入条目、来源、依赖、许可、判断引用、发布范围、快照事件和幂等响应。相同 request_key 与请求体重试返回同一响应，异体冲突；相同 ID/version 的不同内容报冲突。只有新快照中的新用途检查通过，才记录该用途缺口的关闭。[登记实验](evidence/registration/README.md)
 
-依据见 [SQLite FTS5](https://www.sqlite.org/fts5.html)、[BGE 固定模型及许可证](https://huggingface.co/BAAI/bge-small-en-v1.5/tree/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a)、[ONNX Runtime CPU](https://onnxruntime.ai/docs/execution-providers/CPU-ExecutionProvider.html) 与 [RRF 公式](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/reciprocal-rank-fusion)。
+可见范围是 project、personal、curated。项目成果经过用户选择沉淀到个人库后，下一次授权项目可以发现。策展发布需作者签名审核。检索命中表示允许考虑为候选，不代表有读取字节的权限；每次获取原件和绑定都重新核对权限、许可证及用途条件。
 
-默认使用结构与英文词法。正式启用向量的门槛是独立留出集的 `recall@10` 比词法与结构基线至少提高 10 个百分点，已知有见证的可行项被判定为能力缺失的次数保持零。按项目家族分训练、开发及留出，固定快照、查询、相关项真值、干扰项和工作量预算。分别报告排名召回、可行组合命中、自动阶段与 AI 参与后的任务成功率、假缺口、首轮字节数、模型实际 token、轮次、冷/热 P50/P95 和峰值内存。记录模型建库速度与查询编码耗时。随机向量扫描只是单项成本。
+## 检索通道
 
-## 短报告与完整库的边界
+SQLite 保存可重建的关系索引和 FTS5 英文词法索引。分类采用多父层级，本地 id 加名称与审核别名。能力输出类型和输入依赖保存在结构化索引。方法命名空间支持按 goal pattern 单独 discover。分类建议与非权威排序信号不能排除跨类检索。
 
-首轮默认最多三个候选，含文字和结构的报告最多 4 KiB。AI 可按引用展开某条路线、一个节点或完整扫描范围。注册十万条条目时，MCP 仍只公布稳定的动作。用户可以跳过浏览直接提交目标。[紧凑报告规则](08-protocol-api.md)
+默认按结构约束后进行英文词法搜索。可选向量使用固定模型快照，单独保存模型、tokenizer、预处理及库快照摘要。通道排名以 Reciprocal Rank Fusion 汇总，参数 rrf_k 取自部署配置。任何检索通道只安排下一批候选；有限的绑定与缺口判定通过独立规划器。
 
-在候选第十一条恰好可行的验收中，前十条失败只能产生这些候选的失败记录。要签发 `missing_capability`，规划器必须独立检查该快照、权限、材料、规则、深度和可判定片段内涉及的全部生产者、配方及已声明的转换，并保存阻塞见证。排名窗口、超时、未解条件等会保留未完成状态。新增可见能力后使用新快照重新查询，原报告的结论仍只覆盖其原范围。[搜索契约](04-planning-gaps-composition.md)
+按默认值表中的小型、设计及扩展三档负载，记录建索引、增量更新、冷/热查询、内存和端到端召回。可选向量须在预先分隔的项目族留出集上将 recall@10 较词法与结构基线提高至少 10 个百分点，同时假缺口保持为零，才启用。真实任务质量由路线图评测定义。[检索基准](evidence/search-baseline.json) · [SQLite FTS5](https://www.sqlite.org/fts5.html) · [英文模型快照](https://huggingface.co/BAAI/bge-small-en-v1.5/tree/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a)
+
+## 报告和搜索预算
+
+展示预算和搜索预算分别配置。首轮投影显示可复用步骤和下一步，超出展示预算的内容通过报告引用展开。[参数默认值](09-alternatives-decisions.md#默认值)

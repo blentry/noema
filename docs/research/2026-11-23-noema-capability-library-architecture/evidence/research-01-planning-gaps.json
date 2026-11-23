@@ -63,7 +63,7 @@
    "confidence": "verified-local"
   },
   {
-   "point": "【可追溯：provenance 与 replay】四类来源角色必须分开：authored_by（谁提出计划）、submitted_by、checked_by、accepted_by；执行再加 executed_by。所有 artifact 内容寻址，derivation 本身也内容寻址并存一份，于是“计划即配方”可以复用。Replay 分两级：check-replay（重跑类型/契约/证明检查，确定性）与 exec-replay（重跑执行，仅对确定性能力可行；否则记录 seed/tool version/输入，并标 not_replayable）。账本追加式、哈希链、本地可审计，但要诚实：它防外部篡改，不防作者重写整条链。对外可导出 W3C PROV（Entity=artifact, Activity=capability invocation, Agent=tool/author/AI），但 native 记录才是权威。",
+   "point": "【可追溯：provenance 与 replay】四类来源角色必须分开：authored_by（谁提出计划）、submitted_by、checked_by、accepted_by；执行再加 executed_by。所有 artifact 内容寻址，derivation 本身也内容寻址并存一份，因此已检查的推导可在边界、假设和判断成立时复用。Replay 分两级：check-replay（重跑类型/契约/证明检查，确定性）与 exec-replay（重跑执行，仅对确定性能力可行；否则记录 seed/tool version/输入，并标 not_replayable）。账本追加式、哈希链、本地可审计，但要诚实：它防外部篡改，不防作者重写整条链。对外可导出 W3C PROV（Entity=artifact, Activity=capability invocation, Agent=tool/author/AI），但 native 记录才是权威。",
    "evidence": "08-global-architecture.md §4.5 提出四角色与追加式账本；PROV-DM/PROV-O 是 W3C 2013 Recommendation；in-toto Statement 与 SLSA provenance 可作为供应链互操作导出格式（二者均在 2026 年前存在）。现有实现只有 origin 字符串与 attempt_index，没有四角色（交接包 01-repo-map.md §2.6）。",
    "confidence": "web-sourced"
   },

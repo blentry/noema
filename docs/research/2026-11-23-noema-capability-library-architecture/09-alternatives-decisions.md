@@ -1,14 +1,42 @@
-# 09 技术决策
+# 09 对象、复用与协议决策
 
-| 决策 | 选择与依据 | 验证位置 |
+每项决策说明当前选择、替代方案和不选理由。数值默认值可以按部署和评测改变，不属于对象身份或协议不变量。[对象定义](02-domain-model.md) · [接口规范](08-protocol-api.md)
+
+| 决策 | 选择 | 替代方案及不选理由 |
 |---|---|---|
-| 核心边界 | Python 3.12 负责目标、配方、端口、求解器调度、证据和事务。领域包注册词表、检查器、拆解模板和工具绑定。以 Misra1a 拟合验证独立于机电的复用路径。 | [对象](02-domain-model.md) · [软件案例](12-appendix-tooling-and-fit.md) |
-| 外部入口 | 同一套处理逻辑用于本地 CLI 与 MCP stdio，采用 JSON Schema 2020-12。短报告提供引用，可对同一次查询补条件及局部图。 | [接口](08-protocol-api.md) |
-| 检索 | SQLite 关系索引、FTS5 与多父分类支持本地十万条英文库。命中后按输入输出检查。可选 BGE 英文小模型通过独立评测后启用；用精确内积建立可测基准。 | [检索门槛](03-library-authoring-retrieval.md) |
-| 组合 | 有限签名、固定快照、向上游找生产者与向前验证材料。共享步骤、候选和输入输出存于一份具名配方。Python graphlib 做拓扑检查；数值反馈作为求解器内部过程。 | [完备性边界](04-planning-gaps-composition.md) |
-| 公共语义 | 内容和声明统一使用本包规范。被测对象、参考系与单位均显式。UCUM 标示单位，领域包核验量种映射。精确有理数与 cvc5 检查有限及线性约束。专门证明任务可连接 Lean 证书检查器。 | [接口及包](07-interfaces-and-packs.md) |
-| 存储 | SQLite 单写者事务登记不可变条目与快照，SHA-256 内容仓保存字节，选择沉淀的个人成果可进入下一次检索。产物访问在查询和展开引用时都核验。 | [作者通道](03-library-authoring-retrieval.md) |
-| 运行与证据 | 每次工具调用记录输入、版本、退出码、报告与语义断言。判断按对象、条件和用途聚合；冻结模型、步长及误差界后可重放数值结果。 | [运行](05-runtime-roles-tools.md) · [验收](06-assurance-evidence.md) |
-| 领域实现 | SciPy 做控制、拟合及数值积分；KiCad CLI 与隔离进程内的 ngspice 共享库做 EDA；CadQuery/OCCT、Gmsh、CalculiX 做 STEP、网格和有限元；ARM GCC 交叉编译固件。 | [工具与记录](12-appendix-tooling-and-fit.md) |
+| 库对象 | entry.kind 只描述 capability、content、adapter；Goal、Method、Derivation、Template、Package 分别归属适当命名空间或账本。 | 将所有项目概念塞入一张条目枚举，会混淆叶算子、目标、检查结果和发行包，令检索、权限和正确性规则不一致。 |
+| 复用单位 | 以有边界、绑定、假设、判断和快照的 Derivation 为可复用子图。 | 单独定义静态工作流格式没有足够的执行判断，无法说明哪些实际结果能迁移到新目标。 |
+| 泛化 | Template 是一个或多个 Derivation 的派生参数化视图，每次实例化产生新的 Candidate 并重新检查。 | 让模板直接继承证明或结果会把训练实例的证据套到未验证输入。 |
+| 分解规则 | Method 是独立命名空间的规划知识，产生可检查子目标，不参与 capability 结果集。 | 将抽象分解规则包装成叶算子会混淆规划建议和实际能力；把它作为 entry kind 也会扩大核心注册枚举。 |
+| 计划图 | 只有 Capability invocation 与 subgoal 节点。未绑定端口直接产生 gap。 | 把尚无生产者的输入做成节点，需要另一套节点语义与展开算法，并掩盖真正缺少的对象。 |
+| 对外协议 | 七个 versioned verbs，由 mode 或 projection 细化职责。 | 对每个展示、校验、执行状态或证据字段建新动词会重复错误与权限契约。 |
+| 输入语义 | 以 typed port、subject/property、reference frame、effect 与 claim scope 表达；相似词仅排序。 | 以关键词或向量相似度决定相容，会把“同名”当作“同对象、同单位和同用途”。 |
+| 负结论 | 闭合范围搜索并保存检查见证后，才可报告当前范围无生产者。 | Top-N、分页或超时失败不能推出完整能力边界。 |
+| 状态与证据 | 计划状态、范围状态和 Judgment verdict 分开记录。verification、validation、uncertainty、integration 用不同证据语义。 | 一个总状态或总分抹掉了推导是否存在、实际执行是否完成、模型是否代表现实等差别。 |
+| 默认值 | 用配置声明默认报告字节数、卡片数、设计负载、RRF 常数、深度与重规划限制。 | 将起始参数固化成 Schema const/maximum 会无理由限制部署与后续标定。 |
+| 存储 | 本地 SQLite 事务、SHA-256 内容仓、不可变快照和追加判断记录。 | 远端图数据库会引入不必要的服务依赖；单个 JSON 文件也难以保持事务、权限、索引和并发查询一致。 |
+| 检查器 | cvc5 处理声明的有界整数/有理数与有限片段；其他领域由注册检查器在其适用范围内签发判断。Lean 可按需检查形式义务。 | 任意程序行为不可一般判定。把 solver unknown、仿真和有限测试解释成普遍形式证明越过检查器范围。 |
+| 搜索 | SQLite 关系索引与 FTS5 为基线。向量须以独立项目族留出集证实净收益后启用。 | v1 默认向量或独立服务增加内存、构建和调参成本，但没有真实查询召回证据支撑默认依赖。 |
 
-选择了库与算法的任务分别由它们擅长的开源实现承担。MCP 负责传输和发现操作，CWL 为有向工作流和子流程提供设计依据，SSP、FMI 可以作为特定领域包的模型交换格式。领域检查器仍需声明具体适用边界。每个首版目标通过工程软件验收，并保存可重复的输入和失败对照。[MCP](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) · [CWL](https://www.commonwl.org/v1.2/Workflow.html) · [SSP](https://ssp-standard.org/docs/2.0/) · [FMI](https://fmi-standard.org/docs/3.0.2/)
+## 发布门槛
+
+- Candidate 是检查请求内容，不可检索、不可入库，也不继承能力或来源判断。
+- Derivation 的内容摘要对规范化 JSON 计算 SHA-256。使用和重放时按边界、假设、Judgment 与当前 snapshot 检查。
+- 已发布 Template 至少含实例 Derivation 和作者签署。side conditions 必须有适用的检查证明，或者至少三条不同且有效的实例。不得存在未处理的已知反例。
+- Template 卡片标明派生来源和适用条件；实例化总是重新创建并检查本次 Candidate。
+- Package 保存固定条目摘要与集成检查；goal template 保存可复用目标定义；两者均不可与能力检索池混淆。
+
+## 默认值
+
+以下为配置起点，不是 Schema 合同。
+
+| 配置 | 默认值 | 可变范围 |
+|---|---:|---|
+| default_report_budget | 4 KiB | CLI/MCP 部署策略 |
+| max_cards | 3 | 客户端上下文预算 |
+| library_design_load | 100,000 entries | 设计负载点；小型、设计、扩展三档分别为 10,000 / 100,000 / 500,000 条，可调整 |
+| rrf_k | 60 | 可由留出集调参 |
+| max_depth | 6 nodes | Goal/包/请求预算 |
+| max_replans | package policy | 每个领域包设置 |
+
+任何 JSON Schema 不得把这些默认写为 const 或 maximum。搜索预算必须在每份 scope 中返回，以确保同一报告能解释或续查。

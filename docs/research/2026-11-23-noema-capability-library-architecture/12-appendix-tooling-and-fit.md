@@ -1,31 +1,46 @@
 # 12 工程工具与软件验证
 
-首个领域包采用一条固定软件路线。能力条目记录工具精确版本、输入及依赖摘要、参数、效果、所需资源、输出解析器和验收条件。对项目提供的模型和固件，运行器在隔离工作目录中启动软件。下面的工程实验使用可信公开样例验证输入输出和数值判据；项目级协议验收由路线图另列。[运行生命周期](05-runtime-roles-tools.md) · [复现入口](evidence/software/README.md)
+首个领域包的工具能力记录输入及依赖摘要、参数、effects、输出解析器和检查条件。在隔离工作目录中运行软件，完整保存原始产物和检查报告。以下实证属于软件工具调用和受限数值模型，不代表完成了现实设备试验。[运行环境](05-runtime-roles-tools.md) · [实验重放](evidence/software/README.md)
 
-| 能力 | 选定工具、输入和输出 | 可重放检查 |
+| 能力 | 工具、输入和输出 | 可重放检查 |
 |---|---|---|
-| 电路规则检查 | KiCad CLI 10.0.4 读取原理图或 PCB 和项目规则集，分别输出 ERC、DRC JSON | 官方演示项目 ERC 返回 0，DRC 返回 5，记录两处铜到板边的间距违规。检查范围为 error 严重度 |
-| 电路瞬态 | KiCad CLI 导出网表，隔离的 Python 工作者通过 shared API 调用 ngspice 42；记录模型库及输入摘要，读取电压和时间向量 | 官方整流示例 10 ms 内产生 10,008 点，输入约 ±1 V，输出峰值约 0.399 V；检查时长、输入量和输出范围 |
-| 控制设计与软件仿真 | NumPy 2.5.5、SciPy 1.18.1 计算 Riccati 解和固定采样保持下的连续积分，输出两类状态轨迹的物理指标 | 倒立摆与直线循迹的正向反馈约定通过，观测反号时超出门槛；进一步收紧积分容差后重新比较通过组 |
-| ARM 固件构建 | ARM GCC 13.2.1 以 Cortex-M4/Thumb 目标对最小 C 程序编译链接，输出 ELF | 检查文件类型、架构和入口 0x08000001。测试范围为编译链接；目标 MCU 上的定时表现另需模型与观测 |
-| 参数化 CAD 和网格 | CadQuery/OCCT 将参数化实体写为 STEP；Gmsh 导入 STEP，为固支面、受载面与实体指定物理组，导出二次实体单元 | 核对固支面、载荷作用点、材料、坐标、单位和单元类型，保留两种网格尺寸以检查细化变化 |
-| 静力分析 | CalculiX 读取包含材料、单元、约束、载荷和分析步的 INP；从 DAT 读取指定节点位移，保存 FRD 等原始输出（若生成） | 悬臂梁自由端方向、位移与 Euler–Bernoulli 解析值比较，给出细网格误差和两层网格的差值 |
-| 跨领域对照 | 用科学数据包定义 NIST Misra1a 的非线性最小二乘问题，以公开参数和残差平方和为参照 | 14 个公开点，实测参数 238.94212918 和 0.00055015643181，RSS 约 0.12455138894 |
+| 电路设计规则 | KiCad CLI 10.0.4 从原理图或 PCB 和项目规则输出 ERC/DRC JSON。 | 系统示例 ERC 返回 0。DRC 返回 5，包含两项 copper-edge clearance。正确判断工具执行失败与规则报告存在违规。 |
+| 电路瞬态 | KiCad 导出网表；隔离的 Python worker 调 ngspice 42 shared API。 | 整流器输入输出波形时长 10 ms、10,008 个采样点，输入约 ±1 V，输出峰值约 0.399 V。属于软件链集成与数值输出检查。 |
+| 控制设计与仿真 | NumPy 2.5.5、SciPy 1.18.1 解 Riccati 方程并积分固定采样保持模型。 | 倒立摆和循迹模型的正常反馈满足规定的软件观测指标，反馈方向反接触发失败指标。逐步收紧求解器容差确认受测指标稳定。 |
+| ARM 固件构建 | ARM GCC 13.2.1 以 Cortex-M4/Thumb 编译和链接 C 源码，输出 ELF。 | 检查文件类型、目标架构和入口。只验证产物构建及 ELF 结构，未在 MCU 上运行。 |
+| 参数化 CAD 和网格 | CadQuery/OCCT 生成 STEP；Gmsh 标记边界并导出二次实体网格。 | 固定几何、材料、单位、固支面、受载位置和单元类型，对照多层网格。 |
+| 静力 FEA | CalculiX 读取材料、单元、边界、载荷及分析步，输出 DAT、FRD。 | 悬臂梁自由端位移与 Euler–Bernoulli 解析值比较，并记录网格细化变化。这是 solution verification。 |
+| 非线性拟合 | SciPy 对官方 NIST Misra1a 数据执行拟合并检查参考参数与残差平方和。 | 单一公开数据集上的数值复现；不是跨领域普遍性证明。 |
 
-KiCad 演示件随安装包提供；运行实验时从本机读取，记录模型摘要和工具实际版本。设计的再分发需分别核对工具、符号库、模型、样例与产物的许可及使用条件。[KiCad CLI](https://docs.kicad.org/10.0/en/cli/cli.html) · [KiCad 许可](https://www.kicad.org/about/licenses/) · [ngspice 用户手册](https://ngspice.sourceforge.io/docs/ngspice-html-manual/manual.xhtml) · [shared API 类型](https://raw.githubusercontent.com/ngspice/ngspice/master/src/include/ngspice/sharedspice.h)
+KiCad 原理图、PCB、模型库和结果的许可分别核对，不因调用工具或子进程方式自动获得资料再分发权。[KiCad CLI](https://docs.kicad.org/10.0/en/cli/cli.html) · [KiCad 许可](https://www.kicad.org/about/licenses/) · [ngspice 手册](https://ngspice.sourceforge.io/docs/ngspice-html-manual/manual.xhtml) · [ngspice shared API](https://raw.githubusercontent.com/ngspice/ngspice/master/src/include/ngspice/sharedspice.h)
 
-## 仿真与模型适用域
+## 控制仿真条件
 
-倒立摆采用无摩擦小车和点质量摆杆，直立为零角；控制器按直立线性化模型设计，每 20 ms 读取理想状态并更新限幅力。5° 初始摆角的 5 s 软件仿真中，第 3–5 s 最大绝对摆角约 0.131°，小车全程位移峰值约 0.0844 m。翻转观测角度与角速度的符号后，轨迹超出门槛。数值判据分别为 0.5° 与 0.20 m。角度连续累计，积分结果按采样时刻评价。[仿真方程与参数](evidence/software/controls.py) · [SciPy 连续 Riccati 求解](https://docs.scipy.org/doc/scipy/reference/generated/scipy.linalg.solve_continuous_are.html)
+倒立摆是无摩擦小车与点质量摆杆模型，直立定义为零角；控制器按直立线性化模型设计，每 20 ms 使用理想状态更新限幅力。摆杆从 5° 初始偏角开始，五秒计算中第 3 至 5 秒最大偏角约 0.131°，小车全程位移峰值约 0.0844 m。模型门槛分别为 0.5° 和 0.20 m。翻转角度与角速度反馈后，指标越界。[方程和重放](evidence/software/controls.py) · [SciPy Riccati API](https://docs.scipy.org/doc/scipy/reference/generated/scipy.linalg.solve_continuous_are.html)
 
-循迹使用理想平地无侧滑模型、恒速 0.4 m/s、直线路径，以横向偏差 50 mm、航向误差 6° 为初态。第 3–5 s 最大横偏约 0.718 mm，全程峰值约 54.46 mm，门槛分别为 5 mm 与 70 mm。反转横偏观测的符号后，第 3–5 s 达到约 1.155 m。两个用途复用采样、积分与统计步骤，各自校验观察量、起始条件和反馈规律。[采样与数值积分](https://docs.scipy.org/doc/scipy/reference/generated/scipy.integrate.solve_ivp.html)
+循迹模型是假设平地、无侧滑、恒速 0.4 m/s 的直线模型。初始横偏 50 mm、航向误差 6°。第 3 至 5 秒最大横偏约 0.718 mm，全程峰值约 54.46 mm，门槛分别为 5 mm 和 70 mm。反转观测方向后，后期横偏约 1.155 m。[采样与积分 API](https://docs.scipy.org/doc/scipy/reference/generated/scipy.integrate.solve_ivp.html)
 
-## 精选知识的重建与验收
+两项计算共用采样、积分和指标统计步骤，但对象、观测和根验收不同。正向通过、符号反接失败的对照仅证明该模型软件中的反馈方向和数值检查按预期工作，不说明现实小车或真实倒立摆能达到这些性能。
 
-以公开的原始材料重新定义条目。Misra1a 的可复用内容为原始数据和变量含义；拟合能力声明数据、模型族、初值和容差；其本次用途判断引用固定数据集的实测指标。数据摘要按约定换行标准化，数值核对认证参数与残差平方和，独立于机械、电路和固件包。数学对象、观测环境、未知量、适用工况是每个精选条目的显式输入。重建后的证据由新检查产生。[NIST 官方原始数据](https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Misra1a.dat) · [独立重放](evidence/software/misra1a.py) · [数据条目](examples/entry/misra1a-data.valid.json) · [拟合能力](examples/entry/misra1a-fit.valid.json) · [用途目标](examples/goal/misra1a.valid.json) · [裁决包](examples/assurance/misra1a.valid.json)
+## 数值 FEM 结果与范围
 
-## 工程验收范围
+机械基准为 100 × 10 × 10 mm 悬臂梁，杨氏模量 210,000 MPa，泊松比 0.30，自由端中心承受向下 1 N。独立软件环境实际贯通 CadQuery 2.8.0、Gmsh 4.15.2、CalculiX 2.21，生成 STEP、网格及静力解。
 
-工程包以软件输出和限定工况的仿真指标验收。KiCad 瞬态实验覆盖原理图到网表到波形的实际依赖。ARM 构建实验覆盖可链接的目标代码。控制软件的理想传感与执行模型、编译所得 ELF、机械单件基准有各自适用范围。两个新项目通过同一 Noema 协议完成发现、局部配方交接和跨项目重验，由[项目级验收路线](10-roadmap.md)定义。
+5 mm 网格含 80 个 C3D20 单元，端点位移为 −0.001901508 mm。2.5 mm 网格含 640 个 C3D20 单元，位移为 −0.001908659 mm。Euler–Bernoulli 解析解为 −0.001904762 mm。细网格数值解与解析解相差约 0.205%，两层网格结果相差约 0.375%。这属于有限元数值解的 solution verification，用来检查离散模型与解析基准的一致性；不能据此验证材料模型代表现实结构。[实验代码](evidence/software/beam.py) · [结果](evidence/software/beam.result.json) · [CadQuery](https://cadquery.readthedocs.io/en/latest/importexport.html) · [Gmsh](https://gmsh.info/doc/texinfo/gmsh.html) · [CalculiX](https://www.calculix.de/)
 
-机械基准使用 100 × 10 × 10 mm 的矩形梁、210,000 MPa 杨氏模量、0.30 泊松比和自由端中心向下 1 N 载荷。在独立软件环境中以 CadQuery 2.8.0、Gmsh 4.15.2 和 CalculiX 2.21 实际贯通 STEP、网格和 FEA。按 mm、N、MPa 输入，80 和 640 个 C3D20 单元分别得到 −0.001901508 mm、−0.001908659 mm；解析值为 −0.001904762 mm，细网格相对误差 0.205%，两层变化 0.375%。两次网格使用 5 mm 和 2.5 mm 的目标尺寸，细网格相对误差上限 5%，两层结果差值相对解析值上限 3%。本实验材料、工况和容差均为可重放的参考样例。[机械实验](evidence/software/beam.py) · [CadQuery STEP](https://cadquery.readthedocs.io/en/latest/importexport.html) · [Gmsh](https://gmsh.info/doc/texinfo/gmsh.html) · [CalculiX](https://www.calculix.de/)
+## 精选知识的重建
+
+NIST 原始材料作为内容条目；拟合模型与求解器声明为能力；本次拟合用途是一条 Goal；实测参数与残差平方和成为 scoped Judgment。实验使用官方 Misra1a 数据共 14 个点。每种用途引用同一明确的数据与条件，并由其自身检查器产生判断。数据摘要、输入端口和数值输出可由 [引用检查器](evidence/software/check_misra_refs.py) 重放。[NIST 数据](https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Misra1a.dat) · [数据条目](examples/entry/misra1a-data.valid.json) · [拟合能力](examples/entry/misra1a-fit.valid.json) · [用途 Goal](examples/goal/misra1a.valid.json) · [结果与判断](examples/assurance/misra1a.valid.json)
+
+该结果仅支持固定公开数据、模型方程、拟合器和误差门槛下的数值复现。它不证明非线性方法对任意机械、电气或控制任务均适用。
+
+## Verification、validation 与 integration
+
+本包的软件结果分别表示：
+
+- **solution verification**：数值离散解与可解析基准比较，包括 0.205% 误差和网格变化。
+- **integration**：KiCad 到 ngspice 网表与仿真波形、ARM 编译链接、CAD/网格/有限元软件链。
+- **复现**：固定的 NIST 数据与模型产生参考参数和残差。
+- **validation**：当前没有现实设备或系统测量实验。软件仿真无法证明模型代表现实装置。
+
+真实设备主张需要适用工况、实验设计、校准、原始测量、测量误差与不确定度，并按目标用途作独立 validation。两项目族留出集共享资料、作者和工具，只衡量设计召回，不构成统计独立重复。[运行路线与产品验收](10-roadmap.md) · [软件重放入口](evidence/software/README.md)

@@ -1,60 +1,73 @@
 # 08 外部 AI 协议
 
-外部 AI 可以直接提交已经澄清的目标。Noema 在当前有权读取的库中搜索，返回一份简短的英文报告。AI 自主决定下一轮是冻结已有路线、继续自动搜索、提供材料，还是修改局部流程。
+本地 CLI 与 MCP 共用同一应用接口。协议将外部 AI 的操作压到七个动词，各自用 mode 或 projection 说明具体行为。请求、报告和错误均使用结构化 JSON。响应回显 action 和适用的 mode 或 projection；freeze、run、submit 响应只回显 action。[MCP tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) · [JSON Schema 2020-12](https://json-schema.org/draft/2020-12)
 
-## 同一组操作
+## 七个动词
 
-Python 3.12 应用层接受 JSON 对象。CLI 从 stdin 读请求，stdout 返回单个 JSON 结果，诊断写入 stderr。MCP 使用官方 Python SDK 的 stdio 传输，工具名称与操作名称相同。MCP `tools/list` 公布下表固定操作，工具参数对应 `payload`，应用层根据工具名补上 `action` 后与 CLI 共享校验、权限和处理逻辑。两种入口均可按引用取回完整对象。[MCP 工具与结构化响应](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) · [Python SDK](https://github.com/modelcontextprotocol/python-sdk)
-
-请求使用 `{action,payload}`，成功响应使用 `{action,result}`。结构化调用错误使用 `{action,error:{code,path,message}}`。CLI 退出码依次为良构业务结果 0、内部错误 1、输入/不可用引用/权限错误 2、服务运行环境故障 3。已打开的库缺少某个计划所需的工具时，返回带 `environment` 缺口的业务结果。写操作的 payload 提供 `request_key`。服务持久化已提交的请求内容摘要和响应。重复写入可返回同一结果，同键异内容返回 `key_conflict`。错误码为 `invalid_request`、`unknown_action`、`reference_unavailable`、`forbidden`、`key_conflict`、`version_conflict`、`environment` 和 `internal`。未知动作可回显该名称；错误路径采用 JSON Pointer，空串表示整个请求。
-
-| 操作 | 请求的必需信息 | 结果及用途 |
+| action | mode 或 projection | 责任 |
 |---|---|---|
-| `describe` | 可省略全部字段。可传分类 ID 或分页游标 | 当前快照、支持的协议版本、领域和可展开的分类摘要，区分可交付配方与仅可提供局部模块的分类。 |
-| `capabilities.list` | 可选分类、游标 | 当前快照的可见简卡和下页游标，包括条目与适用范围引用。 |
-| `catalog.search` | 英文查询、所需产物或已有材料至少一项，可传分类提示 | 有匹配依据的候选卡片、通道和游标。游标固定快照、策略、权限和查询。 |
-| `precheck` | goal、可选材料引用 | 规范化的目标、未绑定字段与校验诊断。 |
-| `plan.check` | 首次 goal，可续查 report_ref 与 delta | 按公开 Schema 输出紧凑规划报告。每轮保存可重放的内部报告与范围，并生成引用。 |
-| `plan.explain` | report_ref，可选 gap_ref、node_id 或分页游标 | 范围、选中/拒绝原因、条件差异、阻塞见证和未探索分支，可分页读取。 |
-| `plan.freeze` | report_ref、plan_ref、获准的执行预算、request_key | 核对权限、预算和计划依赖，绑定目标版本、具体条目版本和材料，返回冻结计划引用。尚待外部交付的步骤列明接手人和验收条件。 |
-| `plan.run` | 冻结计划引用、request_key，可附已有执行引用 | 新建或继续执行，返回执行引用、成功步骤和下一个交付位置。 |
-| `plan.status` | 执行引用 | 读取已完成步骤、当前待办、剩余预算和产物引用。 |
-| `solution.submit` | 执行引用、步骤 ID、产物引用、request_key | 按该步骤声明的检查器验证，返回判断或具体反例，记录提交者。 |
-| `verdict.get` | 执行引用或主张引用 | 给出每项验收的证据种类、等级、范围和未满足项。 |
-| `artifact.get` | 内容摘要，可选字节范围 | 按调用者权限读取固定字节与媒体类型。MCP 可先返回资源链接。 |
-| `trace.get` | 计划、执行或判断引用，可选游标 | 固定快照上的来源、节点、转换、检查与下游依赖。 |
-| `capability.register` | 已检验条目、visibility、request_key，可附来源缺口 | 原子登记一个条目并返回新快照。材料、能力、适配器和配方共用此动作。 |
-| `request_change` | 原 goal_ref、新 goal、变更理由、request_key | 创建带父引用的新目标版本，返回规范化差异。在新一轮 `plan.check` 中重新核对受影响义务。 |
+| discover | describe / list / search / methods | 浏览分类概览、分页读取卡片、按目标或产物寻找候选，或在 methods 模式查询分解规则。 |
+| check | validate / plan / change | 校验目标；对目标与材料作规划；或基于 parent_goal_ref 创建新目标版本并返回差异。 |
+| freeze | — | 固定已审计划、目标、库快照、输入、预算和执行边界。 |
+| run | — | 启动或恢复冻结计划，返回 execution_ref。 |
+| submit | — | 提交指定交接点产物及其来源引用，运行关联检查。 |
+| inspect | report / gap / verdict / trace / artifact / status | 按引用取得摘要、单个 gap、裁决、追溯、授权产物或运行状态。 |
+| register | entry / template | 登记一个合格 entry，或发布具来源和实例证据的 Template。 |
 
-## 首次、续查与局部替换
+discover 的根描述、分页列表和定向查询是同一发现接口的投影。check 聚合输入校验、计划构造与目标变更。inspect 用 projection 返回报告、缺口、裁决、追溯、字节和运行状态。请求键、错误分类、授权和范围仍由同一稳定信封约束。每类职责都有正向与失败 Schema 样例，参见 [action_cases.json](examples/action_cases.json)。
 
-[协议 Schema](schemas/protocol.schema.json) 定义全部十五个动作的请求、成功响应与统一错误结构，其中 `plan.check` 支持首次请求、续查和简短业务响应。JSON Schema Draft 2020-12 校验形状和条件。引用内容、权限、端口相容性、范围完备见证及字节上限由应用层检查。[英文动作案例集](examples/action_cases.json) 为每个非规划动作给出请求与成功响应，另含每个动作的失败样例及错误信封反例。样例摘要为独立测试对象的占位标识。[JSON Schema](https://json-schema.org/draft/2020-12)
+## 十五项职责到七个动词的映射
 
-- **首次。** `goal` 携带所需输出和验收条件。可附 `material_refs`、`recipe`、`category_hints`、`budget` 或固定 `registry_key`。分类提示可多选或省略。若业务规则需要一个尚无答案的事实，保留待确认分支并返回具体问题。[首次请求](examples/protocol/start.valid.json)
-- **继续自动搜索。** `report_ref` 固定目标、库、规则版本和已读材料，`delta.op = more_search` 增加工作量及时间预算。服务恢复已查状态和未探索分支，返回 `parent_report_ref`。至少多查一个允许的分支或给出停止依据。引用无法在原权限与快照下恢复时返回 `reference_unavailable`。换快照需首次提交。预算耗尽时，AI 可以选择让机器续查。[续查请求](examples/protocol/continue-search.valid.json) · [耗尽报告](examples/protocol/unfinished.valid.json)
-- **提供事实或材料。** `delta.op = provide_material` 引用目标缺口和新材料。要求材料已登记、可读，并能满足该缺口签名。补材料产生新报告和新的材料范围摘要，确定其可能影响的生产者、替代路线和使用方。已证实且依赖一致的局部结果可复用。[补材料请求](examples/protocol/provide-material.valid.json)
-- **主动改一段流程。** `delta.op = replace_subgraph` 指定待替换节点和内嵌配方。以节点原有的输入、输出和验收条件为边界，把新子图接回原计划，保留独立分支，重新查找下游绑定并检查根验收。上轮无可引用节点时，可以首次提交同一目标及包含替代拆法的配方。[局部配方请求](examples/protocol/replace-subgraph.valid.json)
-- **修改需求。** 改控制目标、最大误差等要求须显式产生新目标版本。服务拒绝同一条续查请求同时覆盖 goal 和 report_ref。[无效续查](examples/protocol/silent-goal-change.invalid.json)
+原接口名仅供迁移对照；请求只接受右列的动词和选择器。调用方根据工作目的选择右列的动词和模式；它们共用七个动作的授权、幂等与错误处理。
 
-已确认的项目硬约束随目标保存。候选证据不足可以提议澄清或邀请 AI 给出新配方。存在完整解决方案时允许先返回一个见证，AI 无需等全范围搜索结束。[有效路线示例](examples/protocol/witness.valid.json)
+| 原接口（对照） | 职责 | 动词 | mode / projection |
+|---|---|---|---|
+| `describe` | 描述系统与分类 | discover | describe |
+| `capabilities.list` | 分页列出能力卡片 | discover | list |
+| `catalog.search` | 搜索目录候选 | discover | search；单独查询分解规则时用 methods |
+| `precheck` | 预检结构化目标及已知材料 | check | validate |
+| `plan.check` | 生成、续查或局部修订候选计划 | check | plan |
+| `plan.explain` | 解释计划选择或解释单个缺口 | inspect | report / gap |
+| `plan.freeze` | 冻结目标、计划、快照及预算 | freeze | 无 |
+| `plan.run` | 启动或恢复执行 | run | 无 |
+| `plan.status` | 读取执行状态与待办 | inspect | status |
+| `solution.submit` | 交回候选产物或候选子图 | submit | 无 |
+| `verdict.get` | 取回裁决和验收依据 | inspect | verdict |
+| `artifact.get` | 读取经授权的产物字节 | inspect | artifact |
+| `trace.get` | 读取依赖和执行来源 | inspect | trace |
+| `capability.register` | 发布库内容与泛化模板 | register | entry / template |
+| `request_change` | 提交根目标变更并取得版本差异 | check | change |
 
-## 简短报告与搜索状态
 
-`report_ref` 指向已持久化的完整结果，不含该结果自身的引用。服务对完整对象取摘要后生成简版投影。无向量通道时，证据链和缓存同样记录当次可用通道。结构枚举固定稳定顺序与最大扩展次数。墙钟超时还需保存实际检查的节点和余下队列，按引用可取回当时结果。
+## 信封与幂等
 
-| 字段 | 确切含义 |
-|---|---|
-| `goal_ref`、`plan_ref` | 本次结构化目标的版本和已提出的完整或部分计划。 |
-| `level` | 正在回答的层次 `realizable`、`bindable`、`assured`、`executable`。运行就绪只覆盖该计划的环境与预算。 |
-| `status` | `planned` 有该层次达标的路线。`partial` 有实际可复用的局部方案，尚有待办。`blocked` 有带范围的阻塞见证。`unknown` 表示预算、归属或判定条件让所问问题尚无答案。`refuted` 有形式见证说明根目标在指定条件下冲突。 |
-| `scope` | `registry_key` 固定库快照。`bounds_ref` 指向完整搜索记录，包含深度、量化域、预算、可见库策略、材料、规则、转换和求解片段。简版回显 `depth_bound`、`fragment`、`search_state` 和 `stop_reason`。 |
-| `confirmed_steps`、`cards`、`gaps` | 可复用步骤、候选及其匹配依据、当前能证实的缺口。每个 gap 含种类、责任方、见证和下一步。预算耗尽等运行观察可独立记录。 |
-| `next_actions`、`more_details` | 调用方可以选的下一步以及是否有额外详情。详单/检索见证用 `plan.explain` 读取。 |
+CLI 从 stdin 接收 JSON，请求 stdout 返回一个 JSON 对象，诊断写 stderr。MCP stdio 暴露同一套动词和参数 Schema，不把各库内容逐条投影成工具定义。
 
-查询发动前从目标和快照编译有限搜索范围。对闭合的范围完成所有相关生产者和转换检查后，记录 `search_state=complete`、`stop_reason=scope_exhausted` 和可重放的范围见证。仅在该条件下允许报告 `missing_capability`。已确定的环境阻塞、根目标矛盾或某一具体接法的冲突各有自己的检查见证。该接法的失败不能排除其他方案。仅查看前 K 条、超时或碰到不可判定条件时记录 `incomplete`，并返回实际做到的局部结果或 `unknown`。[穷尽范围产生的缺口](examples/protocol/exhaustive-gap.valid.json) · [越界否定反例](examples/protocol/ranked-gap.invalid.json)
+以下英文消息均有 JSON Schema 正例。首次请求携带带类型的产物与验收规则，续查只需上轮引用和一个增量操作。搜索可以先返回存在性见证，再按需读取完整依据。[首次请求](examples/protocol/start.valid.json) · [续查](examples/protocol/continue-search.valid.json) · [有可行见证的报告](examples/protocol/witness.valid.json)
 
-**默认输出预算是零到三张卡片，4096 字节。** CLI 计量完整紧凑响应的 UTF-8 字节。MCP 计量返回给模型的全部应用可见内容（含结构化对象、任何文字、链接及包装字段）。使用紧凑 JSON，先留出必要字段、阻塞见证引用和下一步，按相关性加入步骤及卡片。装不下的长文本与详情存在 `report_ref`，设置 `more_details=true`。MCP 避免重复附送报告全文，显式展开时分页。客户端记录实际阅读 token 和轮次，校验时还要分别断言字节数与卡片数上限。
+所有写操作需 request_key。服务保存已提交请求的规范摘要与响应。相同键和相同内容重试返回原结果；相同键异内容返回 key_conflict。读操作固定其快照并提供可复现摘要。每个报告引用完整内部报告，包含所有检查分支与进度。完整对象按需读取，且每次展开仍检查授权。
 
-## 操作验收
+status / level / 单项 verdict / search_state 是不同维度。planned 表示报告所问层次有候选方案；partial 表示已有实际可用子图但还有交接或 gap；blocked 表示已识别的硬阻塞；unknown 表示预算或未决条件使问题暂无结论；refuted 表示目标约束在受限检查片段内冲突。unknown 与 blocked 的 CLI 业务退出码均为 0，必须以 scope.search_state 和 stop_reason 区分“未搜索完”与“完整范围内没有可行路线”。结构错误、权限失败、环境故障和内部错误使用不同错误码。
 
-按倒立摆库中已有的通用构建、驱动检查和仿真能力提交循迹目标。先读短报告。若未搜完则只加预算。若缺传感器标定则只补对应材料。若需要从灰度阵列估计横偏则提交局部子图。每轮均验证保留分支的条目和输入摘要相同。已变动之处有新的绑定、根目标验收和材料范围。查出可行项排第十一、目标改版、游标跨快照、超额响应、以及无读取权限的引用均有独立的失败断言。[双项目验收种子与命令](evidence/two_projects/README.md) · [组合规则](04-planning-gaps-composition.md) · [库与检索验收](03-library-authoring-retrieval.md)
+## 分层交互
+
+- **发现。** describe 提供当前快照和可展开的领域摘要。list 分页返回按该调用者权限计算的候选卡片。search 可用英文描述、产物或材料定位候选；分类提示只影响次序。有限返回数不代表候选全集。
+- **检查。** validate 校验 Goal 和材料引用。plan 首次请求提交 Goal，可附材料、局部 candidate 子图、方法提示与预算；响应给引用、scope、简卡、已确认步骤、gap 与下一步。plan 的续查请求必须给 report_ref 和 delta，固定原 Goal、权限和快照。可增加预算、补材料或替换 candidate 子图中的一个明确边界节点；根验收条件若变化必须走 change 新目标。
+- **变更。** change 请求必须带 parent_goal_ref、新 Goal 和变更理由。服务创建子目标版本并返回可核对的差异。禁止在续查报告里悄然修改 Goal。
+- **冻结与运行。** freeze 只接受该 report_ref 下的计划，重新核对授权、预算、条目版本和材料摘要。run 成功响应只返回 execution_ref。后续进度走 inspect projection=status，不在执行接口混入状态查询。
+- **交接。** submit 指定 execution_ref、节点 ID 和候选产物引用。未通过的候选仍保留在项目记录中，响应给反例与待办。检查通过可生成本次 Derivation；只有显式 register/template 且满足发布门槛才能成为可搜索模板。
+- **登记。** register/entry 按事务写入已通过结构与许可检查的 entry。register/template 需要来源推导、实例判断、side conditions、反例记录、作者署名与发布检查。新用途依然须重新绑定和验收。
+
+## 报告预算
+
+部署可配置 default_report_budget 与 max_cards，调用者可在 check/plan 的 options 中覆盖本次报告预算。字节预算覆盖本地 JSON 序列化响应。MCP 限制模型可见的全部结构化数据和文本投影；超过投影预算时仅返回引用与 more_details。分页和完整内容按需读取。库的规模目标与检索融合参数在默认值表中单独配置。[默认值与依据](09-alternatives-decisions.md)
+
+## 范围、负结论与错误
+
+每个 plan 报告的 scope 固定 registry_key、bounds_ref、权限/可见范围、深度、Budget、逻辑片段、材料、可用转换、检索及规划配置。search_state 仅取 complete 或 incomplete。stop_reason 指明遇到预算、不可判定、范围耗尽或找到存在性见证。missing_capability 需完整搜索见证，表明当前所需产物无生产者、无适用 Adapter、在已授权的引用中也找不到可嵌入的 Derivation。报告携带 scope、stop_reason 和 witness_ref，详单由 inspect 的 gap 投影取回。单候选连接错误不能推出全库失败。
+
+已识别的动词发生错误时，信封回显 action 和 error{code,path,message}。未知的动词在 requested_action 中保留原输入，返回 unknown_action 错误，此时 action 缺省。常用 code 包括 invalid_request、unknown_action、reference_unavailable、forbidden、key_conflict、version_conflict、environment、internal。语义缺口保留在正常业务结果里，不冒充传输层错误。
+
+## 按操作验收
+
+协议 Schema 和英文用例对每个动词的请求、成功响应和失败形状分别校验；服务按项目和快照核对权限并解析内容引用。候选列表上限、缺口完备性、字节预算与输入权限还需应用层在运行时检查；JSON Schema 仅决定消息结构和受约束字段。[协议 Schema](schemas/protocol.schema.json) · [英文动作案例](examples/action_cases.json)

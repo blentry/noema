@@ -5,8 +5,8 @@
 | 入口 | 输入和前提 | 样本输出 |
 |---|---|---|
 | `controls.py` | 仓库 Python 3.12 环境中的 NumPy 2.5.5、SciPy 1.18.1，仓库内公开 Misra1a 数据。单线程运算 | [两组控制仿真、反例与 NIST 拟合](controls.result.json) |
-| `eda.py` | Linux 原生 KiCad 10.0.4 含 demos、Debian/Ubuntu libngspice0 42、arm-none-eabi-gcc 13.2.1；脚本从 `/usr/share/kicad/demos` 读取，亦可指定 `KICAD_DEMOS`。独立进程 `spice_worker.py` 运行导出的样例网表 | [ERC、DRC、整流波形与 ELF](eda.result.json) |
-| `beam.py` | 单独 Python 3.12 环境，CadQuery 2.8.0、Gmsh 4.15.2、Linux 上可执行的 CalculiX 2.21。脚本读取 `CCX` 或从 PATH 查找 `ccx` | [两层有限元网格与解析对照](beam.result.json) |
+| `eda.py` | Linux 原生 KiCad 10.0.4 含 demos、Debian/Ubuntu libngspice0 42、arm-none-eabi-gcc 13.2.1；脚本从 `/usr/share/kicad/demos` 读取，亦可指定 `KICAD_DEMOS`。独立进程 `spice_worker.py` 运行导出的样例网表 | [integration：ERC、DRC、整流波形与 ELF](eda.result.json) |
+| `beam.py` | 单独 Python 3.12 环境，CadQuery 2.8.0、Gmsh 4.15.2、Linux 上可执行的 CalculiX 2.21。脚本读取 `CCX` 或从 PATH 查找 `ccx` | [solution verification：两层有限元网格与解析对照](beam.result.json) |
 
 ```sh
 evidence_dir=docs/research/2026-11-23-noema-capability-library-architecture/evidence/software
