@@ -1,0 +1,38 @@
+{
+  "cpu": "Intel(R) Core(TM) Ultra 9 275HX",
+  "python": "3.12.3",
+  "sqlite": "3.45.1",
+  "numpy": "2.5.5",
+  "platform": "x86_64",
+  "seed": 20261123,
+  "entries": 100000,
+  "index_build_seconds": 0.443,
+  "measurements": {
+    "selective_fts": {
+      "samples": 200,
+      "p50_ms": 1.00518,
+      "p95_ms": 1.11365
+    },
+    "common_fts": {
+      "samples": 200,
+      "p50_ms": 6.69848,
+      "p95_ms": 7.02783
+    },
+    "output_index": {
+      "samples": 200,
+      "p50_ms": 0.00228,
+      "p95_ms": 0.00275
+    },
+    "dense_scan": {
+      "samples": 80,
+      "p50_ms": 7.04799,
+      "p95_ms": 8.01392
+    }
+  },
+  "vector_bytes": 153600000,
+  "top_ten_witness": null,
+  "finite_fixture_witness": [
+    100012,
+    100011
+  ]
+}

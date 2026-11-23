@@ -1,0 +1,373 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://noema.local/schemas/entry.schema.json",
+  "title": "Publishable capability-library entry",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "noema.entry/1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^ncap://[a-z0-9.-]+/[a-z][a-z0-9_-]*/[a-z][a-z0-9_-]*$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
+    "kind": {
+      "enum": [
+        "capability",
+        "content",
+        "adapter",
+        "recipe",
+        "bundle",
+        "requirement"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 96
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "scope": {
+      "type": "object",
+      "properties": {
+        "applies_to": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "goal.schema.json#/$defs/predicate"
+          }
+        }
+      },
+      "required": [
+        "applies_to",
+        "conditions"
+      ],
+      "additionalProperties": false
+    },
+    "license": {
+      "type": "string",
+      "minLength": 1
+    },
+    "redistribution": {
+      "enum": [
+        "none",
+        "local",
+        "shareable"
+      ]
+    },
+    "judgment_refs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ref"
+      },
+      "uniqueItems": true
+    },
+    "provenance_ref": {
+      "$ref": "#/$defs/ref"
+    },
+    "payload": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "schema",
+    "id",
+    "version",
+    "kind",
+    "title",
+    "summary",
+    "scope",
+    "license",
+    "redistribution",
+    "judgment_refs",
+    "provenance_ref",
+    "payload"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "capability"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/capability"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "content"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/content"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "adapter"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/adapter"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "recipe"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/recipe"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "bundle"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/bundle"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "requirement"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "$ref": "#/$defs/requirement"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "ref": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "capability": {
+      "type": "object",
+      "properties": {
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "port.schema.json#/$defs/input"
+          }
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "$ref": "port.schema.json#/$defs/output"
+          },
+          "minItems": 1
+        },
+        "pre": {
+          "type": "array",
+          "items": {
+            "$ref": "goal.schema.json#/$defs/predicate"
+          }
+        },
+        "post": {
+          "type": "array",
+          "items": {
+            "$ref": "goal.schema.json#/$defs/predicate"
+          },
+          "minItems": 1
+        },
+        "binding": {
+          "type": "object",
+          "properties": {
+            "executor": {
+              "type": "string",
+              "minLength": 1
+            },
+            "executor_digest": {
+              "$ref": "#/$defs/ref"
+            },
+            "effects": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "execute"
+                ]
+              },
+              "uniqueItems": true
+            },
+            "determinism": {
+              "enum": [
+                "deterministic",
+                "seeded",
+                "observational"
+              ]
+            },
+            "implementation_ref": {
+              "$ref": "#/$defs/ref"
+            }
+          },
+          "required": [
+            "executor",
+            "executor_digest",
+            "effects",
+            "determinism",
+            "implementation_ref"
+          ],
+          "additionalProperties": false
+        },
+        "fixture_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ref"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "inputs",
+        "outputs",
+        "pre",
+        "post",
+        "binding",
+        "fixture_refs"
+      ],
+      "additionalProperties": false
+    },
+    "content": {
+      "type": "object",
+      "properties": {
+        "blob_ref": {
+          "$ref": "#/$defs/ref"
+        },
+        "media_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_revision": {
+          "type": "string",
+          "minLength": 1
+        },
+        "output": {
+          "$ref": "port.schema.json#/$defs/output"
+        }
+      },
+      "required": [
+        "blob_ref",
+        "media_type",
+        "source_revision",
+        "output"
+      ],
+      "additionalProperties": false
+    },
+    "adapter": {
+      "type": "object",
+      "properties": {
+        "input": {
+          "$ref": "port.schema.json#/$defs/input"
+        },
+        "output": {
+          "$ref": "port.schema.json#/$defs/output"
+        },
+        "conversion_ref": {
+          "$ref": "#/$defs/ref"
+        },
+        "acceptance": {
+          "type": "array",
+          "items": {
+            "$ref": "goal.schema.json#/$defs/criterion"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "input",
+        "output",
+        "conversion_ref",
+        "acceptance"
+      ],
+      "additionalProperties": false
+    },
+    "recipe": {
+      "$ref": "recipe.schema.json"
+    },
+    "bundle": {
+      "type": "object",
+      "properties": {
+        "pins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ref"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "integration_check": {
+          "$ref": "goal.schema.json#/$defs/criterion"
+        }
+      },
+      "required": [
+        "pins",
+        "integration_check"
+      ],
+      "additionalProperties": false
+    },
+    "requirement": {
+      "$ref": "goal.schema.json"
+    }
+  }
+}

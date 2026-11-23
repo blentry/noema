@@ -1,0 +1,30 @@
+{
+  "action": "plan.check",
+  "result": {
+    "report_ref": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+    "goal_ref": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+    "level": "bindable",
+    "status": "planned",
+    "scope": {
+      "registry_key": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bounds_ref": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "depth_bound": 6,
+      "fragment": "linear_rational",
+      "search_state": "incomplete",
+      "stop_reason": "witness_found"
+    },
+    "cards": [
+      {
+        "ref": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+        "title": "Closed-loop simulation recipe",
+        "reason": "The observer and controller share a lateral offset in metres."
+      }
+    ],
+    "confirmed_steps": ["firmware_build", "simulate_trajectory"],
+    "gaps": [],
+    "next_actions": ["freeze_plan"],
+    "more_details": true,
+    "parent_report_ref": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "plan_ref": "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "action": "plan.check",
+  "payload": {
+    "report_ref": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "delta": {
+      "op": "more_search",
+      "additional_budget": {"expansions": 8000, "wall_ms": 2000}
+    },
+    "goal": {
+      "target": "Track a line.",
+      "outputs": [{"name": "trace", "direction": "out", "type": "trajectory_trace"}],
+      "acceptance": [
+        {
+          "check_ref": "mechatronics.track_error",
+          "evidence_kind": "simulation",
+          "min_grade": 2
+        }
+      ]
+    }
+  }
+}

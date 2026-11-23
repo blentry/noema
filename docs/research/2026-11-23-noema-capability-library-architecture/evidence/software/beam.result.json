@@ -1,0 +1,21 @@
+{
+  "cadquery": "2.8.0",
+  "gmsh": "4.15.2",
+  "euler_bernoulli_tip_z_mm": -0.0019047619047619048,
+  "meshes": [
+    {
+      "mesh_size_mm": 5.0,
+      "solid_elements": 80,
+      "tip_z_mm": -0.001901508,
+      "calculix": "2.21"
+    },
+    {
+      "mesh_size_mm": 2.5,
+      "solid_elements": 640,
+      "tip_z_mm": -0.001908659,
+      "calculix": "2.21"
+    }
+  ],
+  "fine_relative_error": 0.002045974999999922,
+  "normalized_refinement_change": 0.0037542749999999714
+}

@@ -1,0 +1,31 @@
+{
+  "publisher": "NIST Statistical Engineering Division",
+  "dataset": "NIST/ITL StRD Misra1a",
+  "source_url": "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Misra1a.dat",
+  "upstream_crlf_sha256": "9d3194d537d9a6bbf92eb819504070923a1885d0191f40b6b3aaeedd130b98e2",
+  "repository_file": "src/kernal/datasets/Misra1a.dat",
+  "repository_file_ref": "sha256:8679e2dd54906496437605a047f5de81677ab056bdc73cfa56374a230be72974",
+  "transformation": "The repository copy uses LF line endings. The published and repository files match after CRLF is converted to LF.",
+  "columns": [
+    "response_volume",
+    "predictor_pressure"
+  ],
+  "observation_count": 14,
+  "model": "y = b1 * (1 - exp(-b2*x)) + error",
+  "start_1": [
+    "500",
+    "0.0001"
+  ],
+  "certified": {
+    "b1": "238.94212918",
+    "b2": "0.00055015643181",
+    "rss": "0.12455138894"
+  },
+  "check_refs": {
+    "nist.misra1a_material": "Exact dataset digest after LF normalization and the 14 published observations.",
+    "nist.misra1a_reference": "Relative error of each fitted parameter and residual sum of squares against the declared certified values."
+  },
+  "creator_of_replay": "Noema fixture authors",
+  "replay_script": "evidence/software/misra1a.py",
+  "replay_implementation_ref": "sha256:10461ab22bcbd883e7d60a17d24794d62884af17f95148ecf4c74e11f84614a3"
+}

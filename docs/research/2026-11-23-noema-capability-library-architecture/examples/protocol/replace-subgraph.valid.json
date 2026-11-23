@@ -1,0 +1,63 @@
+{
+  "action": "plan.check",
+  "payload": {
+    "report_ref": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "delta": {
+      "op": "replace_subgraph",
+      "node_id": "observe_offset",
+      "recipe": {
+        "inputs": [
+          {
+            "name": "readings",
+            "type": "grayscale_array",
+            "direction": "in"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "offset",
+            "type": "lateral_offset",
+            "direction": "out"
+          }
+        ],
+        "nodes": [
+          {
+            "kind": "slot",
+            "id": "estimate",
+            "inputs": [
+              {
+                "name": "readings",
+                "type": "grayscale_array",
+                "direction": "in"
+              }
+            ],
+            "outputs": [
+              {
+                "name": "offset",
+                "type": "lateral_offset",
+                "direction": "out"
+              }
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "$in.readings",
+            "to": "estimate.readings"
+          },
+          {
+            "from": "estimate.offset",
+            "to": "$out.offset"
+          }
+        ],
+        "acceptance": [
+          {
+            "check_ref": "mechatronics.offset_calibration",
+            "evidence_kind": "test",
+            "min_grade": 2
+          }
+        ]
+      }
+    }
+  }
+}

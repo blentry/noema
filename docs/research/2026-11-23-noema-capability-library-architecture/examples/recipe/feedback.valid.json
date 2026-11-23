@@ -1,0 +1,35 @@
+{
+  "inputs": [
+    {"name": "plant", "direction": "in", "type": "plant_model"}
+  ],
+  "outputs": [
+    {"name": "trace", "direction": "out", "type": "trajectory_trace"}
+  ],
+  "nodes": [
+    {
+      "id": "design",
+      "kind": "slot",
+      "inputs": [{"name": "plant", "direction": "in", "type": "plant_model"}],
+      "outputs": [{"name": "law", "direction": "out", "type": "control_law"}]
+    },
+    {
+      "id": "simulate",
+      "kind": "capability",
+      "entry_ref": "ncap://local.noema/mechatronics/simulate_feedback",
+      "inputs": [
+        {"name": "plant", "direction": "in", "type": "plant_model"},
+        {"name": "law", "direction": "in", "type": "control_law"}
+      ],
+      "outputs": [{"name": "trace", "direction": "out", "type": "trajectory_trace"}]
+    }
+  ],
+  "edges": [
+    {"from": "$in.plant", "to": "design.plant"},
+    {"from": "$in.plant", "to": "simulate.plant"},
+    {"from": "design.law", "to": "simulate.law"},
+    {"from": "simulate.trace", "to": "$out.trace"}
+  ],
+  "acceptance": [
+    {"check_ref": "mechatronics.trace_complete", "evidence_kind": "test", "min_grade": 2}
+  ]
+}

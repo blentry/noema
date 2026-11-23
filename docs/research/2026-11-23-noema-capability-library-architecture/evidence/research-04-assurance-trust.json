@@ -1,0 +1,106 @@
+{
+ "track": "保证等级与信任传递（proof-carrying code、certifying algorithms、测试/经验/仿真证据、V&V、assurance case、PROV、可复现性、供应链信任）",
+ "thesis": "保证不是库条目上的一个标量等级，而是“主张—证据—检查器—作用域—时代”的局部判定。`proven`/`tested`/`empirical`/`heuristic`/`human-judged` 混合了证据种类与检查强度，不能线性排序；组合默认不传递，必须由显式 rule 重新推导，默认取 meet（弱链），只有带自身证据的 lift/bridge 才能提升；整体可信度是相对声明要求 R 的谓词 `meets(D,R)`，展示为 verdict + 弱链 + 未决义务 + scope + defeaters，而不是百分比。库的信任按“被使用的主张闭包”计算，未使用条目不影响整体；用分层、quarantine、promotion、audit 防止稀释。最小实现是 append-only SQLite + content-addressed bundle + rule registry + DAG evaluator，约 3–4 周（估计）。",
+ "findings": [
+  {
+   "point": "先把问题拆对：`proven/tested/empirical/heuristic/human-judged` 不是同一条保证阶梯，而是三种东西的混合——(a) 证据种类（formal proof / test / empirical / simulation / human review）；(b) 同一种类内的检查强度（E0 无、E1 有记录、E2 自检或可复算、E3 独立检查器或独立验证、E4 重放或独立复现）；(c) 作用域、时效与独立性。正确对象是 claim 上的 `AssuranceProfile`，不是 library entry 上的一个标签；一个条目是一组 claim 的容器，可以同时拥有 contract 的 E4 证明、thermal 的 E2 测试、EMC 的 E0 空白。复用是选择所需 claim 并重新推导，不是继承条目上的标签。`heuristic` 不是等级，而是没有 admissible evidence 的 claim（E0/E1）或 human judgment；`proven` 只应出现在 formal claim，经验 claim 最高是 `supported`，测试 claim 是 `passed`。",
+   "evidence": "本地实现正是反例：`/home/arm/workspace/kernal/src/kernal/autonomous_semantics.py:377-385` 把 `coverage`/`non_augmentation` 默认写成 `established`；`/home/arm/workspace/kernal/src/kernal/state.py:1025-1063` 的 judgment 只有 `assessment`+`basis_refs`，没有 scope/epoch/checker；`/home/arm/workspace/kernal/docs/research/2026-11-23-noema-architecture-handoff/07-lean-critic.md:33` 明确指出把 `checked_external` 放进 assurance 线性阶梯是范畴错误；`/home/arm/workspace/kernal/docs/research/contracts-and-evidence-semantics.md` §2 已区分形式证明/专业方法/经验证据/条件化推导，并说明它们不是一个通用强弱排序；SEPIO 也把 assertion、proposition、evidence line、data item 分开，且不提供跨领域聚合算法（https://ceur-ws.org/Vol-1747/IT605_ICBO2016.pdf）。",
+   "confidence": "verified-local"
+  },
+  {
+   "point": "建议 `AssuranceProfile = {claim_kind, evidence[], grade, scope, independence, freshness, status}`；`grade` 只在同一 claim_kind 内有意义，汇总取 essential obligations 的 min，并明确称它为“弱链下界”，不是信任概率。kind-specific 的 E0–E4：formal：E0 无 / E1 有证明文本 / E2 elaborate+typecheck / E3 kernel 接受且 axioms⊆允许集且 used_constants 不越界 / E4 独立进程 replay 或独立实现检查（`leanchecker` 同内核只算 replay；Lean4Lean/nanoda/comparator 才算 independent，且元理论仍是猜想——E4 是检查独立性，不是更高真理）。test：E1 日志 / E2 生产者环境通过 / E3 冻结环境+oracle+覆盖判据 / E4 独立重跑同结果。empirical：E1 数据 / E2 计算可复现 / E3 留出验证+不确定度 / E4 独立测量或第二实验室。simulation：E1 输出 / E2 跑通+verification / E3 validation（`|E|≤u_val`，context of use 内）/ E4 独立代码或独立验证数据。human：E1 记录 / E2 按 rubric 评审 / E3 签字评审 / E4 第二独立评审（单人项目不能声称 E4）。每个 obligation 取“最佳 admissible evidence”，不是对全部 evidence 取 min；未被使用的证据不拖低等级。",
+   "evidence": "`06-lean-decision-report.md:305` 已给出 kernel→replayed→independently_replayed 的 Lean 阶梯，并明确 `leanchecker` 是同一内核、不得称 independent；`07-lean-critic.md:33` 要求把 `checked_external` 另立一轴。ASME V&V 20-2009 的 validation 判据是 `|E|≤u_val`，`u_val = sqrt(u_num² + u_input² + u_D²)`（https://www.osti.gov/servlets/purl/1774746；NIST IR 8298 https://nvlpubs.nist.gov/nistpubs/ir/2020/NIST.IR.8298.pdf）；NASA-STD-7009B（2024-03-05）用 8 个 credibility factors 和 Level 0–4 评估 M&S（https://standards.nasa.gov/sites/default/files/standards/NASA/B/1/NASA-STD-7009B-Final-3-5-2024.pdf）；ACM Artifact Review and Badging v1.1 区分 Available/Functional/Reusable 与 Reproduced/Replicated（https://www.acm.org/publications/policies/artifact-review-and-badging-current）。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "信任结构应照 proof-carrying code / certifying algorithms：生产者（外部 AI、cvc5、SciPy、库贡献者）不受信，Noema 只信一个小 checker；提交的是可检查的 certificate，而不是生产者的“yes”。formal certificate = Lean proof term + 公理审计 + `#print axioms` transcript；SMT certificate = Alethe 等可检查证明（裸 `unsat` 只是 E2 producer 结果，不是 proof）；test certificate = test log + oracle + 冻结环境；empirical certificate = data + analysis script + uncertainty + provenance。checker 本身进 TCB，必须记录 id/version/hash；`checked_external`（Ethos/Carcara 对 SMT 的检查）是 separate axis，不是 Lean 的更高一级。",
+   "evidence": "Necula & Lee, Proof-Carrying Code, OSDI 1996（https://www.usenix.org/publications/library/proceedings/osdi96/full_papers/necula/html/node2.html）；McConnell, Mehlhorn, Näher, Schweitzer, Certifying algorithms, Computer Science Review 5(2):119–161, 2011（https://www.cs.colostate.edu/~rmm/cert11.pdf）；de Bruijn criterion / LCF 小内核（https://lawrencecpaulson.github.io/2022/01/05/LCF.html）；Lean 4.36.0 的 kernel/replay 流程见本地 `06-lean-decision-report.md:305-314`；`07-lean-critic.md:33` 的 `checked_external` 分轴要求。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "组合默认不传递，必须由显式 rule 重新推导。建议内置 6 条：`deductive.v1`（formal+formal→formal，min，axioms 并集⊆允许集）；`contract_reuse.v1`（provider contract + bridge proof→compat，min，bridge 不能抬高 provider）；`model_application.v1`（formal 模型结论 + simulation 验证→empirical，min；这是“证明只覆盖模型”的合法落点）；`empirical_chain.v1`（empirical/simulation/test/human→empirical，min）；`finite_exhaustive_test.v1`（test E2 + coverage theorem E3→formal E3，唯一的 test→proof lift，要求有限域、精确 oracle、覆盖定理）；`ml_component.v1`（eval+calibration→empirical，最高 E3，且要求 exchangeability/coverage 声明）。任何未注册 rule 的组合一律 `underdetermined`，fail closed。No-laundering 不变量：`grade(out) ≤ max(grade(in))`，除非 rule 显式 lift 且 lift 条件自身≥E3；这条要写成 property test。",
+   "evidence": "本地 `08-global-architecture.md` §4.1–4.3 已要求 bridge 定理、adoption 不能抬高 provider、计划只提议；`07-lean-critic.md:33` 要求分轴；ASME V&V 20 的 validation 只对指定 QoI/域成立；ASME V&V 40 用 model influence × decision consequence 决定 credibility 活动（https://www.fda.gov/media/154985/download）；NASA 7009B 的 8 factors 也是分项而非总分。原型已实现并用 15 个测试验证：`/tmp/noema-assurance-proto/assurance.py`、`/tmp/noema-assurance-proto/test_assurance.py`（`python3 -m unittest` 全绿）。",
+   "confidence": "verified-local"
+  },
+  {
+   "point": "保证衰减不是乘一个置信因子，而是产生 obligation：(1) scope 不覆盖（证据 20–25°C，claim 0–40°C → `scope_extension`；结论只在交集内成立，不是“80% 可信”）；(2) epoch 漂移（Lean/Mathlib/cvc5/依赖升级 → `stale_epoch`，旧 judgment 保留但不再绿，需重放或新证书）；(3) 供应链变化（toolchain/data hash、许可证 → re-attest）；(4) 反例/retraction/冲突（同一 claim 出现 proven 与 refuted → `conflict`，下游隔离，不静默取一个）；(5) 独立性不足（同一作者/同一数据/同一工具链的多次证据不是独立佐证）。每类都应产生带 owner 与 next_action 的 obligation，而不是静默降级；scope 不可判定时 fail closed，返回 `underdetermined`。",
+   "evidence": "`08-global-architecture.md` §4.1 的 `statement_id`/`epoch_id`/`certificate_id` 双层身份；`06-lean-decision-report.md:305` 的 replay 阶梯；ASME V&V 40 的 context of use；NASA 7009B 的 input pedigree/use history；PROV 的 derivation/revision 语义（https://www.w3.org/TR/prov-dm/）；SEPIO 的 evidence line 共同来源问题；本地 `/home/arm/workspace/kernal/docs/research/stage6-empirical-evidence.md` §3.2 已区分分析独立/统计独立/来源独立。",
+   "confidence": "inference"
+  },
+  {
+   "point": "回答“这个倒立摆方案整体有多可信”的正确形式是：给定用途 U 与要求 R，返回 `meets(D,R)` 的谓词结果 + 证据。报告四段：① verdict（meets/conditional/insufficient/unknown/conflict）；② 弱链（哪些 essential obligation 卡住，按影响排序）；③ scope/assumptions/defeaters（结论在什么范围内成立、什么会推翻它）；④ next actions（补什么证据能升级）。不要输出单一百分比；如果必须给数，只给可数的东西：`7/9 obligations discharged`、`2 open`、`scope coverage 20–25°C of 0–40°C`，并注明分母。整体可显示 `min essential grade` 作为弱链下界，但必须标明它不是概率。",
+   "evidence": "SEPIO 明确不提供跨领域自动聚合（https://ceur-ws.org/Vol-1747/IT605_ICBO2016.pdf）；GSN/Assurance 2.0 把 assurance case 作为 claim-argument-evidence-defeater 的结构，而不是分数（GSN Community Standard v3, SCSC-141C, 2021, https://scsc.uk/gsn；Assurance 2.0: A Manifesto, Bloomfield & Rushby, https://arxiv.org/html/2004.10474v3）；UL 4600 Ed.3（2023-03-17）也是 safety case 而非评分（https://users.ece.cmu.edu/~koopman/ul4600/index.html）；本地 `stage6-empirical-evidence.md` 明确“公开标准也没有把它们归并为一个可信分数”。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "每个 judgment 必须带一个 content-addressed bundle；没有 bundle 的 judgment 对外只能是 E0。最小 manifest 字段：`claim`（canonical statement + statement_id + kind + scope + assumptions）；`judgment`（verdict/grade/checker id+version+hash/transcript hash/defeaters）；`evidence[]`（kind/evidence_id/object hash/media type/producer/collection protocol/analysis script/tolerance/uncertainty）；`provenance`（PROV document + authored_by/submitted_by/checked_by/accepted_by 四角色）；`dependencies`（toolchain/versions/licenses/hashes）；`replay`（command/env/inputs/seed/expected output hash）；`retention`。示意：`{'schema':'noema.assurance.bundle.v1','claim':{'claim_id':'sha256:...','kind':'empirical','statement':'bench B1: |theta| <= 2 deg for 600 s','scope':{'environment':{'temp_C':[20,25]},'assumptions':['rigid links']}},'judgment':{'verdict':'supported','grade':3,'checker':{'id':'noema.empirical.evaluate_model','version':'1.0.0'},'transcript':'sha256:...'},'evidence':[{'kind':'empirical_dataset','object':'sha256:...','analysis':{'script':'sha256:...','tolerance':'2 deg','uncertainty':'u=0.1 deg'}}],'provenance':{'prov':'sha256:...','authored_by':'author:...','checked_by':'checker:...'},'replay':{'command':'...','seed':42,'expected_output_hash':'sha256:...'},'retention':'permanent'}`。导出 artifact 必须带 bundle；只给 hash 不给对象时标 `evidence_unavailable`，不能当已验证。必须保存 negative evidence（失败测试、反例、拒绝理由）。",
+   "evidence": "PROV-DM/PROV-O（https://www.w3.org/TR/prov-dm/、https://www.w3.org/TR/prov-o/）；RO-Crate 1.1（Apache-2.0，https://www.researchobject.org/ro-crate/specification/1.1/）与 Workflow Run RO-Crate（https://www.researchobject.org/workflow-run-crate/）；SLSA provenance（https://slsa.dev/spec/v1.0/provenance）与 in-toto Attestation Framework（https://github.com/in-toto/attestation）；本地 `state.py:1025-1063` 的 judgment 目前只存 basis_refs，缺 scope/epoch/checker；`state.py` 的 material 存储已按内容寻址（`_material_path`）。",
+   "confidence": "inference"
+  },
+  {
+   "point": "把整体信任定义为 `Trust(D) = meet{profile(c) | c ∈ Used(D)}`，其中 `Used(D)` 是 derivation 实际使用的主张闭包。形式性质：向库中添加未使用条目，不改变 `Trust(D)`；只有三种情况会改变——新条目被选择进 `Used(D)`、与已用条目冲突（`conflict`）、或改变索引/别名导致选择变化。因此“库越大越不可信”不是必然，而是治理问题：tier（draft/candidate/curated/core）、quarantine（新条目默认不可进入 R2+ 闭包）、promotion（E3+ + scope + 作者评审 + 无 open defeater）、audit（抽样重放，失败降级）、demand-driven curation（只策展被用的）、禁止全局平均分。健康指标：used-closure coverage、stale ratio、audit pass rate、`uncurated_usage_R2plus`（目标 0）、ambiguity rate、false-gap rate。",
+   "evidence": "`/tmp/noema-v2/completed-research.json` 的 planning 轨已给出 assurance meet 与“计划只是 proposal”的方向（此处不复述其内容）；本地 `08-global-architecture.md` §4.5 的 append-only 账本与四角色；ACM badging 的 Available/Functional/Reusable 分层；SLSA 的 level/track 分层思想；原型 `test_library_growth_does_not_change_report` 已验证：加入 1000 个未使用条目，报告不变。",
+   "confidence": "inference"
+  },
+  {
+   "point": "经验、仿真、ML 不能升级为 `proven`，除非有形式 bridge。经验记录至少包含：data hash、采集协议、subject/environment、用途（validation/calibration/illustration）、是否用于建模、留出声明、测量不确定度、统计假设、适用范围。仿真至少包含：模型/网表、solver 版本、数值设置、verification（网格/步长）、validation（`|E|≤u_val`）与 context of use；V&V 20 的 validation 是“给定不确定度下未发现显著差异”，不是模型正确。ML 至少包含：train/cal/test hash、split 协议、exchangeability 声明、conformal coverage（如 95%）及有限样本条件、OOD/分布漂移测试、model card；ML 的保证是 marginal coverage under exchangeability，不是逐输入正确，也不是证明。",
+   "evidence": "ASME V&V 20-2009 的 `E=S−D`、`u_val`；ASME V&V 40-2018 的 13 credibility factors；NASA-STD-7009B 的 verification/validation 区分；GUM-6 的测量模型与不确定度（本地 `stage6-empirical-evidence.md` 已引）；conformal prediction（Angelopoulos & Bates, arXiv:2107.07511, 2021；FnT ML 2023）；AMLAS v1.1 的 ML assurance 六阶段（https://arxiv.org/abs/2102.01564）；本地 `empirical.py` 已实现 `assessment/basis_type/scope/obligations`，并明确不推断总体覆盖。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "`human-judged` 是权威/决策轴，不是事实证据。人工评审记录 reviewer、role、date、rubric、被评审对象的 hash、findings、dissent、conflict of interest、签名；它支持的是“某人按某规则接受了这个风险/结论”，不是“这个命题为真”。单人项目不能声称 independent review；应显示 `self_review`。作者接受高风险结论应记录为 `accepted_risk` 事件，附风险说明、失效条件与复核日期；它不提高 grade，只把 gate 标为 `waived`。",
+   "evidence": "`08-global-architecture.md` §2.2 的角色硬分离与“作者不能代替内核判真”；UL 4600 的 safety case 评审实践；GSN/Assurance 2.0 的 defeaters；AMLAS 的 assurance argument；本地 `06`/`07` 对 `accepted` 与 `proven` 混轴的批评。",
+   "confidence": "inference"
+  },
+  {
+   "point": "来源与审计解决的是“谁在何时用什么材料做了什么”，不解决“结论是否为真”。PROV/SEPIO 可以记录 derivation/revision/usage/attribution，但规范本身不提供科学有效性演算；SLSA/in-toto/TUF 提供构建来源、完整性与更新安全，不证明代码正确；SBOM（SPDX 3.0.1 或 CycloneDX 1.6）提供依赖与许可证清单，不提供信任等级。Noema 应把 provenance 作为 bundle 的一等字段，但在 verdict 中明确：`provenance_ok ≠ claim_supported`。签名与哈希链只做 tamper-evident，不防作者重写整条链；威胁模型要写清楚。",
+   "evidence": "PROV-DM §5（https://www.w3.org/TR/prov-dm/）与 SEPIO §III–V；SLSA v1.0 provenance（https://slsa.dev/spec/v1.0/provenance；当前 spec v1.2 https://slsa.dev/spec/v1.2/）；in-toto（https://in-toto.io/，CNCF graduated）；TUF（https://theupdateframework.io/）；SPDX 3.0.1（https://spdx.dev/wp-content/uploads/sites/31/2024/12/SPDX-3.0.1-1.pdf）；RO-Crate 1.1 Apache-2.0；本地 `08-global-architecture.md` §4.5 已写明“哈希链防外部篡改，但不防作者重写整条链”。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "可复现性分四级：`recorded`（字节 + hash 保存）→ `recomputable`（脚本 + 依赖锁 + 数据，可在同机重算）→ `replayed`（独立进程/容器重放，输出 hash 一致）→ `independently_reproduced`（不同人/机器/实现得到同一结果）。每个 judgment 存 `replay` recipe；Lean 用 `leanchecker` 重放 proof；Python 用 `uv.lock` + wheel hash + 固定 seed；仿真用 solver 版本 + 输入 + 设置；ML 用固定 seed + 确定性算子。映射 ACM badges 仅作显示，不替代内部等级。无法重放时，明确区分“可读原始证据”与“已在此机复现”。",
+   "evidence": "ACM Artifact Review and Badging v1.1（https://www.acm.org/publications/policies/artifact-review-and-badging-current）；RO-Crate/Workflow Run RO-Crate；本地 `08-global-architecture.md` §4.8 的 replay 分级与 `06-lean-decision-report.md:305` 的 `leanchecker`；`uv.lock` 已在仓库；`stage9-model-evidence.md` 记录固定 SciPy 1.18.1 与跨进程恢复。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "倒立摆的整体主张必须拆成不同 kind，不能把控制器的 Lean 证明当成整机保证。示例 claim 树（等级为估计值）：① 控制器稳定线性化模型 M1：formal E4（kernel+axioms+replay）；② M1 在 0.5–2 Hz、20–25°C 内代表台架：simulation E3（V&V 20 `|E|≤u_val`，scope 有限）；③ 控制器稳定真实台架（模型适用范围内）：empirical，`model_application` min(E4,E3)=E3；④ 编码器角度：empirical E3（校准证书+不确定度）；⑤ 电机力矩/饱和：test E2（数据手册+台架）；⑥ 固件 1 kHz 时序：test E2（单元+HIL，WCET 未证明）；⑦ 机械结构：simulation E2（FEA verification only，无 validation）；⑧ 安全功能：test+human E2/E3（急停/看门狗+签字评审）；⑨ 整机 10 分钟稳定：empirical，`empirical_chain` min=E2。结论：对 R2（bench prototype，min E2）为 `conditional`（O1 热范围、O2 间隙/摩擦、O3 饱和、O4 机械 validation 未决）；对 R3 为 `insufficient`。形式证明只覆盖 M1；要升整机到 E3，需要热箱试验、摩擦/间隙辨识、执行器饱和特性、FEA validation 或直接台架验证。",
+   "evidence": "本地 `/home/arm/workspace/kernal/docs/research/2026-11-20-noema-target-architecture.md` 的倒立摆验收段落与 `08-global-architecture.md` §8.4；ASME V&V 20 的 validation 公式；NASA 7009B 的 verification/validation 区分；原型 `test_inverted_pendulum_is_insufficient_at_g3` 复现 grade 2/insufficient。注意：这是示例 claim 树与估计，不是对真实倒立摆的实测结论。",
+   "confidence": "inference"
+  },
+  {
+   "point": "最小可行实现（v1，stdlib + SQLite，3–4 周，估计）：目录 `src/kernal/assurance/{model,scope,grades,rules,evaluate,bundle,report,store,cli}.py` + `schemas/*.v1.json` + `tests/assurance/*` + `conformance/assurance/cases.json`。表：`claim(claim_id, kind, canonical, scope_json)`；`evidence(evidence_id, kind, object_hash, scope_json, epoch_id, producer_json, check_json)`；`judgment(judgment_id, claim_id, verdict, grade, assurance_axis, scope_json, epoch_id, defeater_json, supersedes)`；`judgment_evidence(judgment_id, evidence_id, role)`；`obligation(obligation_id, parent_claim_id, rule_id, requirement_json, status, discharged_by, waive_json)`；`derivation_node/edge`。append-only trigger 禁 UPDATE/DELETE；对象存 `objects/sha256/...`；索引 `index.sqlite` 可重建；账本 `ledger/*.jsonl` 哈希链。命令：`kernal assurance claim add`、`evidence add`、`judge`、`derive`、`assess --require R2`、`report --format md|json`、`bundle export`、`replay`、`audit --sample 10`。依赖/许可证：Python 3.12（PSF-2.0）、SQLite（public domain）、Lean 4.36.0（Apache-2.0）、cvc5 1.4.2（BSD-3-Clause）、可选 jsonschema 4.23（MIT）、cryptography 44.x（Apache-2.0 OR BSD-3-Clause）、in-toto 3.x（Apache-2.0）、sigstore-python 3.x（Apache-2.0）。验收测试：no-laundering、scope_extension、stale_epoch、conflict、retraction、human_accept_no_raise、library_growth_invariance、bundle_roundtrip、ML_no_proof、inverted_pendulum_E2。原型 `/tmp/noema-assurance-proto/assurance.py` + `test_assurance.py` 已用 15 个 unittest 验证核心规则（全绿）。",
+   "evidence": "本地 `src/kernal/state.py` 的 SQLite 版本化对象与 `judgments` 表；`empirical.py` 的 assessment/scope/obligations；原型 `/tmp/noema-assurance-proto/assurance.py` + `test_assurance.py`（`python3 -m unittest` 15/15 通过）；`08-global-architecture.md` §5 的目录建议；所有工期为估计。",
+   "confidence": "verified-local"
+  }
+ ],
+ "implications": [
+  "把 assurance 放在账本的读侧：claim/evidence/judgment 是唯一知识单位；`assurance/` 只做规则求值、obligation 生成、报告与 bundle，不新增真值权威。",
+  "协议扩展：`capabilities.list` 增加 `evidence_kinds`、`max_grade`、`typical_scope`、`known_defeaters`；`precheck` 返回 `assurance_gap`；`challenge.freeze` 记录 `Requirement`；`verdict.get` 返回 `AssuranceProfile`；`artifact.get` 提供 bundle。",
+  "每个 goal 显式声明 R0–R3（exploratory/internal/bench prototype/safety-critical），映射到 min grade、scope、freshness、independence；R2+ 只允许 curated/core 条目，draft 条目不可进入 assured derivation。",
+  "删除 `coverage/non_augmentation` 默认 `established`、字面 True 验收、`missing: []`；所有 `answered/passed/supported` 必须引用 evidence_id；`assessment` 只保留人类摘要，不参与机器 gate。",
+  "在 `judgments` 旁增加 `assurance_profile`、`obligation`、`rule`、`judgment_evidence`；保留 `basis_refs` 作为证据引用，补 `scope_json`、`epoch_id`、`checker_json`、`grade`、`assurance_axis`。",
+  "先写 10 条 conformance tests（no-laundering、scope_extension、stale_epoch、conflict、retraction、human_accept_no_raise、library_growth_invariance、bundle_roundtrip、ML_no_proof、inverted_pendulum_E2），先红后绿。",
+  "库治理：tier + quarantine + promotion + audit + retraction；`uncurated_usage_R2plus` 目标为 0；每季度抽样重放；失败降级并通知依赖它的 derivation。",
+  "报告格式：summary card（verdict/weakest/scope/next）+ evidence matrix + 可选 GSN；外部 AI 只看 summary + bundle ref；详细证据按需 `artifact.get`。",
+  "工具链 epoch：pin Lean 4.36.0/Mathlib commit/cvc5 1.4.2/Python 3.12；记录 `epoch_id`；`leanchecker` replay；用 in-toto/SLSA 形状的 provenance + SPDX/CycloneDX SBOM；许可证随依赖记录。",
+  "证据保留：accepted judgment 的 bundle 永久保存；negative evidence 保留；导出 artifact 必须带 bundle，或显式标 `evidence_unavailable`；标准文本只存引用与本地许可，不复制 ASME/UL/GSN 全文。",
+  "倒立摆：先跑热箱 0–40°C、摩擦/间隙辨识、执行器饱和特性、FEA validation 或直接台架验证；在完成前，整机只报 `conditional`（R2）/`insufficient`（R3），不把控制器证明说成整机证明。",
+  "TCB 文档：Lean kernel + IR lowerer + gate + checker（empirical/test/simulation/human）逐项列 id/version/hash/信任理由；不承诺证明 Lean/CIC 一致性；不承诺 checker 无 bug。",
+  "工作量（估计）：MVP 3–4 周；协议/账本集成 +1–2 周；GSN 导出/签名/审计 +2–3 周；完整 8–12 周。",
+  "给外部 AI 和用户各写一页“如何读 assurance report”：verdict 的含义、kind/grade/scope/epoch/defeater 的定义、`meets/conditional/insufficient` 的差别、什么证据能升级。"
+ ],
+ "open_questions": [
+  "`grade`/`assurance_axis` 是否对 exposure AI 可见，还是只返回 `meets_requirement` + obligations？",
+  "v1 scope 的表达力：区间/有限集/字符串相等是否足够？何时引入 SMT 谓词？scope coverage 不可判定时是否一律 `underdetermined`？",
+  "经验证据聚合：是否允许把多个研究合成一个更强 claim？需要什么 independence/statistical model？v1 是否直接禁止聚合？",
+  "`accepted_risk`/waiver 语义：作者能否 waive 一个 obligation 而不改 grade？显示为 `conditional` 还是 `pass_with_waiver`？waiver 是否必须有 expiry？",
+  "是否签名 bundle？本地单人威胁模型下签名防什么、不防什么？密钥丢失/恢复怎么办？",
+  "retraction 后下游失效：自动降级所有依赖 judgment，还是只标记并等作者复核？",
+  "GSN 导出是否值得做？SCSC-141C 许可证未能确认；是否只做内部 JSON + 自有 SVG？",
+  "旧 `assessment`/`basis_type` 如何映射到新模型？是否保留双轨一段时间？",
+  "simulation V&V 是否进 v1？若进，先支持哪类 QoI/validation 数据？",
+  "TCB 的 checker 如何审计？Lean kernel 之外的 lowerer/gate 是否要差分测试或形式验证？",
+  "LLM 生成的计划/代码/证据摘要如何标记？是否一律 E0，直到 checker 通过？",
+  "essential obligation 由 rule 声明还是 goal 的 requirement 声明？两者冲突时谁优先？"
+ ]
+}

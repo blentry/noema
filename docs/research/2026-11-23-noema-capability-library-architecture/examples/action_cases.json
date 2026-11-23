@@ -1,0 +1,533 @@
+[
+  {"name": "describe request", "valid": true, "message": {"action": "describe", "payload": {}}},
+  {
+    "name": "describe response",
+    "valid": true,
+    "message": {
+      "action": "describe",
+      "result": {
+        "registry_key": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+        "protocol_version": "1.0",
+        "categories": [
+          {"id": "feedback", "title": "Feedback control", "availability": "recipe", "has_children": true}
+        ]
+      }
+    }
+  },
+  {
+    "name": "capabilities.list request",
+    "valid": true,
+    "message": {"action": "capabilities.list", "payload": {"category": "feedback"}}
+  },
+  {
+    "name": "capabilities.list response",
+    "valid": true,
+    "message": {
+      "action": "capabilities.list",
+      "result": {
+        "registry_key": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+        "cards": []
+      }
+    }
+  },
+  {
+    "name": "catalog.search request",
+    "valid": true,
+    "message": {"action": "catalog.search", "payload": {"output_type": "controller"}}
+  },
+  {
+    "name": "catalog.search response",
+    "valid": true,
+    "message": {
+      "action": "catalog.search",
+      "result": {
+        "registry_key": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+        "cards": [],
+        "channels": ["lexical", "structural"]
+      }
+    }
+  },
+  {
+    "name": "precheck request",
+    "valid": true,
+    "message": {
+      "action": "precheck",
+      "payload": {
+        "goal": {
+          "target": "Track a line.",
+          "outputs": [{"name": "trace", "direction": "out", "type": "trajectory_trace"}],
+          "acceptance": [{"check_ref": "mechatronics.track_error", "evidence_kind": "simulation", "min_grade": 2}]
+        }
+      }
+    }
+  },
+  {
+    "name": "precheck response",
+    "valid": true,
+    "message": {
+      "action": "precheck",
+      "result": {
+        "goal_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+        "normalized_goal": {
+          "target": "Track a line.",
+          "outputs": [{"name": "trace", "direction": "out", "type": "trajectory_trace"}],
+          "acceptance": [{"check_ref": "mechatronics.track_error", "evidence_kind": "simulation", "min_grade": 2}]
+        },
+        "status": "ready",
+        "diagnostics": []
+      }
+    }
+  },
+  {
+    "name": "plan.explain request",
+    "valid": true,
+    "message": {
+      "action": "plan.explain",
+      "payload": {
+        "report_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+        "node_id": "observer"
+      }
+    }
+  },
+  {
+    "name": "plan.explain response",
+    "valid": true,
+    "message": {
+      "action": "plan.explain",
+      "result": {
+        "report_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+        "scope": {
+          "registry_key": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+          "bounds_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000003",
+          "depth_bound": 4,
+          "fragment": "finite_types",
+          "search_state": "incomplete",
+          "stop_reason": "budget_exhausted"
+        },
+        "details": []
+      }
+    }
+  },
+  {
+    "name": "plan.freeze request",
+    "valid": true,
+    "message": {
+      "action": "plan.freeze",
+      "payload": {
+        "report_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+        "plan_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+        "budget": {"expansions": 1024, "wall_ms": 1000},
+        "request_key": "sha256:0000000000000000000000000000000000000000000000000000000000000003"
+      }
+    }
+  },
+  {
+    "name": "plan.freeze response",
+    "valid": true,
+    "message": {
+      "action": "plan.freeze",
+      "result": {
+        "frozen_plan_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000004",
+        "goal_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000005",
+        "registry_key": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+        "handoff_steps": []
+      }
+    }
+  },
+  {
+    "name": "plan.run request",
+    "valid": true,
+    "message": {
+      "action": "plan.run",
+      "payload": {
+        "frozen_plan_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000004",
+        "request_key": "sha256:0000000000000000000000000000000000000000000000000000000000000003"
+      }
+    }
+  },
+  {
+    "name": "plan.run response",
+    "valid": true,
+    "message": {
+      "action": "plan.run",
+      "result": {
+        "execution_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000005",
+        "status": "running",
+        "completed_steps": ["build_firmware"]
+      }
+    }
+  },
+  {
+    "name": "plan.status request",
+    "valid": true,
+    "message": {
+      "action": "plan.status",
+      "payload": {"execution_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000005"}
+    }
+  },
+  {
+    "name": "plan.status response",
+    "valid": true,
+    "message": {
+      "action": "plan.status",
+      "result": {
+        "execution_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000005",
+        "status": "waiting",
+        "completed_steps": ["build_firmware"],
+        "pending_step": "layout",
+        "remaining_budget": {"wall_ms": 0, "expansions": 0},
+        "artifact_refs": []
+      }
+    }
+  },
+  {
+    "name": "solution.submit request",
+    "valid": true,
+    "message": {
+      "action": "solution.submit",
+      "payload": {
+        "execution_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000005",
+        "step_id": "layout",
+        "artifact_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000003",
+        "request_key": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+      }
+    }
+  },
+  {
+    "name": "solution.submit response",
+    "valid": true,
+    "message": {
+      "action": "solution.submit",
+      "result": {
+        "execution_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000005",
+        "step_id": "layout",
+        "judgment_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000004",
+        "verdict": "conditional"
+      }
+    }
+  },
+  {
+    "name": "verdict.get request",
+    "valid": true,
+    "message": {
+      "action": "verdict.get",
+      "payload": {"claim_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002"}
+    }
+  },
+  {
+    "name": "verdict.get response",
+    "valid": true,
+    "message": {
+      "action": "verdict.get",
+      "result": {
+        "assessment_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000003",
+        "claims": [
+          {
+            "claim_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+            "judgment_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000004",
+            "verdict": "pass",
+            "evidence_kind": "test",
+            "grade": 2,
+            "scope_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+          }
+        ],
+        "open_obligations": []
+      }
+    }
+  },
+  {
+    "name": "artifact.get request",
+    "valid": true,
+    "message": {
+      "action": "artifact.get",
+      "payload": {
+        "artifact_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+        "offset": 0,
+        "length": 1
+      }
+    }
+  },
+  {
+    "name": "artifact.get response",
+    "valid": true,
+    "message": {
+      "action": "artifact.get",
+      "result": {
+        "artifact_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+        "media_type": "text/plain",
+        "total_bytes": 1,
+        "offset": 0,
+        "data_base64": "QQ=="
+      }
+    }
+  },
+  {
+    "name": "trace.get request",
+    "valid": true,
+    "message": {
+      "action": "trace.get",
+      "payload": {"subject_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000001"}
+    }
+  },
+  {
+    "name": "trace.get response",
+    "valid": true,
+    "message": {
+      "action": "trace.get",
+      "result": {
+        "subject_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+        "registry_key": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+        "dependencies": []
+      }
+    }
+  },
+  {
+    "name": "capability.register request",
+    "valid": true,
+    "message": {
+      "action": "capability.register",
+      "payload": {
+        "entry": {
+          "schema": "noema.entry/1",
+          "id": "ncap://user.demo/elec/driver_board",
+          "version": "1.0.0",
+          "kind": "content",
+          "title": "Bench driver board layout",
+          "summary": "Design files for the 12 V motor driver board.",
+          "scope": {"applies_to": "Prototype revision B at 12 V", "conditions": []},
+          "license": "LicenseRef-Private",
+          "redistribution": "local",
+          "judgment_refs": ["sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"],
+          "provenance_ref": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "payload": {
+            "blob_ref": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "media_type": "application/x-kicad-pcb",
+            "source_revision": "B",
+            "output": {"name": "layout", "direction": "out", "type": "pcb_layout"}
+          }
+        },
+        "visibility": "personal",
+        "request_key": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+      }
+    }
+  },
+  {
+    "name": "capability.register response",
+    "valid": true,
+    "message": {
+      "action": "capability.register",
+      "result": {
+        "entry_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+        "registry_key": "sha256:0000000000000000000000000000000000000000000000000000000000000003",
+        "visibility": "personal"
+      }
+    }
+  },
+  {
+    "name": "request_change request",
+    "valid": true,
+    "message": {
+      "action": "request_change",
+      "payload": {
+        "parent_goal_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+        "goal": {
+          "target": "Track a line.",
+          "outputs": [{"name": "trace", "direction": "out", "type": "trajectory_trace"}],
+          "acceptance": [{"check_ref": "mechatronics.track_error", "evidence_kind": "simulation", "min_grade": 2}]
+        },
+        "reason": "Use the simulation acceptance profile.",
+        "request_key": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+      }
+    }
+  },
+  {
+    "name": "request_change response",
+    "valid": true,
+    "message": {
+      "action": "request_change",
+      "result": {
+        "parent_goal_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+        "goal_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000003",
+        "diff_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000004"
+      }
+    }
+  },
+  {
+    "name": "unknown action",
+    "valid": true,
+    "message": {
+      "action": "not_a_registered_action",
+      "error": {
+        "code": "unknown_action",
+        "path": "/action",
+        "message": "Use describe to list supported actions."
+      }
+    }
+  },
+  {
+    "name": "describe invalid request",
+    "valid": false,
+    "message": {"action": "describe", "payload": {"category": 34}}
+  },
+  {
+    "name": "capabilities.list invalid request",
+    "valid": false,
+    "message": {"action": "capabilities.list", "payload": {"registry_key": 5}}
+  },
+  {
+    "name": "catalog.search invalid request",
+    "valid": false,
+    "message": {"action": "catalog.search", "payload": {"category_hints": ["control"]}}
+  },
+  {
+    "name": "precheck invalid request",
+    "valid": false,
+    "message": {"action": "precheck", "payload": {"goal": "Track"}}
+  },
+  {
+    "name": "plan.explain invalid request",
+    "valid": false,
+    "message": {
+      "action": "plan.explain",
+      "payload": {
+        "report_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+        "gap_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+        "node_id": "layout"
+      }
+    }
+  },
+  {
+    "name": "plan.freeze invalid request",
+    "valid": false,
+    "message": {
+      "action": "plan.freeze",
+      "payload": {
+        "report_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+        "plan_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+        "budget": {"expansions": 1024, "wall_ms": 1000}
+      }
+    }
+  },
+  {
+    "name": "plan.run invalid request",
+    "valid": false,
+    "message": {
+      "action": "plan.run",
+      "payload": {"frozen_plan_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000004"}
+    }
+  },
+  {
+    "name": "plan.status invalid request",
+    "valid": false,
+    "message": {
+      "action": "plan.status",
+      "payload": {"frozen_plan_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000004"}
+    }
+  },
+  {
+    "name": "solution.submit invalid request",
+    "valid": false,
+    "message": {
+      "action": "solution.submit",
+      "payload": {
+        "step_id": "layout",
+        "execution_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+        "request_key": "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+      }
+    }
+  },
+  {
+    "name": "verdict.get invalid request",
+    "valid": false,
+    "message": {
+      "action": "verdict.get",
+      "payload": {
+        "claim_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000003",
+        "execution_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000004"
+      }
+    }
+  },
+  {
+    "name": "artifact.get invalid request",
+    "valid": false,
+    "message": {
+      "action": "artifact.get",
+      "payload": {
+        "artifact_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+        "offset": 0
+      }
+    }
+  },
+  {
+    "name": "trace.get invalid request",
+    "valid": false,
+    "message": {"action": "trace.get", "payload": {"subject_ref": "latest"}}
+  },
+  {
+    "name": "capability.register invalid request",
+    "valid": false,
+    "message": {
+      "action": "capability.register",
+      "payload": {
+        "entry": {
+          "schema": "noema.entry/1",
+          "id": "ncap://user.demo/elec/driver_board",
+          "version": "1.0.0",
+          "kind": "content",
+          "title": "Bench driver board layout",
+          "summary": "Design files for the 12 V motor driver board.",
+          "scope": {"applies_to": "Prototype revision B at 12 V", "conditions": []},
+          "license": "LicenseRef-Private",
+          "redistribution": "local",
+          "judgment_refs": ["sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"],
+          "provenance_ref": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "payload": {
+            "blob_ref": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "media_type": "application/x-kicad-pcb",
+            "source_revision": "B",
+            "output": {"name": "layout", "direction": "out", "type": "pcb_layout"}
+          }
+        },
+        "visibility": "public",
+        "request_key": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+      }
+    }
+  },
+  {
+    "name": "request_change invalid request",
+    "valid": false,
+    "message": {
+      "action": "request_change",
+      "payload": {
+        "parent_goal_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+        "goal": {
+          "target": "Track a line.",
+          "outputs": [{"name": "trace", "direction": "out", "type": "trajectory_trace"}],
+          "acceptance": [{"check_ref": "mechatronics.track_error", "evidence_kind": "simulation", "min_grade": 2}]
+        },
+        "request_key": "sha256:0000000000000000000000000000000000000000000000000000000000000003"
+      }
+    }
+  },
+  {
+    "name": "unrecognized error code",
+    "valid": false,
+    "message": {
+      "action": "precheck",
+      "error": {"code": "no_match", "path": "", "message": "Try another query."}
+    }
+  },
+  {
+    "name": "simultaneous result and error",
+    "valid": false,
+    "message": {
+      "action": "trace.get",
+      "result": {
+        "subject_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+        "registry_key": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+        "dependencies": []
+      },
+      "error": {"code": "environment", "path": "", "message": "Store unavailable."}
+    }
+  }
+]

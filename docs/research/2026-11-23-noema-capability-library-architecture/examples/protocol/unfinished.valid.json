@@ -1,0 +1,30 @@
+{
+  "action": "plan.check",
+  "result": {
+    "report_ref": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "goal_ref": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+    "level": "realizable",
+    "status": "unknown",
+    "scope": {
+      "registry_key": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bounds_ref": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "depth_bound": 6,
+      "fragment": "linear_rational",
+      "search_state": "incomplete",
+      "stop_reason": "budget_exhausted"
+    },
+    "cards": [],
+    "confirmed_steps": ["firmware_build"],
+    "gaps": [
+      {
+        "kind": "budget_shortfall",
+        "owner": "noema",
+        "gap_ref": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "witness_ref": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "next_action": "more_search"
+      }
+    ],
+    "next_actions": ["more_search"],
+    "more_details": true
+  }
+}

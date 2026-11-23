@@ -1,0 +1,13 @@
+{
+  "runtime": "CPython 3.12.3",
+  "system": "Linux x86_64",
+  "numpy": "2.5.5",
+  "scipy": "1.18.1",
+  "environment": {
+    "OPENBLAS_NUM_THREADS": "1"
+  },
+  "interface": "misra1a.py [material_path]; JSON result on stdout",
+  "numeric_method": "scipy.optimize.least_squares(method='lm', analytic Jacobian), ftol=xtol=gtol=1e-14",
+  "data_ref": "sha256:8679e2dd54906496437605a047f5de81677ab056bdc73cfa56374a230be72974",
+  "implementation_ref": "sha256:10461ab22bcbd883e7d60a17d24794d62884af17f95148ecf4c74e11f84614a3"
+}

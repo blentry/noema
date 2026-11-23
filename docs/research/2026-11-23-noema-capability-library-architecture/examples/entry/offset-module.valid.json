@@ -1,0 +1,56 @@
+{
+  "schema": "noema.entry/1",
+  "id": "ncap://user.demo/ctrl/track_offset",
+  "version": "1.0.0",
+  "kind": "capability",
+  "title": "Calibrated line offset estimator",
+  "summary": "Estimate lateral offset from calibrated grayscale samples.",
+  "scope": {
+    "applies_to": "The referenced calibration on the simulated straight track.",
+    "conditions": []
+  },
+  "license": "LicenseRef-Private",
+  "redistribution": "local",
+  "judgment_refs": [
+    "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  ],
+  "provenance_ref": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "payload": {
+    "inputs": [
+      {
+        "name": "readings",
+        "type": "grayscale_array",
+        "direction": "in"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "offset",
+        "type": "lateral_offset",
+        "direction": "out"
+      }
+    ],
+    "pre": [
+      {
+        "check_ref": "mechatronics.calibration_available"
+      }
+    ],
+    "post": [
+      {
+        "check_ref": "mechatronics.offset_calibration"
+      }
+    ],
+    "binding": {
+      "executor": "python3.12",
+      "executor_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "effects": [
+        "read"
+      ],
+      "determinism": "deterministic",
+      "implementation_ref": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    "fixture_refs": [
+      "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    ]
+  }
+}

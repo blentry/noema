@@ -1,0 +1,8 @@
+{
+  "name": "rail",
+  "direction": "in",
+  "type": "voltage_signal",
+  "quantity_kind": "voltage",
+  "unit": "V",
+  "possible_output": {"min": "10", "max": "11"}
+}

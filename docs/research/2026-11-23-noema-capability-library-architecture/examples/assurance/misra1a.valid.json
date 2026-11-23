@@ -1,0 +1,27 @@
+{
+  "claim": {
+    "statement": "The fitted b1, b2 and residual sum of squares agree with the NIST Misra1a certified values within relative error 1e-8.",
+    "scope": {
+      "subject": "nist.Misra1a",
+      "conditions": [
+        "The 14 NIST observations, exponential adsorption model and published first starting pair.",
+        "Pinned CPU software environment and the fixture tolerance."
+      ]
+    }
+  },
+  "evidence": [
+    {
+      "kind": "test",
+      "blob_ref": "sha256:a38926d6b5f2c06046345ab871eab75933cadc953422e81e0e3df4c8c3090e45"
+    }
+  ],
+  "judgment": {
+    "verdict": "pass",
+    "grade": 2,
+    "checker_ref": "sha256:10461ab22bcbd883e7d60a17d24794d62884af17f95148ecf4c74e11f84614a3",
+    "epoch_ref": "sha256:80f57c181e5059ed37ddf54fd3a4079fcc388fc5ade94ac9474eeb47471d531d",
+    "reasons": [
+      "The local executable fit checked both parameters and RSS against the NIST reference using relative tolerance 1e-8."
+    ]
+  }
+}

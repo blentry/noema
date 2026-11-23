@@ -1,0 +1,20 @@
+{
+  "claim": {
+    "statement": "The compiled binary targets ARM.",
+    "scope": {
+      "subject": "motor-controller firmware",
+      "conditions": [
+        "Cortex-M4 target",
+        "ELF header inspection"
+      ]
+    }
+  },
+  "evidence": [],
+  "judgment": {
+    "verdict": "pass",
+    "grade": 2,
+    "checker_ref": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+    "epoch_ref": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+    "reasons": []
+  }
+}

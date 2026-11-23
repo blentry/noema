@@ -1,0 +1,188 @@
+{
+ "track": "规划、组合与缺口分析（HTN/PDDL、工作流合成、语义 Web 服务组合、程序合成胶水、能力匹配与端口统一、目标树分解、覆盖率、人在环规划与重规划、执行监控、RAG 定位）",
+ "thesis": "把“目标树 + 带类型端口能力库”的可完成性做成一个**带作用域的三层判定**，而不是布尔：类型层把能力库编译成带类型超图，用 Datalog / AND-OR 最小不动点精确计算 realizable（多项式时间；递归签名用 context-free reachability）；绑定层用 port unification + 显式 adapter + 单位/量纲/角色约束 + 片段内 SMT 计算 bindable；保证层用 assurance lattice 的 meet 与重推导计算 assured。三层都过才叫 can，任何“不能”都必须携带 scope（registry snapshot、搜索深度、预算、逻辑片段、是否闭世界）和失败见证。缺口不是错误，而是九类带 owner 与 next_action 的一等对象。组合语义采用 Hoare + separation + effect row 的算子代数，关键健全性规则是：**OR 的每个分支都必须满足同一个 post**，否则那是决策/歧义而不是计划。计划只是 proposal，只有 checker 能判真；产物是一棵 content-addressed derivation，逐节点绑定 capability@version、端口绑定、judgment、epoch、成本与决策理由，可 replay、可导出 PROV。RAG/向量检索只在类型过滤之后做排序与复用召回，永远不参与“能不能”的判定。",
+ "findings": [
+  {
+   "point": "【总判定】“能完成/不能完成”必须被替换为三层判定加作用域，否则在工程上不可实现、在认识论上不诚实。定义：(a) realizable(G,L,M,d)：在能力库快照 L、物料 M、深度界 d 内，类型层闭包能为根目标找到至少一个 derivation；(b) bindable(P)：计划 P 的所有端口统一、adapter、单位换算、参数与前置条件都已消解，要么有证书，要么被显式标为假设；(c) assured(P,R)：assurance lattice 的 meet ≥ 要求 R，且所有 hole 已消解或被作者显式接受。产品语义：can_build = realizable ∧ bindable ∧ assured；can_run 再加 executable（运行时/硬件/预算就绪）。每个回答都带 scope = {registry_key, depth_bound, budget, logic_fragment, closed_world}。没有 scope 的“不能”一律降级为 unknown。",
+   "evidence": "现有实现把三层压成一两个字符串：native 的 coverage 只在 goal.formal_target 字符串等于 postcondition_ref 且 interpretation_basis 字面等于 'explicit_formal_target' 时成立（src/kernal/native_method.py:484-530）；autonomous 族的 coverage/non_augmentation 默认直接写 'established'，只有出现 constraints/preferences/restrictions 才降级（src/kernal/autonomous_semantics.py:375-385）；root_status 是单一枚举（src/kernal/goal_graph.py:148-164）。交接包也明确警告 'answered' 只表示按所给形式规格满足，不表示理解需求（docs/research/2026-11-23-noema-architecture-handoff/README.md §2.1）。",
+   "confidence": "verified-local"
+  },
+  {
+   "point": "【类型层算法】把能力库编译成有向超图：节点是规范化的端口类型（含 refinement、单位、角色、基数），超弧是能力/方法规则（body = 输入端口类型 + 前置条件，head = 输出端口类型 + 后置条件），物料是零元事实。求最小不动点即可精确回答“类型层是否可实现”，复杂度为 PTIME（在最坏情况下 O(|L|·|T|·arity)，建索引后接近线性）；递归能力用 context-free reachability，O(n^3)。伪代码：R ← {τ(m) ↦ Derivation(Material m) | m ∈ M}; W ← keys(R); while W≠∅: τ ← W.pop(); for c in Producers(τ): for σ in Unify(c.inputs, R, limit): if PreSatisfiable(c,σ)≠FALSE: o ← Instantiate(c.output,σ); d ← Use(c,σ,[R[i] for i in c.inputs]); if Improve(R[o],d): W.push(o); return R。Improve 同时比较成本（下降）、assurance（上升）与新 provenance（新推导），而不是只做布尔可达。",
+   "evidence": "现有 planning.py 已经在做字符串角色层面的 AND/OR 超图与递归供应商处理（Kosaraju 两遍，src/kernal/planning.py:109-141,191-273），但节点是 produces/required_inputs 字符串而不是类型，且没有值语义、成本与保证（src/kernal/methods.py:13-53）。类型层闭包等价于 Datalog 求值，这是教科书结论；递归签名的 context-free reachability 见 Reps 1998。可复用的是 planning.py 的 _recursive_components 与 validate_generation 的图校验模式。",
+   "confidence": "verified-local"
+  },
+  {
+   "point": "【注解代数】在闭包上同时携带三种注解：(1) 成本用 min-plus 代数，求 shortest hyperpath；对 superior cost 函数（单调且满足多维三角不等式）可直接用 Knuth 1977 的 Dijkstra 推广，O(E log V)；否则退化为 Bellman-Ford 式 O(V·E)。(2) assurance 用有限格（none < assumed < empirical < sampled < checked < kernel < independently_replayed），组合取 meet；scope（examples vs domain）单独一维，不能压进格。(3) provenance 用 Green/Karvounarakis/Tannen 2007 的 provenance semiring 保存“为什么可得”，用于解释与反事实。三者不要硬凑成一个半环：布尔闭包、最小成本闭包、保证闭包可以分三遍算，最后 join。",
+   "evidence": "现有 fair_operation_order 只是按最近尝试轮转的公平启发式（src/kernal/planning.py:480-485），没有成本模型；capability 描述符里的 cost 是自由文本、无人读取（交接包 08-global-architecture.md 的能力描述符示例）。Knuth 1977 'A generalization of Dijkstra's algorithm'（Information Processing Letters 6(1)）与 Ausiello 等人的 hyperpath 分类给出了算法与适用条件。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "【不可判定性与诚实降级】值层（具体数据、契约是否成立、任意胶水代码是否存在）一般不可判定：一般程序合成不可判定（Rice 定理的直接后果），SyGuS 只是半可判定；只有限定片段（QF_LIA、有限域枚举、Presburger、固定模板）才可判定。因此“全局不能”永远不能作为产品输出。系统只能输出：(a) 类型层没有生产者（相对快照的闭世界结论）；(b) 片段内 SMT unsat（solver-checked，不是 kernel）；(c) 预算内未找到（unknown）。三者都带 scope。任何把 'unknown' 折叠成 'unsupported' 的实现都是错误的。",
+   "evidence": "现有实现把翻译类调用的任何异常都标为 unsupported，调用方拼错性质名会被误报成系统能力缺口（交接包 02-repo-map-crosscheck.md §3.1；01-repo-map.md §5.4 C）。交接包也记录了 '参数写反' 请求跑满 128 次调用、最终 incomplete 的案例（同为 §5.4 C），说明缺少“unknown/停止条件”这一档。",
+   "confidence": "verified-local"
+  },
+  {
+   "point": "【覆盖率定义】覆盖率不是一个标量，而是带 kind 的向量。对目标 g=(pre_g, post_g)、计划 P，定义 Cov(P,g) = {x ∈ dom(g) : P 在 x 上终止且 post_g(x,P(x)) 成立}。报告五元组：kind ∈ {proof(∀x∈D), bounded_proof(∀x∈D∩box), sampled(声明抽样策略与分布), witness(单点), none}；covered_set 或 covered_ratio（仅当域可测）；counterexamples；scope。树级聚合：AND 节点取交集（并与共享端口统一一起做），OR 节点取并集；但数据依赖必须沿边传播，不能把“并集”当成无条件的域扩张。库级覆盖率 = benchmark suite 中 status ≥ planned 的比例，必须按域、按 assurance、按快照分别报告，不能合成一个“能力 87%”的数字。",
+   "evidence": "现有 coverage 只可能是 'established'/'unknown' 字面值或字符串相等（native_method.py:484-530；autonomous_semantics.py:375-385），没有域、没有样本、没有见证。composition.py 已经有 candidate_coverage 检查并返回反例模型（src/kernal/composition.py:154-166,232），但只针对单个候选图，没有推广到“所有计划的并集”。",
+   "confidence": "verified-local"
+  },
+  {
+   "point": "【完整性反例（gap witness）】覆盖率计算的正确算法是把“所有候选计划的 guard 并集”符号化，再让 SMT 找补集：guards(x) = ⋁_{P∈TopK} (pre_P(x) ∧ post_P(x))；询问 SMT( pre_G(x) ∧ ¬guards(x) )。sat(w) 时 w 就是一个**完整性反例**：在这个输入上，库中没有任何计划能满足目标；随后按最近的 frontier rule 归因，产出 gap witness。unsat 时得到片段内的覆盖结论（assurance = solver-checked；若要 kernel 级，需要 Alethe/Carcara 或 Lean 导出）。unknown（超时/不支持片段）时必须报 unknown，不能报 covered。这是“如何计算哪些能完成、哪些不能”最具体、最可实现的答案。",
+   "evidence": "composition.py 的 verify_graph 已经用 cvc5 检查 target_domain / conditional_domain / candidate_coverage，并在 sat 时返回 model（src/kernal/composition.py:138-235）；把它从“单个图”提升到“TopK 计划集合”即可。cvc5 的 unsat 不是证明，除非导出并独立检查，这一点交接包已明确（06/07 的 Lean 决策报告与评审）。",
+   "confidence": "verified-local"
+  },
+  {
+   "point": "【缺口分类】九类缺口，每类带 witness / owner / next_action，直接决定“下一步谁做什么”。(1) missing_capability：frontier 输出类型在快照内无任何生产者，也无 adapter 链；owner=author/生态，action=按模板新写 capability（签名+契约+测试）并注册，缺口事件与注册事件双向链接。(2) missing_material：生产者存在但某输入端口无来源；子类 datum / artifact / runtime / credential / decision；owner=user 或 external AI，action=提供材料或调用外部工具。(3) interface_mismatch：见下一条。(4) guarantee_shortfall：计划存在但 assurance 或 scope 低于要求（empirical vs proof；examples vs domain；用了允许集外的公理）；owner=author/external AI，action=补证据/收紧 scope，或由作者显式接受降级。(5) budget_shortfall：计划存在但成本超预算，或搜索在预算内耗尽；必须区分 infeasible_in_budget 与 unknown_due_to_budget；owner=user，action=加预算/接受条件结果。(6) ambiguity：≥2 个候选且现有证据无法区分；owner=user/external AI，action=回答判别问题或提供区分例。(7) authority：需要策展/批准（新词表、公理例外、高风险接受）；owner=author。(8) environment：工具/运行时缺失或损坏；owner=operator，可重试。(9) spec_conflict：即使假设所有缺失能力都存在，目标仍不可满足（用 MUS 证明）；owner=user，action=放宽或二选一。任务要求的五类对应 1–5；6–9 是必须补的，否则 owner 会错、下一步会空。",
+   "evidence": "现有实现只有一个固定缺项 category 'internal_research_or_authoring' 与一条固定消息（src/kernal/orchestration.py:268-271），没有机器可读的缺项种类与行动建议；交接包明确指出这是失败反馈的主要缺陷（01-repo-map.md §5.5）。revision 路径有 material_missing 与 internal_research_or_authoring 的二分（交接包 01-repo-map.md §4 术语表条目），可作为九类表的起点。",
+   "confidence": "verified-local"
+  },
+  {
+   "point": "【接口不匹配】interface_mismatch 分七子类：arity、sort、refinement、unit/dimension、role、cardinality、format。role 必须是硬约束而不是提示：同类型但语义角色不同（压力 vs 体积）必须报 role_mismatch，这正是 Misra1a 端口互换的教训。匹配度借用 Paolucci 2002 的四级：exact（类型、refinement、role、单位全等且 post 蕴含）、plug-in（provider 输出更具体，τ_o <: τ_i，安全）、subsume（provider 输出更一般，τ_i <: τ_o，需要额外检查 post 仍成立，否则 adapter）、fail（无子类型关系）。端口统一算法：先按名字/角色匹配，再做二部图最小成本匹配（O(n^3)）；失败后搜索长度 ≤3 的已声明 coercion 链；仍失败则尝试 adapter 合成（同类型+契约模板+检查）；最后才报 interface_mismatch，并附 diff。coercion 集合必须 coherence（任意两条路径结果一致），否则报 ambiguity。单位用 Kennedy 式 dimension types 进入类型系统，换算因子用精确有理数，UCUM 作为交换编码。",
+   "evidence": "现有实现把属性 ref、URI、端口 kind/dimension/role、数据集 id 全部按字符串相等比较（交接包 01-repo-map.md §5.2）；2026-11-20 提案也记录了交换端口应返回“角色冲突”的场景（docs/research/2026-11-20-noema-target-architecture.md §4）。Paolucci et al. 2002 'Semantic Matching of Web Services Capabilities' 给出 exact/plug-in/subsumes/fail 四级。Kennedy 1994 'Dimension Types' 给出把量纲放进类型的做法。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "【组合语义】提议一个显式算子代数，语法：P ::= use(c,σ) | seq(P1,P2) | par(P1,P2) | let(x=P1) in P2 | alt(P1,P2) | cond(φ,P1,P2) | loop(inv,var,P) | try(P1,C,P2) | hole(h) | check(ψ,P)。类型判定 Γ ⊢ P : (I ⇀ O ; ε ; a)，I/O 是端口签名，ε 是 effect row，a 是 assurance。契约规则（Hoare + separation）：seq 要求 O1 与 I2 统一，{pre1}P1{mid} 且 {mid}P2{post} ⇒ {pre1}seq{post}；par 要求 ε1 # ε2（效果不相交或声明可交换）；alt 要求 {pre}P1{post} 且 {pre}P2{post}；cond 要求 φ 可由现有数据判定；loop 要求 inv 保持且 var 递减；try 要求补偿 C 把状态恢复到 pre；hole 的 assurance 恒为 assumed；check 只提升 assurance、不改变语义。计划搜索产出候选 term，checker 符号执行 term 产出 derivation；planner 只提议。",
+   "evidence": "现有 recipe 只存 graph + parameter_slots + obligations（src/kernal/recipes.py:24-59），没有算子、没有保证规则、没有 effect。OWL-S 的 process model 已经给出一套可对照的算子清单（Sequence / Split / Split+Join / Unordered / Choice / If-Then-Else / Iterate / Repeat-While / Repeat-Until），但它作为本体没有落地——见下一条；van der Aalst et al. 2003 'Workflow Patterns' 给出控制流模式的完整清单，可作为语义完备性检查表。",
+   "confidence": "inference"
+  },
+  {
+   "point": "【OR 的健全性陷阱】alt/OR 的语义不是“试到有一个成功”，而是“每个分支都满足同一个 post，因此任选其一都安全”。若两个分支的 post 不同，合并后的 post 只能是析取（更弱），通常不足以满足目标；此时正确的做法不是计划，而是**决策**：产出 ambiguity 缺口、给出区分见证，让用户/外部 AI 选。实现上必须禁止“先跑分支 A，失败再跑 B，并把 B 的成功当作整个 OR 的成功”这种 laundering；每个分支的 assurance 与假设都要单独记录，选择本身要有 decision provenance。",
+   "evidence": "现有 planning.py 的 any_of 只是调度器在“同一角色的多个生产者”之间选一个，尚无语义保证概念（src/kernal/planning.py:246-252,316-319）；一旦把它升级为语义 OR，就必须补这条规则。composition.py 的 verify_graph 对每个 node 单独检查 applicability 与 contract bridge（src/kernal/composition.py:168-218），这正是“逐分支检查”的正确雏形。",
+   "confidence": "verified-local"
+  },
+  {
+   "point": "【效果、事务与并行】能力必须声明 effect row（pure / read / write / exec / net / device / irreversible），组合时检查不相交或声明的可交换性；并行只保证 non-interference，**不保证集成一致性**——机械包络与 PCB 尺寸是否一致是单独的 consistency goal，必须由专门能力检查，不能指望 par 自动成立。事务用 saga 模式：每个能力声明补偿动作，失败时逆序补偿；但物理动作（烧板、切割、上电）不可逆，必须标记 irreversible，要求预检仿真 + 显式授权，saga 只能做“减轻”而不是回滚。循环必须有 invariant 与 variant；终止是 obligation，不是免费得到的。",
+   "evidence": "现有 methods.py 的 MethodCapability 没有 effects 字段（src/kernal/methods.py:21-53）；run 循环也没有资源与效果检查（src/kernal/routes.py:445-474）。Sagas 见 Garcia-Molina & Salem 1987；workflow patterns 里的 cancellation/compensation 模式（van der Aalst et al. 2003）可作对照。",
+   "confidence": "inference"
+  },
+  {
+   "point": "【可追溯：derivation schema】组合产物不是一段代码，而是一棵 content-addressed derivation。草案：{role:'Derivation', schema:1, plan_id:'sha256:...', goal_ref, registry_key, budget, nodes:[{id, op:'use', capability:'pkg.cap@1.4.0', capability_digest, inputs:{port:artifact_hash}, outputs:{port:artifact_hash}, bindings:{...}, pre_check:{kind, cert}, checks:[{kind:'contract', judgment:'sha256:...'}], assurance, effect_trace:[...], cost_actual:{...}, executor:'tool@version', epoch}], edges:[{from:'n1.y', to:'n2.x', reason:'unify|coerce|adapter|rebind', adapter}], holes:[...], assurance:{level, basis:[judgment], assumptions:[...]}, decisions:[{at, chosen, rejected:[{id, why}]}], supersedes}。三张图必须分开存但互相引用：goal graph（要什么）、plan/derivation graph（怎么组合）、execution graph（实际跑了什么）。每条边都有 reason，每个节点都有 judgment 或显式 unchecked。",
+   "evidence": "现有 StudyRecord/DerivationRecipe 是雏形，但记录内嵌实现源码全文、没有逐节点检查与 epoch（交接包 01-repo-map.md §2.6；src/kernal/recipes.py:24-59）。08-global-architecture.md §4.5 已提出追加式事件与内容寻址字节库，可作为账本基础；本 schema 是其在组合层的细化。",
+   "confidence": "verified-local"
+  },
+  {
+   "point": "【可追溯：provenance 与 replay】四类来源角色必须分开：authored_by（谁提出计划）、submitted_by、checked_by、accepted_by；执行再加 executed_by。所有 artifact 内容寻址，derivation 本身也内容寻址并存一份，于是“计划即配方”可以复用。Replay 分两级：check-replay（重跑类型/契约/证明检查，确定性）与 exec-replay（重跑执行，仅对确定性能力可行；否则记录 seed/tool version/输入，并标 not_replayable）。账本追加式、哈希链、本地可审计，但要诚实：它防外部篡改，不防作者重写整条链。对外可导出 W3C PROV（Entity=artifact, Activity=capability invocation, Agent=tool/author/AI），但 native 记录才是权威。",
+   "evidence": "08-global-architecture.md §4.5 提出四角色与追加式账本；PROV-DM/PROV-O 是 W3C 2013 Recommendation；in-toto Statement 与 SLSA provenance 可作为供应链互操作导出格式（二者均在 2026 年前存在）。现有实现只有 origin 字符串与 attempt_index，没有四角色（交接包 01-repo-map.md §2.6）。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "【决策溯源】“为什么是这个计划、为什么不是另一个”必须是可查询的一等输出。每次计划选择记录：候选集（bounded TopK）、每个候选的 estimated cost/assurance/assumptions、被拒理由、确定性 tie-break（cost 升序 → assurance 降序 → plan hash 升序）。这样报告可复现，且能回答反事实：把某个 missing_capability 补上后根目标会变成 planned；或把预算提高一倍会改变哪个选择。没有 decision provenance，规划层无法调试，也无法向作者解释。",
+   "evidence": "现有 recipe 只有 reasons 字段（src/kernal/recipes.py:35-36），没有候选集与拒绝理由；run 响应嵌入全部 steps，但没有“为何选它”的结构化记录（交接包 01-repo-map.md §2.3）。",
+   "confidence": "verified-local"
+  },
+  {
+   "point": "【端到端算法草图】输入：(G 目标树, L 能力库快照, M 物料, B 预算, R 保证要求, optional H 历史)。输出：PlanReport{root_status, level, plans[TopK], gaps[], coverage, derivation?, scope, determinism_hash}。步骤：(1) 规范化目标树并类型检查；(2) 建端口类型索引与生产者/消费者索引；(3) 类型层闭包（布尔 + 最小成本 + 保证三遍）；(4) 自底向上求值 AND/OR，做共享端口统一与 refinement 合取；(5) 残余 hole → 九类缺口归因 + MUS 检查；(6) TopK 计划排序 + 值层绑定（SMT/SyGuS/单位/格式）；(7) checker 符号执行选中计划，产出 derivation；(8) 输出报告、可选 freeze。复杂度表：解析/类型检查 O(|G|+|L|)；布尔闭包 O(|L|·|T|·a) 最坏、索引后近线性；递归签名 O(n^3)；最小成本超路径 O(E log V)（superior）；TopK O(k·E log V)；AND/OR + 端口匹配 O(|G|·k·u^3)；契约蕴含 QF_LIA NP-complete，超时→unknown；完整性反例 NP-complete，sat 给 witness；值合成一般不可判定，有界搜索；adapter 链 O(|A|^k), k≤3。",
+   "evidence": "该草图把 planning.py 的 AND/OR（src/kernal/planning.py:191-345）、composition.py 的 SMT 合成与验证（src/kernal/composition.py:238-447）、recipes.py 的 rebind+重验（src/kernal/recipes.py:61-95）三者统一到一个类型化框架；复杂度结论来自 Datalog/hyperpath/SMT 的标准结果。",
+   "confidence": "inference"
+  },
+  {
+   "point": "【失败模式表】必须显式处理的十二种失败：(1) 假阴性（catalog 不完整/检索漏）→ status=unknown/blocked 且带 snapshot scope，绝不 impossible；(2) 保证 laundering → assurance meet + 从叶子重推导门禁；(3) 预算进身份 → 语义 key 与 budget/lease 分离；(4) 不收敛 → 同构计划+同失败即停，设 max_replans；(5) 组合爆炸 → 按 (type-set,binding) memo、beam、迭代加深；(6) 不可靠 adapter → 白名单 + coherence 测试 + 显式 adapter；(7) 效果冲突 → effect row + 容量检查；(8) 不可逆副作用 → 授权 + 预检仿真；(9) SMT unknown → 降级 sampled/unknown；(10) 物料线性复用 → linear annotation；(11) 规格过约束 → MUS + spec_conflict；(12) 快照漂移 → registry_key pin + replan 事件。每一项都要有对应的一致性测试。",
+   "evidence": "现有代码已经暴露其中四项：预算进 key（src/kernal/orchestration.py:29 把 budget 放进 attempt key；:54 放 search_context，换预算即可绕过记忆化）、无停止条件（src/kernal/routes.py:445-474 只按次数/时间/answered 停，64 次 plan_regenerated 见交接包 02-repo-map-crosscheck.md §3.1）、固定缺口（orchestration.py:268-271）、coverage 默认 established（autonomous_semantics.py:375-385）。",
+   "confidence": "verified-local"
+  },
+  {
+   "point": "【与现有代码的逐项映射】保留思想、重写实现：planning.py 的 AND/OR + Kosaraju + schema 校验 → 保留算法骨架，节点改为 typed port，增加 cost/assurance 注解；goal_graph.py 的 projection → 重写为 typed goal graph + 报告投影；adoption.py 的契约桥接 → 重写为 capability matcher（保留“按形式契约而非名字匹配”的正确直觉，删除 len(values)**len(source_params) 的 ≤64 枚举，改用统一 + SMT）；composition.py 的 synthesize_graph/verify_graph → 泛化为 bind/ 的 SMT 适配与 checker（保留 candidate_coverage 反例、逐节点 applicability、contract_bridge）；recipes.py → 升级为 macro-capability，保留 'binding_proposal_requires_new_judgment' 原则；routes.py 的 select → 计划器与调度器；orchestration.py 的 advance/_attempt_key → 执行循环与语义 attempt key；state.py 的 revision/事务 → 账本基础。删除：名称前缀发现、source-hash 方法身份、把 budget 放进 identity。",
+   "evidence": "交接包 08-global-architecture.md §6 已给出粗粒度映射；本条的差异是具体到规划/组合模块，并指出 adoption.py:271-302 的指数枚举、planning.py:480-485 的公平轮转、composition.py 的 SMT 专用性（只支持 affine Int）。",
+   "confidence": "verified-local"
+  },
+  {
+   "point": "【不把 PDDL/HDDL 作为内部表示】五条理由：(1) 我们的“状态”是 artifact dataflow，不是 world state；PDDL 的 state model 丢类型、丢 artifact 身份、丢端口角色。(2) 正确性准则是契约满足，需要 checker 而不是 planner；planner 的 sat 计划不等于满足 post。(3) 通用 planner 是启发式、非确定性的，与可复现、可审计的要求冲突。(4) 复杂度：经典规划 PSPACE-complete，HTN 计划存在 EXPTIME-complete，task-insertion 变体 NEXPTIME-complete；我们的受限语言（分层、深度有界、目标图无环）类型层是 PTIME。(5) 多一套语言=多一个翻译器=多一个信任边界，这正是要移除 MMT 的原因。可选：把资源/时序子问题编译到 PDDL，用 unified-planning（Apache-2.0）调 Fast Downward（GPL-3.0）作为 **proposal producer**，独立进程隔离，输出仍要 checker 验证。",
+   "evidence": "复杂度：Bylander 1994（STRIPS PSPACE-complete）、Erol/Hendler/Nau 1994/1996（HTN EXPTIME-complete）、Alford et al. 2015（TIHTN NEXPTIME-complete）。unified-planning 1.3.x 为 Apache-2.0（2026 年初稳定线）；Fast Downward 为 GPL-3.0。交接包对 MMT 翻译边界的批评（07-lean-critic.md）同样适用于再引入一个 PDDL 翻译器。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "【不把 OWL-S/WSMO 作为实现，只借词汇】语义 Web 服务的教训：OWL-S 有丰富的 process ontology（Sequence / Split / Split+Join / Unordered / Choice / If-Then-Else / Iterate / Repeat-While / Repeat-Until）与 Profile/Grounding 分层，但 grounding 弱、推理成本高、缺乏工程落地；WSMO/WSMO-Lite/SAWSDL 同样没有成为主流。正确做法：保留一个小而封闭的 typed core，把 grounding/adapter 显式化（这正是“fusing translation services to world-affecting actions”的教训），用 OWL-S 的算子清单和 workflow patterns 做语义完备性检查表，而不是实现本体塔。现实中的 typed interface 层是 MCP tools + JSON Schema 2020-12 + OpenAPI 3.1，Noema 应对接这些，而不是 RDF/OWL。",
+   "evidence": "OWL-S 1.2 process model 文档（2004）列出上述算子；Paolucci et al. 2002 的 matching 四级来自 DAML-S；语义 Web 服务组合的规划路线见 McIlraith & Son 2002、Sirin et al. 2004（OWL-S→SHOP2）。MCP 规范修订 2025-11-25 使用 JSON Schema 2020-12 作为默认 dialect（modelcontextprotocol.io）。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "【胶水代码合成用 CEGIS 架构，而不是“让 AI 写一段”】分层：(a) typed recombination（最快、最可靠，覆盖端口接线）；(b) SMT/SyGuS 合成数值/仿射/条件胶水（cvc5 SyGuS，片段内，带反例循环）；(c) PBE/FlashFill 式数据格式转换（必须有歧义警告与用户确认）；(d) LLM 生成剩余胶水，但只作为 CEGIS 的 proposal generator：类型检查 + 契约检查 + 测试通过才准入，永不自动信任。理论锚点：component-based synthesis（Jha et al. 2010）、type-directed synthesis（Synquid, Polikarpova et al. 2016）、CEGIS（Solar-Lezama 2008）、SyGuS（Alur et al. 2013）。Lean 只在最终定理层需要；规划/胶水层不依赖 Lean。",
+   "evidence": "composition.py 已实现一个特例：affine Int 片段上用 cvc5 做 topology+coefficient 合成，再用 verify_graph 独立验证（src/kernal/composition.py:238-447）——这正是 CEGIS 的雏形；交接包也实测了 cvc5 SyGuS 2.6s 出候选、Lean 内核 <1s 检查（README §2.2）。",
+   "confidence": "verified-local"
+  },
+  {
+   "point": "【版本与许可证表（pin 前必须逐项复核）】语言/求解：Python 3.12（PSF-2.0）、cvc5 1.x（BSD-3-Clause，仓库已用 1.4.2）、Lean 4.36.0（Apache-2.0）、SymPy 1.13.x（BSD-3-Clause）、NumPy/SciPy（BSD-3-Clause）、networkx（BSD-3-Clause）、SQLite（public domain）、Hypothesis（MPL-2.0）、jsonschema（MIT）。规划桥：unified-planning 1.3.x（Apache-2.0）、Fast Downward（GPL-3.0，必须进程隔离）、pyperplan（GPL-3.0，教学用）。检索：sqlite-vec（Apache-2.0/MIT 双许可，pre-v1，2026 年初仍非 stable API）、FAISS（MIT）、LanceDB（Apache-2.0）、pgvector（PostgreSQL License）。领域能力示例：KiCad（GPL-3.0）、ngspice（BSD-3-Clause）、OpenROAD（Apache-2.0）、Yosys（ISC）、Verilator（LGPL-3.0 或 Artistic-2.0）、FreeCAD（LGPL-2.1+）、OpenSCAD（GPL-2.0）、CalculiX（GPL-2.0）、OpenModelica（GPL-3.0，运行时另有 OSMC-PL）、CasADi（LGPL-3.0）、python-control（BSD-3-Clause）、pandapower（BSD-3-Clause）。互操作：CWL v1.2（Apache-2.0）、PROV-O（W3C）、in-toto（Apache-2.0）、SLSA（Apache-2.0/CC）。许可证策略：GPL 工具一律子进程调用、不链接、不随包分发源码；能力描述符里记录 license 与分发约束。",
+   "evidence": "cvc5/Lean/Python 版本来自仓库与交接包（Lean 4.36.0、cvc5 1.4.2）；unified-planning 1.3.x 与 Apache-2.0、Fast Downward GPL-3.0、pyperplan GPL-3.0、sqlite-vec 许可、KiCad GPL-3.0、ngspice BSD、CWL v1.2 Apache-2.0 均经检索确认；其余为常识性推断，标为“pin 时复核”。所有版本号都是 2026 年初边界内的事实或估计，使用时以实际 pin 为准。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "【RAG 的正确位置】四个用途，全部非权威：(1) catalog ranking：先按类型/端口兼容性硬过滤，再在候选集内用 lexical+vector 对 sidecar 描述、别名、示例排序；输出必须带“为什么匹配”和 ambiguity 提示。(2) gap repair 近邻：给定 frontier 类型，召回子类型/超类型邻居、可适配能力、相似 recipe，生成“补什么能力/材料”的候选行动。(3) recipe 复用：按目标签名+结构+标签召回历史 derivation，然后 rebind + 重新验证（绝不继承支持）。(4) 文档/示例检索：给外部 AI 用，可完全在信任路径之外。禁止用途：判定兼容性、判定“不能”、计算 coverage、绑定参数、批准。核心原则：type-first, embed-second；向量分数永远不能覆盖类型不匹配。",
+   "evidence": "08-global-architecture.md §4.3 已明确“检索层只排序，绑定由类型与求解器决定”；现有盲测显示只读 README 的 AI 0/2、能读 examples 的 3 次里 2 次解出且近乎照抄（README §2.1），说明“名字/示例检索”是前门瓶颈，但不能成为语义权威；Hoogle/Loogle 的按类型/形状检索是先例（2026-11-20 提案 §2.3 引用）。",
+   "confidence": "inference"
+  },
+  {
+   "point": "【RAG 的风险】八项：(1) 相似≠兼容：'voltage regulator' vs 'voltage reference'、'mass' vs 'weight'；embedding 会混淆，必须靠 role/dimension 硬约束。(2) 假阴性：top-k 漏掉正确能力，直接把“能”报成“不能”——这是对本产品最致命的错误；gap 必须区分 not_found_in_catalog 与 cannot_in_principle，后者只能由闭包给出。(3) 索引漂移：sidecar 描述改了、embedding 没重建；索引必须以 sidecar 内容哈希为 key，并 pin 到 snapshot。(4) ANN 非确定性：HNSW/IVF 的召回依赖构建参数与线程数，同一 query 两次结果可能不同；只能当 ranking，审计时记录候选 id，replay 用 lexical fallback。(5) 供应链与隐私：embedding 模型要 pin digest 与 license，默认本地推理、查询期不联网；不要把用户的项目文本发给外部服务。(6) 长尾：小众领域（CalculiX 关键字、KiCad 封装名）的 embedding 质量差，BM25/精确别名仍是强基线（BEIR 的结论）。(7) 跨语言：中文需求→英文词表，embedding 可帮召回但不能当身份；规范标记仍是唯一权威。(8) 投毒：外部 AI 不能往可信 sidecar 写描述，必须经作者审阅。",
+   "evidence": "BEIR（Thakur et al. 2021）显示 BM25 是强基线、域外 dense retrieval 明显退化；HNSW 是近似算法（Malkov & Yashunin）；工具检索基准（ToolRet 2024、ToolBench/ToolLLM 2023、Gorilla 2023）主要评估单工具检索，多工具组合检索仍弱。仓库的盲测与“改名/同义词”实验直接证明名称检索的脆弱性（README §2.1；2026-11-20 提案 §2.4）。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "【RAG 的评估与门控】在引入向量前先定义可执行评估：构造 renaming set（把库中所有业务符号随机改名、加同签名 decoy、把目录扩大 10 倍），测 recall@k、false-gap rate（本可完成却被报 gap 的比例）、以及“类型过滤后向量是否还带来增益”。门控条件：只有当库规模 > ~1000 条、且向量在 renaming set 上把 recall@10 提升 ≥ 10 个百分点、且 false-gap 不升，才默认开启；否则 v1 只用确定性 lexical/别名/类型检索。所有检索实验都记录 index_hash、embedding_model_digest、top_k，报告可复现。",
+   "evidence": "仓库已有“改名 + 同签名干扰项 + 十倍目录”的验收设计（2026-11-20 提案 §9 的验收表；交接包 08-global-architecture.md §8.4 场景 2 与 6），可直接复用为 RAG 评估；BEIR 的域外退化结论支持“先别默认上向量”。",
+   "confidence": "verified-local"
+  },
+  {
+   "point": "【人在环：hole 是一等公民】把“难以机器完成的部分”建模为 typed hole：hole(τ, contract, required_assurance)，由外部 AI 或人填充；填充物进入 CEGIS 循环，必须通过类型检查与契约检查才准入，assurance 标 assumed（或 checked，若检查通过）。于是“Noema 做可形式化的、外部 AI 做不可形式化的”不是口号，而是类型系统里的一个构造。缺口→行动映射是产品接口：每个 gap 带 owner（user / external_ai / author / operator）与 next_action（provide_material / author_capability / choose_alternative / relax_assurance / raise_budget / answer_discriminator / approve / retry）。人机交互用“模型差异”而非长篇解释：告诉用户“系统认为缺 X，你认为有 Y”，并给出最小反事实。人工时间也是预算的一部分（human_minutes），不能只算 CPU。",
+   "evidence": "现有实现已经有 needs_user_fact 与 material_missing 的雏形（交接包 01-repo-map.md §4、§5.5），但没有 typed hole 与 owner/action；mixed-initiative planning（Ferguson & Allen 1998）、model reconciliation（Chakraborti et al. 2017/2019）、goal reasoning（Aha 2018）提供了交互与解释的理论框架。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "【执行监控与重规划】三段式：执行前 pre-check（类型/单位/前置/资源/授权，不可逆效果必须仿真预检）；执行中 lease + 心跳 + 超时 + 输出监控 + 资源记账；执行后 postcondition 检查（跑 checker）、记录 judgment、失败则隔离输出。失败分类：environment / precondition_violated / postcondition_violated / contract_bug / resource / nondeterminism。重规划不是从头再来：计算 invalidation cone（依赖失败输出的传递闭包），保留未受影响的子 derivation（确定性能力 + content-addressed 输出仍然有效），在受影响子图上做 plan repair：换生产者 / 插 adapter / 放宽保证（需批准）/ 加子目标 / 升级给人。记录 repair_of 与 supersedes。停止条件：同构计划+同失败、max_replans、预算、重复失败计数。",
+   "evidence": "现有 run 循环没有 invalidation cone、没有失败分类、没有非进展检测（src/kernal/routes.py:445-474）；attempt key 把 budget 与 search_context 纳入（src/kernal/orchestration.py:29,54），导致“换预算=新尝试”的绕过；交接包记录了 64 次 plan_regenerated 与 124MB 数据库的实测（02-repo-map-crosscheck.md §3.1）。plan repair vs replanning 的取舍见 Fox et al. 2006。",
+   "confidence": "verified-local"
+  },
+  {
+   "point": "【倒立摆端到端示例】能力图（示意，能力本身待建）：CartPoleDevice = all(MechanicalAssembly, Actuator, Sensor, Controller, Firmware, Validation)。PlantModel ← sympy.dynamics（symbolic，checked）或 modelica.build（numeric，sampled）或 system_identification（需要 ExperimentData）。Controller ← lqr/hinf 需要 PlantModel + ControlSpec，产出 Controller + StabilityCertificate；StabilityCertificate 需要 Lean 证明（kernel），若只有仿真则 guarantee_shortfall（sampled < proof）。MCU ← mcu_select 需要 RequirementSpec + Catalog（material）；若无库存/数据表则 missing_material(datum)。PCB ← schematic_capture(KiCad) → netlist；layout 是 external hole（AI/人做布局布线）；DRC/ERC 是检查能力；fab 是 external + budget。CircuitSimulation ← ngspice/Xyce 需要 netlist + stimulus，产出 Waveforms + PassFail（empirical）。Mechanical ← CAD；FEM(CalculiX) 产出 stress；tolerance 分析单独 goal。这个图同时演示三类缺口：缺 ExperimentData=missing_material；只有仿真没有证明=guarantee_shortfall；layout=planned external hole（不是缺口）。",
+   "evidence": "现有实现对“设计一个小车倒立摆”的空上下文请求返回 open / no_applicable_method，方法调用与产物均为 0，缺项只有 goal_operationalization（2026-11-20 提案 §10；交接包 01-repo-map.md §5.4 B）。本示例说明：即使没有领域能力，也应返回“模板分解 + frontier + 三类缺口”，而不是 no_applicable_method——这是“永远返回 frontier”原则的具体验收。",
+   "confidence": "verified-local"
+  },
+  {
+   "point": "【目录、命令与协议】目录：noema/plan/{types,goals,library,closure,diagnose,compose,bind,execute,trace,retrieve}/，加 conformance/plans/ 放 golden 目标树与期望 status/gap。命令（同时映射为协议动作）：noema plan check --goal G.json --library L@snapshot --budget B.json --out report.json；plan explain --report --gap ID；plan freeze --report --plan ID；plan run --plan ID --budget B.json；plan status --run ID；cap register --file cap.json（author only）；cap search --query ... --type T --k 10；trace get --plan ID。协议在现有十动作上最小扩展：plan.check / plan.explain / plan.freeze / plan.run / plan.status / capability.register / capability.search / trace.get；其余复用 describe / precheck / artifact.get / catalog.search。所有写动作幂等（request_key），读动作可复现（snapshot + determinism_hash）。",
+   "evidence": "08-global-architecture.md §2.3/§4.2 已给出五子系统与十动作；本条的扩展保持“协议是产品、内核是权威”的结构，只增加规划/组合所需的动作，不引入新语义权威。",
+   "confidence": "inference"
+  },
+  {
+   "point": "【里程碑与验收（工期均为估计）】M1（1–2 周）：types + goal_tree + capability schema + 布尔闭包 + frontier + PlanReport；用 clamp 与倒立摆空图做 golden test；验收：任何输入都返回 status+gap，不再出现 no_applicable_method。M2（2–3 周）：成本/保证注解、TopK、端口统一、adapter 与单位/role 检查；验收：改名/加 decoy 后结果不变，接口不匹配能报七子类。M3（3–4 周）：SMT/SyGuS 绑定、recipe rebind+重验、derivation+replay；验收：一个跨 3 个能力的真实小链（如 dynamics→lqr→simulate）可 freeze 并 replay。M4（2–3 周）：执行调度、监控、saga 补偿、invalidation cone；验收：中途失败能修复并保留未受影响子图。M5（2 周）：向量排序（门控）、renaming 评估、PROV 导出。总计约 3 个月到可用 v1（估计）；完整架构 3–5 个月的说法与交接包一致。",
+   "evidence": "交接包建议 2–3 周打通垂直切片、完整版本 3–5 个月（README §2.2、§6）；本条把切片具体化为规划/组合层，工期为估计，未实测。",
+   "confidence": "inference"
+  },
+  {
+   "point": "【产品语义与愿景映射】对作者五条愿景的落点：(1) Noema 负责可形式化/易机器执行——规划层只操作形式对象，hole 显式交给外部 AI；(2) 大量内容库 + 匹配/复用——能力库是 typed hypergraph，recipe 可 rebind 但必须重验；(3) 跨领域组合——类型化端口让机械/电子/控制/仿真在同一图中组合，集成一致性是显式 goal；(4) 人机分工——planner 提议、checker 判真、hole 交人；(5) 重构优先、Lean 非必须——规划/组合层不依赖 Lean，Lean 只服务 kernel 级证明。最重要的产品承诺：**永远返回一个有作用域的 frontier，而不是 unsupported**；能完成时给出 derivation 与 coverage，不能完成时给出 gap 类别、owner、next_action 与反事实。",
+   "evidence": "作者愿景原文（工作流任务文本第 1–5 条）与交接包 §4 的范围裁定；现有实现的反面证据是 unsupported/exit 0/固定缺项（交接包 01-repo-map.md §5.5）。",
+   "confidence": "inference"
+  }
+ ],
+ "implications": [
+  "用三层状态替换单一 root_status：报告 schema 增加 level ∈ {realizable, bindable, assured, executable}、scope（registry_key/depth/budget/fragment/closed_world）与 determinism_hash；任何“不能”都必须带 scope 与见证。",
+  "用九类 gap taxonomy 替换 orchestration.py:268-271 的固定缺项；每个 gap 必须带 owner 与 next_action，并作为协议返回的一等对象，而不是埋在 evidence 里的字符串。",
+  "新建 noema/plan/ 模块（types/goals/library/closure/diagnose/compose/bind/execute/trace/retrieve），保持“planner 只提议、checker 判真”；规划层不引入 Lean 依赖。",
+  "删除名称/字符串发现路径，改为 type-first 匹配 + 七子类 interface_mismatch + 显式 adapter/coherence；把 role、dimension、cardinality 提升为类型系统的一等约束。",
+  "实现 OR 的健全性规则（所有分支同一 post）与 assurance meet + 重推导门禁；禁止“试到成功”的 laundering，把真正的选择变成 ambiguity 缺口。",
+  "把 derivation 作为一等产物：逐节点 capability@version、端口绑定、judgment、epoch、成本、决策理由；content-addressed、append-only、可 check-replay、可导出 PROV。",
+  "实现 SMT 完整性反例（∃x. pre ∧ ¬∨guards）作为覆盖率计算的核心算法；coverage 以 kind+scope 的向量报告，绝不输出单一标量。",
+  "不采用 PDDL/HDDL/OWL-S 作为内部表示；只保留可选桥（unified-planning + Fast Downward 子进程）与算子清单作为语义检查表。",
+  "采用 CEGIS 胶水合成：typed recombination → SMT/SyGuS → PBE → LLM proposal，全部经 checker；LLM 输出永不自动信任。",
+  "v1 不上向量检索；先做确定性 lexical/别名/类型检索，定义 renaming set 与 false-gap rate，达成门控条件后再把向量排序放到 flag 后面。",
+  "修复现有身份与循环缺陷：attempt key 移除 budget 与 search_context，改为语义 key + 独立 lease/budget；run 增加非进展检测与 max_replans。",
+  "建立 30–50 个真实目标（跨机械/电子/控制/仿真三域）的 conformance 语料，验收标准是 status/gap/成本估计的确定性与可复现性，而不是“跑通一个 demo”。",
+  "把“缺能力→作者新写 capability”做成闭环：gap 事件生成 capability 模板（签名+契约草稿+测试），注册事件反向链接 gap；这是内容库增长的机制。",
+  "在协议层保持约 15 个动作：新增 plan.check/plan.explain/plan.freeze/plan.run/plan.status/capability.register/capability.search/trace.get，复用 describe/precheck/artifact.get/catalog.search。"
+ ],
+ "open_questions": [
+  "类型系统的表达力边界：refinement 支持到区间/线性算术/枚举/记录即可，还是需要依赖类型/分离逻辑？超过某个复杂度后 SMT 成本会爆炸，需要实测确定 v1 片段。",
+  "是否支持线性资源（同一物理物料/仪器只能用一次，bill of materials）？如果支持，类型层闭包要从单调 Datalog 扩展到线性逻辑/多集语义，复杂度与实现成本都会上升。",
+  "实验协议/硬件操作的时序与状态：用 PDDL+ / 时间自动机 / 自定义状态机？这决定了 loop、transaction、monitor 的语义强度。",
+  "非确定性能力（Monte Carlo 仿真、LLM、随机优化）的 assurance 与 coverage 语义：sampled 的样本量与置信度如何声明？重放时 seed/model 如何固定？",
+  "方法（method）的作者成本：谁来写几百个跨域分解方法？需要什么样的 method DSL、模板库与测试 harness？这是内容库能否扩展的关键。",
+  "provenance 的粒度：artifact 级还是字段级（数据列、单位、角色）？字段级更利于溯源，但记录量与实现复杂度显著上升。",
+  "是否以及何时把算子代数的类型/保证规则在 Lean 中机械化（soundness 元理论）？v1 用 Python checker + 测试是否足够取信？",
+  "评估语料的构建与标注：30–50 个目标由谁定义、如何判定期望 status？没有独立语料，覆盖率指标会自指。",
+  "向量检索的启用阈值：库规模、recall 增益、false-gap 容忍度分别是多少？需要先有 renaming set 的基线数据。",
+  "“impossible” 是否应作为产品状态存在？还是永远输出 blocked+scope，把闭世界证明留在内部？这影响协议与用户预期。",
+  "外部 AI 提交的 hole 填充物如何审查？是按 capability 准入（类型+契约+测试），还是需要作者抽样复核？信任模型要写清楚。",
+  "成本模型如何校准：warm/cold、工具启动、人工时间、硬件占用；没有可信成本，budget_shortfall 与 TopK 排序都不可靠。",
+  "集成一致性（机械包络 vs PCB 尺寸 vs 线束）应建模为独立 goal、约束求解器，还是 capability？它跨多个 artifact，现有端口模型是否需要“跨产物约束”构造。",
+  "与 MCP/OpenAPI 的边界：能力是对原生工具的直接包装，还是通过 MCP server 间接暴露？两者在 effect/权限/许可证上的语义不同。"
+ ]
+}

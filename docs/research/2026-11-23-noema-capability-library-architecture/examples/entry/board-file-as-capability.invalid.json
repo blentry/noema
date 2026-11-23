@@ -1,0 +1,21 @@
+{
+  "schema": "noema.entry/1",
+  "id": "ncap://user.demo/elec/driver_board",
+  "version": "1.0.0",
+  "kind": "capability",
+  "title": "Bench driver board layout",
+  "summary": "Design files for the 12 V motor driver board.",
+  "scope": {"applies_to": "Prototype revision B at 12 V", "conditions": []},
+  "license": "LicenseRef-Private",
+  "redistribution": "local",
+  "judgment_refs": [
+    "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  ],
+  "provenance_ref": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "payload": {
+    "blob_ref": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "media_type": "application/x-kicad-pcb",
+    "source_revision": "B",
+    "output": {"name": "layout", "direction": "out", "type": "pcb_layout"}
+  }
+}

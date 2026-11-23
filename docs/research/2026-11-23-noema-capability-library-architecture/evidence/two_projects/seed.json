@@ -1,0 +1,17 @@
+{
+  "modules": [
+    {"id": "check_drive", "inputs": ["motor_spec", "supply_spec"], "output": "checked_drive"},
+    {"id": "build_firmware", "inputs": ["control_source", "compiler"], "output": "firmware_elf"},
+    {"id": "simulate_response", "inputs": ["plant_model", "controller"], "output": "trajectory_trace"},
+    {"id": "accept_pendulum", "inputs": ["checked_drive", "firmware_elf", "trajectory_trace", "angle_spec"], "output": "balanced_in_model"},
+    {"id": "derive_drive_controller", "inputs": ["lateral_offset"], "output": "controller"},
+    {"id": "assess_tracking", "inputs": ["checked_drive", "firmware_elf", "trajectory_trace", "offset_spec"], "output": "tracking_within_limit"}
+  ],
+  "registered_recipes": ["inverted_pendulum"],
+  "shared_materials": ["motor_spec", "supply_spec", "control_source", "compiler", "plant_model"],
+  "first_project": {"materials": ["angle_spec", "controller"], "goal": "balanced_in_model"},
+  "second_project": {"materials": ["grayscale_array", "offset_spec"], "goal": "tracking_within_limit"},
+  "addition": {"id": "estimate_offset", "inputs": ["grayscale_array", "sensor_calibration"], "output": "lateral_offset"},
+  "rechecked_steps": ["check_drive", "build_firmware", "simulate_response"],
+  "missing_reviewed_material": "sensor_calibration"
+}

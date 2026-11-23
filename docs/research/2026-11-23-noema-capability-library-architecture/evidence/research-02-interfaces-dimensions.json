@@ -1,0 +1,128 @@
+{
+ "track": "跨域接口与量纲语义（cross-domain interfaces & dimensional semantics）",
+ "thesis": "跨领域组合的难点不在「类型不匹配」，而在于同一个接口上叠着十类逻辑不同、可判定性不同、信任来源不同的相容性义务：量种身份（kind）、量纲（dim）、标度与角色（ratio/interval/log；point/difference/rate/level）、参考（绝对/表压、坐标系、地、符号）、换算及其定义域、范围、容差、协议/时序、几何配合、环境与主体；而组合是否真正可用还取决于成对检查之外的全局义务（功率/热预算、闭环稳定）。因此正确的形式化不是「给接口一个更强大的类型」，而是：接口 = 带子端口的束；相容性 = 返回 compatible / incompatible / conditional / underdetermined 并携带 residual obligations 的判定，每个义务绑定一个检查器（Lean 内核、SMT、目录、仿真、人）；能力 = A/G 契约，组合 = 契约细化 + 全局义务生成，端口只是契约在一个被区分的接口变量集上的实例。Lean 应当承担量纲代数、精确仿射换算、worst-case 容差线性算术与 kind/adoption bridge 的库和证书检查，不应承载范围、容差、协议与现实适用性，也不要用依赖类型把实数或区间索引进类型。",
+ "findings": [
+  {
+   "point": "跨领域组合的真正难点是「一个接口、十类义务」，而不是单一类型检查。具体是：(1) 量种身份 kind；(2) 量纲 dim；(3) 标度与角色（ratio/interval/log；point/difference/rate/level）；(4) 参考（绝对/表压/差压、frame、ground、符号）；(5) 换算及其定义域；(6) 范围/工作包线；(7) 容差/不确定度；(8) 协议/时序/行为；(9) 几何/装配；(10) 环境与主体。这十类的可判定性从线性算术、有限状态检查一直到只能靠仿真或人判断；把它们压成一个布尔类型检查，要么因把实数塞进类型而不可用，要么在名义相等时宣称可用而说谎。另有两类被普遍低估的难点：匹配发生在开放世界（库里有大量部分描述的能力，需求也是部分的），以及组合产生成对检查看不到的全局义务（电流/功率总和、热预算、闭环带宽与稳定性）。",
+   "evidence": "综合 VIM 1.2/2.3（量种与量、被测量）、FMI 3.0.2 §2.4.3（同一 BaseUnit 不足）、Modelica 连接语义、ISO 286（配合）、ISO 1101（几何公差）、A/G 契约；均见下文逐条来源。",
+   "confidence": "inference"
+  },
+  {
+   "point": "量纲决定「算式是否合法」，量种决定「端口能否替换」，这是两条必须分开的规则。VIM 1.2 与 QUDT 都给出同量纲不同量种的实例：Energy 与 Torque 是不同 QuantityKind，却共享维度向量 A0E0L2I0M1H0T-2D0；Heat capacity 与 Entropy 同理。FMI 3.0 为 rad 单独增加一个指数，仍明确承认相同 BaseUnit 无法区分 Energy/Torque 与 AngularVelocity/Frequency。推论：算术组合（a·b、a/b、a^n）只看 dim；连接、替换、复用必须看 kind；kind 之间的桥只能用于特定代数用途（如功率 = 力矩×角速度），不能默认用于端口替换——把能量当力矩做类型正确的运算是物理错误。",
+   "evidence": "JCGM VIM 1.2 https://jcgm.bipm.org/vim/en/1.2.html；QUDT Energy/Torque/DEG_C/TemperatureDifference 原始 RDF，维度向量见 /home/arm/workspace/kernal/docs/research/stage6-quantities-evidence.md §2（S5）；FMI 3.0.2 §2.4.3 同文档 S4。",
+   "confidence": "verified-local"
+  },
+  {
+   "point": "同量种也不保证同一被测对象。VIM 2.3 要求被测量（measurand）由量种、对象状态与测量条件共同说明；传感器 A 测的温度不是环境温度，电机轴温不是绕组温；VIM 2.26 又把测得值与不确定度分开。因此端口契约必须把 subject（被测对象）与 environment（条件）作为一等字段并参与组合判定，而不是默认「同名即同物」。现有 Lean PoC 已有 Subject/Environment 结构，但 wellFormed 没有检查它们，兼容性判定里也没有它们。",
+   "evidence": "VIM 2.3 https://jcgm.bipm.org/vim/en/2.3.html、2.26；/home/arm/workspace/kernal/docs/research/stage6-quantities-evidence.md §1 结论 1、§2 S3；/home/arm/workspace/kernal/docs/research/2026-11-23-noema-architecture-handoff/lean-proof-of-concept/NoemaLean/Quantity.lean。",
+   "confidence": "verified-local"
+  },
+  {
+   "point": "换算不是函数，而是「带定义域的关系」，并受标度类型约束。UCUM 2.2（2024-06-17）的七个基单位是 m、s、g、rad、K、C、cd，故意不与 SI 同构（克而非千克、rad 而非 mol）；special units 是四元组 (u, f, f⁻¹, α)，不属于单位群、不能参与乘除；arbitrary units（§24–26）与任何单位不可比；花括号 annotation 必须被丢弃。FMI 用 v_base = factor·v_unit + offset，且 relativeQuantity=true 时不加 offset。Pint 对带偏移温度相加默认抛 OffsetUnitCalculusError。推论：point/difference 角色、offset 策略、special-unit 函数对、arbitrary 不可比，都必须是端口契约的显式字段，不能由单位字符串隐式决定。",
+   "evidence": "UCUM 2.2 https://ucum.org/ucum（§3、§21–26）；FMI 3.0.2 §2.4.3 https://fmi-standard.org/docs/3.0.2/（factor/offset 方程与 relativeQuantity）；/home/arm/workspace/kernal/docs/research/stage6-quantities-evidence.md §2 S6/S7。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "换算系数不能只有有理数。273.15 是有理数，2π 不是；编码器 counts→rad、频率↔角频率都必然经过 π；dB/pH 是 log 标度，需要函数对而非仿射。因此 Coeff 应是小表达式代数（ℚ、π、ℚ·π，必要时命名常量），比较在规范形上进行；任何近似必须携带误差证书并进入 EmpiricalRecord。只支持有理数会迫使系统在编码器一步要么拒绝、要么偷偷用浮点，两者都破坏「精确或明示近似」的原则。",
+   "evidence": "stage6 §4 已指出 π 不能当有限小数精确值、频率与角频率涉及 2π；PoC 仅用 Rat（NoemaLean/Quantity.lean）；UCUM special units 为函数定义。",
+   "confidence": "inference"
+  },
+  {
+   "point": "物理端口的正确抽象是 (across, through) 对，而不是标量端口。Modelica 的 connect() 对 flow 变量求和为零、对非 flow（势）变量置等，即 sum(flow)=0 与 across 相等；这正是 bond graph 的 effort/flow 语义（势在连接点相等，流守恒）。多数连接器还可声明 overdetermined（如 MultiBody.Frame）并用连接图打断。推论：端口 schema 必须有 medium 字段声明 across/through 两种量种；power bond 的相容性是「across 相容且 through 守恒」（对称），signal 的相容性是「方向 + 保证集⊆需求集」（有向）。把两者混成一种端口，是跨域组合最常见的建模错误。",
+   "evidence": "Modelica 规范第 9 章 Connectors and Connections https://specification.modelica.org/master/connectors-and-connections.html；Modelica.UsersGuide.Connectors；overdetermined connector 资料（Modelon 培训、OpenModelica 论坛）。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "FMI 3.0.2 是现有最成熟的「仿真端口」参考：变量带 causality（parameter/calculatedParameter/input/output/local/independent/structuralParameter，以 §2.4.7 为准）、variability（constant/fixed/tunable/discrete/continuous）、unit、start；BaseUnit 用 7 个 SI 基本单位指数 + rad 指数 + factor/offset；Terminal 把变量按语义分组以「便于连接相容信号」，匹配规则有 plug/bus/sequence，plug/bus 下 memberName 必须唯一；clocks 定义模型分区与事件。可借鉴：terminal bundle、匹配规则、relativeQuantity、时钟分区。不应借鉴：把 XML 运行时当内部模型；FMI 自己也承认单位匹配不构成量种或科学适用性。",
+   "evidence": "FMI 3.0.2 https://fmi-standard.org/docs/3.0.2/ §1.1、§2.2.8、§2.4.3、§2.4.9.2；fmu-scrutineer A009；matchingRule plug/bus/sequence 来源；stage6 §2 S4。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "SysML v2（与 KerML 1.0）于 2025-07 正式采纳、2025-09 发布，是 MBSE 侧目前的标准命名与方向语义：port def 用 directed features 声明进出方向，interface def 把两端端口作为 end 特征绑定，`~` conjugation 在不复制定义的前提下翻转方向，connect 要求两端相容。它是与外部工程师、外部 AI 沟通接口意图的好语言，但不含量纲、单位、容差或现实适用性语义；不应作为 Noema 的机器权威，只应作为导入/导出与文档投影（port def ↔ 内部 port bundle，interface def ↔ connection schema）。",
+   "evidence": "OMG SysML 2.0 https://www.omg.org/spec/SysML/2.0/About-SysML；OMG 2025-07-21 新闻 https://www.omg.org/news/releases/pr2025/07-21-25.htm；KerML 1.0 https://www.omg.org/spec/KerML/1.0/About-KerML；SysML v2 port/conjugation 教程（sysmodeler.ai、MBSE iNsights）。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "容差与互换性说明「相容」本质上是量化裕度，而不是布尔相等。ISO 286 用 IT 等级（IT01、IT0、IT1–IT18）定公差带大小、用基本偏差字母定位置，孔基准 H，H7/g6 为间隙配合、H7/p6 为过盈配合；互换性来自公差带类别，而不是名义尺寸相等。几何公差由 ISO 1101:2017 与 ASME Y14.5-2018（2024 重申）定义，semantic PMI 由 QIF（ISO 23952:2020）承载，与 STEP AP242 互补。推论：部件与能力应带「配合类（fit class）」与公差带身份；两个名义同尺寸的端口可以因配合类不同而不可互换。",
+   "evidence": "ISO 286 limits/fits 资料（xometry、premsaindustries、simplybearings）；ASME Y14.5-2018 / ISO 1101:2017 对比（yukasengineering、Mitutoyo）；QIF https://qifstandards.org/overview/ 与 ISO 23952:2020。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "容差叠加只有 worst-case 的线性形式能进内核：Σ|a_i|·t_i ≤ T 是 ℚ 上的线性算术（omega/linarith 可判）。RSS 需要开方，Monte Carlo 需要分布与随机数，二者只能作为 EmpiricalRecord（method/dataset/software/tolerance/reproducibility/kernel_claim=null），永远不能标为 proven。这直接对应 /home/arm/workspace/kernal/docs/research/2026-11-23-noema-architecture-handoff/08-global-architecture.md §4.6 的「经验与证明分账」。设计上：端口 tolerance 用区间（下/上偏差）表达；组合沿路径做 worst-case；需要统计结论时显式请求仿真并记录证据。",
+   "evidence": "08-global-architecture.md §4.6；stage6 §3.3（确定性误差界在仿射变换下 |a|e）；容差叠加的工程常规（worst-case/RSS/Monte Carlo）。",
+   "confidence": "inference"
+  },
+  {
+   "point": "接口协议属于行为类型，其相容性是 refinement 而非 equality。A/G 契约（Benveniste et al., Inria RR-8759, 2015）给出 pre/post、assume/guarantee、compatibility 与 refinement 的标准框架；session types（尤其异步 multiparty）把协议相容性定义为子类型/CFSM refinement，有限状态片段可判定，无界异步系统的通用 refinement 不可判定，实现层只能靠测试或模型提取。推论：协议义务应分为「静态可判」（家族/版本/模式/时序不等式）与「行为残余」（session type 或 A/G 模型上的 refinement），后者返回 conditional 而不是 compatible。",
+   "evidence": "Benveniste, Caillaud, Nickovic, Contracts for Systems Design: Theory, https://inria.hal.science/hal-01178467/document；Asynchronous session subtyping as communicating automata refinement（SoSyM 2021）；FMI 3.0 clocks 分区语义。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "DSM（Design Structure Matrix）是「接口图的规划视图」，不是判定器。Steward 1981 给出原始表述；partitioning（排序/撕裂）与 clustering（模块划分）是两类算法，Thebeau 2001 用随机爬山做聚类以逃离局部最优。对 Noema 的用处：把能力图/接口图作为 DSM，识别反馈环（闭环控制）、划分可独立验证的簇、决定组合求解顺序；它不产生「相容」裁决，裁决仍来自义务检查器。不要把 DSM 的耦合分数当成科学依据，也不要用它替代类型/量纲检查。",
+   "evidence": "Steward 1981, IEEE TEM EM-28, https://ieeexplore.ieee.org/document/6448589；Thebeau MSc thesis https://dsmweb.org/wp-content/uploads/2019/05/msc_thebeau.pdf；DSM 综述（MIT OCW ESD.36）。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "Lean 4 能提供的（已被实证）：量纲作为「基本维→指数」的映射构成阿贝尔群、派生量纲、齐次性定理、SI 基本单位与常数、Buckingham π 定理（Bobbin et al., arXiv:2509.13142, 2025-09-16, Lean 4）；本项目 PoC 已用 Lean 4.36.0 检查 dim 的 rfl 相等、精确 Rat 仿射模型、单调性定理、adoption 作为证明应用，公理集为 propext/Quot.sound。还能低成本提供：换算链的合成律（结合、单位元）、worst-case 容差线性定理、kind/vocabulary bridge 的检查、契约细化在受支持片段内的证明。",
+   "evidence": "Bobbin et al. 2025 https://arxiv.org/abs/2509.13142；lean-proof-of-concept 的 Quantity/Adoption/Clamp/Axioms 模块与 handoff README §2.2（Lean 4.36.0 重编译通过）；Lean 核心自带 Rat，Real 需 Mathlib（NoReal.lean 演示该边界）。",
+   "confidence": "verified-local"
+  },
+  {
+   "point": "Lean 不能提供的：现实适用性（类型正确≠物理成立，VIM 2.3）；经验误差与统计（Bobbin 摘要明确未覆盖换算因子、容差、量种）；开放世界检索（库里有什么、缺什么）；几何/GD&T 全语义（datum reference frame、MMC/LMC、复合公差）；实现级协议一致性；以实数/区间为索引的类型判定。把这些塞进 Lean 只会把外部 AI 的接口编写变成证明工程，并把不可判定问题伪装成类型错误。",
+   "evidence": "arXiv:2509.13142 摘要范围；08-global-architecture.md §4.6；VIM 2.3；Kennedy 的 units-of-measure 在运行时擦除。",
+   "confidence": "inference"
+  },
+  {
+   "point": "依赖类型在这里不值得。F# 的 units-of-measure（Kennedy）证明的是「维度类型系统的可靠性」：维度可推断、运行时擦除，但不区分量种、不表达范围/容差/协议；而且序列化后的接口必须在进程边界重新检查，静态类型不能替代检查器。把实数/区间作为类型索引会让类型检查变成 ℝ 上的约束求解，通常不可判定。建议：类型只索引有限组合数据（dim 指数向量、kind id、role tag、protocol id），数值义务留在 Prop/可判定谓词里，由 SMT 或内核检查并签发证书——用「检查器 + 证书」而不是「更重的类型」。",
+   "evidence": "Kennedy, Types for Units-of-Measure: Theory and Practice, http://typesatwork.imm.dtu.dk/material/TaW_Paper_TypesAtWork_Kennedy.pdf；Gundry 的 GHC units plugin；PoC 结构设计；实数等式不可判定。",
+   "confidence": "inference"
+  },
+  {
+   "point": "共享词汇层应是分层的、Noema 自有的小核心 + 外部词表的带 provenance 映射。核心：Dimension（基本维→ℚ 指数）、QuantityKind（不透明 id + dim + 适用单位）、Role（point/difference/rate/level）、Scale（ratio/interval/log/ordinal/nominal）、Unit（ucum/qudt 引用、scale/offset 表达式、special 标志、arbitrary 标志）、Medium（across/through）。外部：ISO/IEC 80000-1:2022 作量种命名参考；QUDT 3.5.x（CC BY 4.0）作 kind/unit/维度向量与换算因子来源；UCUM 2.2 作交换编码；OpenMath 2 的 units_metric1/units_siprefix1 只是符号字典，Bath 的转换器工作表明它适合做语法而非语义权威；IEC 61360-1/-2 与 ISO 13584（PLIB）作部件属性字典（ECLASS 经 ISO 13584-32 OntoML 交换，AAS 用 IEC 61360 作属性数据规范）。规则：外部 URI 只作属性，不作主键；每条映射带 relation（exact/narrow/broad/related）+ evidence + checked；只有作者能把映射提升为定义。这与 08 的「身份即内容、目录来自内核」一致。",
+   "evidence": "ISO 80000-1:2022 https://www.iso.org/standard/76921.html；QUDT 概览 https://www.qudt.org/pages/QUDToverviewPage.html（CC BY 4.0）；OpenMath 单元转换报告 https://researchportal.bath.ac.uk/files/382057/CSBU-2008-02.pdf；IEC 61360-2 / ISO 13584-42 / IEC CDD / AAS Part 3a 资料。",
+   "confidence": "web-sourced"
+  },
+  {
+   "point": "接口/端口 schema 草案（iface.v1）：端口是 bundle，含 domain、role（signal/power_bond/data/clock/mechanical_fit/thermal/fluid/contract）、direction、medium{across,through}、quantity{kind, dim, scale, role, unit{ucum,scale,offset,special}, reference{absolute|gauge|differential,frame,ground,sign}, value_type, guaranteed, required, tolerance{minus,plus,kind,distribution,confidence}}、protocol{family,version,mode,timing}、geometry{standard,fit,...}、environment、assumed_by[]、provenance{source,imported_from,checked_by}。连接是独立一等对象（conn.v1）：from/to subport、conversion{kind,scale,offset,domain,approx}、obligations[]、verdict、residual[]。关键点：guaranteed 与 required 分开（保证集⊇需求集），reference 显式，assumed_by 使「隐式」变成「有依据的隐式」（引用标准或声明假设），而不是省略。",
+   "evidence": "设计草案，综合 F2–F11 与 FMI terminal、SysML v2 port def、Modelica medium 的对比；字段命名可再议，义务集是承重部分。",
+   "confidence": "inference"
+  },
+  {
+   "point": "相容性判定规则与算法（judge）：逐项检查 C1 身份（kind 相等或已检查 vocabulary 映射；kind bridge 不得用于端口替换）、C2 量纲（指数向量相等）、C3 角色/标度（point↔difference 需显式增量换算，special units 需函数对）、C4 参考（绝对/表压/差压、frame、ground、符号）、C5 换算（存在已声明 c，定义域覆盖，值域落入，offset 规则）、C6 范围（换算后 guaranteed⊆required）、C7 容差（worst-case⊆allowed 或统计证据）、C8 协议（家族/版本/模式/时序；行为残余）、C9 几何（标准件/配合）、C10 环境/主体。每项返回 pass|fail|unknown|residual 并带 checker 与 evidence；聚合：任一 fail→incompatible；任一 unknown→underdetermined；有 residual 无 fail→conditional；全 pass→compatible。方向性：signal 单向、power bond 对称（across 相等、through 守恒）、data 需角色互补（master/slave）。与 08 的裁决分类对齐：compatible≈局部 satisfied、incompatible≈refuted、conditional 带 residual obligations、underdetermined≈unknown/fragment_gap。",
+   "evidence": "设计草案，综合 A/G 契约 refinement、Modelica connect 语义、FMI terminal 匹配、ISO 286 配合与 08-global 的裁决枚举。",
+   "confidence": "inference"
+  },
+  {
+   "point": "倒立摆链条（电源 24V→驱动→BLDC→臂→编码器→MCU）显示三类真正的跨域步骤：driver（信号→功率）、motor（电→机械）、encoder（机械/磁→数字）。必须显式：逻辑电平与容限（3.3V CMOS 阈值）、PWM 频率/占空比/极性、母线电压/峰值电流/纹波、Kt（N·m/A）与 Ke（V·s/rad）（同量纲、不同量种与角色）、额定/峰值转矩与转速、轴径与配合（8h6/H7）、安装孔（M4）、编码器 counts/rev（4096）与 counts→rad 的 2π、零位与方向符号、总线（I2C 地址/速率/电压）、控制环采样率与延迟、环境温度。可以隐式（但必须有 assumed_by）：连接器引脚定义（引用标准）、线色、螺钉等级、以及被更高层标准或裕度吞掉的属性。经验法则：凡错误在量纲上不可见的（deg/rad、符号、表压/绝压、SPI mode、counts/rev），必须显式。",
+   "evidence": "工程实例，数值为典型值；结合 F4/F6/F9。Kt 与 Ke 在 SI 中数值相等、量纲相同，但分别属于 torque/current 与 voltage/angular-velocity 两组量种，不能互换端口。",
+   "confidence": "inference"
+  },
+  {
+   "point": "现有 Lean PoC 的 Quantity 模块需要在新词汇核心中修正四点：(1) Dim 是扁平枚举（temperature/pressure/volume/length）而不是指数向量，无法做量纲代数；(2) Unit.kind 把单位绑定到单一量种，过强——J 可测 energy/work/heat，N·m 可测 torque；(3) AffineModel.wellFormed 要求 input.dim = output.dim，对传感器（°C→V）与执行器（V→N·m）是错的；正确义务是「存在已声明的 constitutive law，其输出量纲等于输出端口量纲」；(4) 只有 Rat，无 π/特殊单位/参考/容差字段，且 Subject/Environment 未进入兼容性判定。",
+   "evidence": "/home/arm/workspace/kernal/docs/research/2026-11-23-noema-architecture-handoff/lean-proof-of-concept/NoemaLean/Quantity.lean（全文已读，verified-local）；top-level Dim/Unit/wellFormed 定义见该文件。",
+   "confidence": "verified-local"
+  }
+ ],
+ "implications": [
+  "架构落点：新增三个子系统——vocab/（词汇核心 + 外部映射）、iface/（port/connection schema 与序列化）、compat/（义务规则、检查器绑定、证书）。compat 只产裁决与残余义务，不判真；与十动作协议对接：precheck 返回 underdetermined + missing 字段，solution.submit 的 conditional 携带 residual obligations，capabilities.list 暴露端口签名。",
+  "一个相容性引擎、两个实例：物理端口义务（范围/容差 → SMT 与区间算术；身份/换算 → 内核）与逻辑契约义务（Lean 支持的片段）都归约为 A/G refinement；不要让两套判定逻辑各自演化。",
+  "Lean 边界：新建 Noema.Vocab 库，只放 Dim（基本维→ℚ 指数的阿贝尔群）、Unit/Coeff（Rat|π 规范形）、Role/Scale、Tolerance 区间与 worst-case 定理、kind/vocabulary bridge 与 adoption bridge；不用 Real（除非引入 Mathlib），不把 range/protocol/geometry/empirical 放进内核。",
+  "词表策略：首批 30–50 个 kind、30–40 个 unit、5–8 个 medium、6–10 个 protocol 足够打通倒立摆与 clamp 两条链；QUDT/UCUM 只作 mapping source；UCUM 作交换编码；ISO 文本只引用标准号不复制全文（版权）。",
+  "把「fit class / compatibility certificate」做成一等可复用对象：一组端口 + 其相容性义务的已检查证书，复用即应用证书；这正是「内容库复用」在接口层的落点，也避免每次重新检查。",
+  "检索：catalog.search 以 kind/dim/role/medium 签名 + 别名排序，不做纯文本匹配；这直接服务外部 AI 在 RAG 之前的结构化过滤，并让「不能完成的部分」以缺失端口/缺失义务的形式返回，而不是 unsupported。",
+  "仿真端：内部模型用 iface.v1；需要与外部工具交换时投影为 FMI 3.0 terminal（plug/bus/sequence）或 SysML v2 port def。几何 v1 只做标准引用 + 外部检查（ISO 286/1101、QIF），不做 GD&T 全语义。",
+  "验收用例（先红）：Energy/Torque 同量纲不同 kind；Hz vs rad/s；°C 点值 vs 温差；表压 vs 绝压；编码器 counts→rad 的 2π；Kt vs Ke；ISO 286 H7/g6；3.3V 输出驱动 5V 输入；I2C 电压域；SPI mode 错配；容差叠加 worst-case 与 RSS 对照（后者必须进 EmpiricalRecord）。",
+  "工作量估计（单人 + AI，估计，未实测）：vocab 核心 + 首批词表 2–3 周；iface/conn schema + compat checker + 30 条用例 3–4 周；倒立摆端到端案例 3–4 周；Lean.Noema.Vocab 2–3 周；可与主线并行，总计约 8–12 周。",
+  "文档与文件落点建议：docs/research/2026-11-24-noema-redesign/05-interfaces-and-dimensions.md；schema 放 noema/iface/schema/iface.v1.schema.json 与 conn.v1.schema.json；词表放 noema/vocab/{core,mappings,protocols,parts}/；验收用例放 noema/conformance/iface/。"
+ ],
+ "open_questions": [
+  "subject/environment 是否在 v1 强制一等（带身份与同一性检查），还是先用字符串引用、后续再形式化？倒立摆链里传感器测的是臂角还是电机角，这个区别必须被机器看见。",
+  "constitutive law 是否作为 capability 的一等字段（Kt、Ke、传递函数、效率曲线、齿隙）？若做，law 的量纲检查进内核，law 的参数不确定性进 EmpiricalRecord；v1 是否只支持静态代数 law？",
+  "协议行为相容性用 session type 还是 A/G contract 作内部表示？v1 是否只做静态协议字段（family/version/mode/timing），把行为残余留给外部 AI 与仿真？",
+  "几何/装配是否进 v1？若进，用 STEP AP242/QIF 的哪个子集，还是只做标准引用 + 外部检查（黑盒）？GD&T 的 datum reference frame 与 MMC/LMC 语义成本很高。",
+  "外部词表的许可证与再分发：QUDT CC BY 4.0 可用；ISO 文本收费不可复制；IEC 61360/ECLASS 的再分发条款未核实（unverified），需要法务确认后才能内置映射数据。",
+  "端口 bundle 的匹配策略：按 memberName、按 role、还是按图同构匹配？重名、缺名、多候选时返回 ambiguous 还是 underdetermined？这会直接影响外部 AI 的可预测性。",
+  "是否需要 kind bridge 以外的新概念来支持跨域公式（如 torque 与 energy 在功率计算中的代数互换）？当前判断是只在公式/代数层允许，端口替换层禁止。",
+  "FMI 3.0 terminal 作为导出格式的成本与收益：是否能覆盖倒立摆闭环仿真的需求，还是先只做自有 iface.v1 + CSV/JSON 交换？"
+ ]
+}
