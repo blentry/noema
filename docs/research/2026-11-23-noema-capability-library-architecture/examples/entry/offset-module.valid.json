@@ -1,8 +1,8 @@
 {
-  "schema": "noema.entry/1",
+  "schema": "noema.entry/2",
   "id": "ncap://user.demo/ctrl/track_offset",
   "version": "1.0.0",
-  "kind": "capability",
+  "kind": "adapter",
   "title": "Calibrated line offset estimator",
   "summary": "Estimate lateral offset from calibrated grayscale samples.",
   "scope": {
@@ -16,41 +16,25 @@
   ],
   "provenance_ref": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
   "payload": {
-    "inputs": [
-      {
-        "name": "readings",
-        "type": "grayscale_array",
-        "direction": "in"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "offset",
-        "type": "lateral_offset",
-        "direction": "out"
-      }
-    ],
-    "pre": [
-      {
-        "check_ref": "mechatronics.calibration_available"
-      }
-    ],
-    "post": [
-      {
-        "check_ref": "mechatronics.offset_calibration"
-      }
-    ],
-    "binding": {
-      "executor": "python3.12",
-      "executor_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
-      "effects": [
-        "read"
-      ],
-      "determinism": "deterministic",
-      "implementation_ref": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+    "kind": "adapter",
+    "input": {
+      "name": "readings",
+      "direction": "in",
+      "type": "grayscale_array"
     },
-    "fixture_refs": [
-      "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    "output": {
+      "name": "offset",
+      "direction": "out",
+      "type": "lateral_offset"
+    },
+    "conversion_ref": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+    "acceptance": [
+      {
+        "check_ref": "mechatronics.offset_calibration",
+        "evidence_kind": "test",
+        "min_grade": 2
+      }
     ]
-  }
+  },
+  "entry_version": 2
 }

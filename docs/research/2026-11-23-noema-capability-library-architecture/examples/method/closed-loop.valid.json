@@ -1,0 +1,35 @@
+{
+  "schema": "noema.method/1",
+  "id": "ncap://local.noema/mechatronics/method/closed_loop",
+  "goal_pattern": {
+    "outputs": [
+      {
+        "name": "trace",
+        "direction": "out",
+        "type": "trajectory_trace"
+      }
+    ],
+    "acceptance": [
+      {
+        "check_ref": "mechatronics.track_error",
+        "evidence_kind": "simulation",
+        "min_grade": 2
+      }
+    ]
+  },
+  "subgoals": [
+    {
+      "goal": "Produce a plant model.",
+      "order": "seq"
+    },
+    {
+      "goal": "Produce a control law.",
+      "order": "seq"
+    },
+    {
+      "goal": "Produce and check a trajectory trace.",
+      "order": "seq"
+    }
+  ],
+  "strategy": "Resolve shared typed outputs before expanding alternative subgoals."
+}

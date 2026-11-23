@@ -1,5 +1,5 @@
 {
-  "schema": "noema.entry/1",
+  "schema": "noema.entry/2",
   "version": "1.0.0",
   "redistribution": "local",
   "provenance_ref": "sha256:7f4050a831ea9aa79d9626e9cb30f4e578a8a714cd802fe6c07cc06aed19fc5d",
@@ -22,6 +22,8 @@
       "type": "nist_strd_data_file",
       "direction": "out",
       "subject_ref": "nist.Misra1a"
-    }
-  }
+    },
+    "kind": "content"
+  },
+  "entry_version": 2
 }

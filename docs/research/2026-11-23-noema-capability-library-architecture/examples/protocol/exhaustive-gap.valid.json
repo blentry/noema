@@ -1,5 +1,5 @@
 {
-  "action": "plan.check",
+  "action": "check",
   "result": {
     "report_ref": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
     "goal_ref": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
@@ -14,18 +14,24 @@
       "stop_reason": "scope_exhausted"
     },
     "cards": [],
-    "confirmed_steps": ["firmware_build"],
+    "confirmed_steps": [
+      "firmware_build"
+    ],
     "gaps": [
       {
         "kind": "missing_capability",
         "owner": "author",
         "gap_ref": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
         "witness_ref": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-        "next_action": "author_capability"
+        "next_action": "register_capability",
+        "fulfillment": "auto"
       }
     ],
-    "next_actions": ["author_capability"],
+    "next_actions": [
+      "register_capability"
+    ],
     "more_details": true,
     "witness_ref": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
-  }
+  },
+  "mode": "plan"
 }

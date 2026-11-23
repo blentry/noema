@@ -1,9 +1,15 @@
 {
-  "action": "plan.check",
+  "action": "check",
   "payload": {
     "goal": {
       "target": "Track a line.",
-      "outputs": [{"name": "trace", "direction": "out", "type": "trajectory_trace"}],
+      "outputs": [
+        {
+          "name": "trace",
+          "direction": "out",
+          "type": "trajectory_trace"
+        }
+      ],
       "acceptance": [
         {
           "check_ref": "mechatronics.track_error",
@@ -12,6 +18,9 @@
         }
       ]
     },
-    "category_hints": ["embedded_deployment"]
-  }
+    "category_hints": [
+      "embedded_deployment"
+    ]
+  },
+  "mode": "plan"
 }

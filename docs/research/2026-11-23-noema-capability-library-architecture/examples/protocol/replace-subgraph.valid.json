@@ -1,11 +1,11 @@
 {
-  "action": "plan.check",
+  "action": "check",
   "payload": {
     "report_ref": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
     "delta": {
       "op": "replace_subgraph",
       "node_id": "observe_offset",
-      "recipe": {
+      "candidate": {
         "inputs": [
           {
             "name": "readings",
@@ -22,7 +22,7 @@
         ],
         "nodes": [
           {
-            "kind": "slot",
+            "kind": "subgoal",
             "id": "estimate",
             "inputs": [
               {
@@ -37,17 +37,36 @@
                 "type": "lateral_offset",
                 "direction": "out"
               }
-            ]
+            ],
+            "goal": {
+              "target": "Estimate lateral offset from the supplied sensor readings.",
+              "outputs": [
+                {
+                  "name": "offset",
+                  "direction": "out",
+                  "type": "lateral_offset"
+                }
+              ],
+              "acceptance": [
+                {
+                  "check_ref": "mechatronics.offset_calibration",
+                  "evidence_kind": "test",
+                  "min_grade": 2
+                }
+              ]
+            }
           }
         ],
         "edges": [
           {
             "from": "$in.readings",
-            "to": "estimate.readings"
+            "to": "estimate.readings",
+            "reason": "unify"
           },
           {
             "from": "estimate.offset",
-            "to": "$out.offset"
+            "to": "$out.offset",
+            "reason": "unify"
           }
         ],
         "acceptance": [
@@ -59,5 +78,6 @@
         ]
       }
     }
-  }
+  },
+  "mode": "plan"
 }

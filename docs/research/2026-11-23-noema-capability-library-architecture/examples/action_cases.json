@@ -1,77 +1,167 @@
 [
-  {"name": "describe request", "valid": true, "message": {"action": "describe", "payload": {}}},
   {
-    "name": "describe response",
+    "name": "discover describe request",
     "valid": true,
     "message": {
-      "action": "describe",
+      "action": "discover",
+      "mode": "describe",
+      "payload": {}
+    }
+  },
+  {
+    "name": "discover describe response",
+    "valid": true,
+    "message": {
+      "action": "discover",
+      "mode": "describe",
       "result": {
-        "registry_key": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
-        "protocol_version": "1.0",
-        "categories": [
-          {"id": "feedback", "title": "Feedback control", "availability": "recipe", "has_children": true}
-        ]
+        "registry_key": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "categories": [],
+        "protocol_version": "1.0"
       }
     }
   },
   {
-    "name": "capabilities.list request",
-    "valid": true,
-    "message": {"action": "capabilities.list", "payload": {"category": "feedback"}}
-  },
-  {
-    "name": "capabilities.list response",
+    "name": "discover methods request",
     "valid": true,
     "message": {
-      "action": "capabilities.list",
-      "result": {
-        "registry_key": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
-        "cards": []
+      "action": "discover",
+      "mode": "methods",
+      "payload": {
+        "query": "control feedback",
+        "package": "mechatronics"
       }
     }
   },
   {
-    "name": "catalog.search request",
-    "valid": true,
-    "message": {"action": "catalog.search", "payload": {"output_type": "controller"}}
-  },
-  {
-    "name": "catalog.search response",
+    "name": "check validate request",
     "valid": true,
     "message": {
-      "action": "catalog.search",
-      "result": {
-        "registry_key": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
-        "cards": [],
-        "channels": ["lexical", "structural"]
-      }
-    }
-  },
-  {
-    "name": "precheck request",
-    "valid": true,
-    "message": {
-      "action": "precheck",
+      "action": "check",
+      "mode": "validate",
       "payload": {
         "goal": {
-          "target": "Track a line.",
-          "outputs": [{"name": "trace", "direction": "out", "type": "trajectory_trace"}],
-          "acceptance": [{"check_ref": "mechatronics.track_error", "evidence_kind": "simulation", "min_grade": 2}]
+          "target": "Simulate straight-line tracking with a differential drive.",
+          "outputs": [
+            {
+              "name": "trace",
+              "direction": "out",
+              "type": "trajectory_trace",
+              "subject_ref": "demo.line_vehicle"
+            }
+          ],
+          "constraints": [
+            {
+              "check_ref": "mechatronics.sampling",
+              "parameters": {
+                "period_s": "1/50",
+                "duration_s": "5"
+              }
+            },
+            {
+              "check_ref": "mechatronics.straight_line_conditions",
+              "parameters": {
+                "speed_m_s": "0.4",
+                "initial_lateral_offset_m": "0.05",
+                "initial_heading_error_deg": "6"
+              }
+            }
+          ],
+          "acceptance": [
+            {
+              "check_ref": "mechatronics.track_error",
+              "evidence_kind": "simulation",
+              "min_grade": 2,
+              "parameters": {
+                "trace_port": "trace",
+                "interval_s": [
+                  "3",
+                  "5"
+                ],
+                "max_abs_m": "0.005"
+              }
+            },
+            {
+              "check_ref": "mechatronics.track_error",
+              "evidence_kind": "simulation",
+              "min_grade": 2,
+              "parameters": {
+                "trace_port": "trace",
+                "interval_s": [
+                  "0",
+                  "5"
+                ],
+                "max_abs_m": "0.070"
+              }
+            }
+          ]
         }
       }
     }
   },
   {
-    "name": "precheck response",
+    "name": "check validate response",
     "valid": true,
     "message": {
-      "action": "precheck",
+      "action": "check",
+      "mode": "validate",
       "result": {
-        "goal_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+        "goal_ref": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "normalized_goal": {
-          "target": "Track a line.",
-          "outputs": [{"name": "trace", "direction": "out", "type": "trajectory_trace"}],
-          "acceptance": [{"check_ref": "mechatronics.track_error", "evidence_kind": "simulation", "min_grade": 2}]
+          "target": "Simulate straight-line tracking with a differential drive.",
+          "outputs": [
+            {
+              "name": "trace",
+              "direction": "out",
+              "type": "trajectory_trace",
+              "subject_ref": "demo.line_vehicle"
+            }
+          ],
+          "constraints": [
+            {
+              "check_ref": "mechatronics.sampling",
+              "parameters": {
+                "period_s": "1/50",
+                "duration_s": "5"
+              }
+            },
+            {
+              "check_ref": "mechatronics.straight_line_conditions",
+              "parameters": {
+                "speed_m_s": "0.4",
+                "initial_lateral_offset_m": "0.05",
+                "initial_heading_error_deg": "6"
+              }
+            }
+          ],
+          "acceptance": [
+            {
+              "check_ref": "mechatronics.track_error",
+              "evidence_kind": "simulation",
+              "min_grade": 2,
+              "parameters": {
+                "trace_port": "trace",
+                "interval_s": [
+                  "3",
+                  "5"
+                ],
+                "max_abs_m": "0.005"
+              }
+            },
+            {
+              "check_ref": "mechatronics.track_error",
+              "evidence_kind": "simulation",
+              "min_grade": 2,
+              "parameters": {
+                "trace_port": "trace",
+                "interval_s": [
+                  "0",
+                  "5"
+                ],
+                "max_abs_m": "0.070"
+              }
+            }
+          ]
         },
         "status": "ready",
         "diagnostics": []
@@ -79,21 +169,985 @@
     }
   },
   {
-    "name": "plan.explain request",
+    "name": "check plan request",
     "valid": true,
     "message": {
-      "action": "plan.explain",
+      "action": "check",
+      "mode": "plan",
       "payload": {
-        "report_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
-        "node_id": "observer"
+        "goal": {
+          "target": "Simulate straight-line tracking with a differential drive.",
+          "outputs": [
+            {
+              "name": "trace",
+              "direction": "out",
+              "type": "trajectory_trace",
+              "subject_ref": "demo.line_vehicle"
+            }
+          ],
+          "constraints": [
+            {
+              "check_ref": "mechatronics.sampling",
+              "parameters": {
+                "period_s": "1/50",
+                "duration_s": "5"
+              }
+            },
+            {
+              "check_ref": "mechatronics.straight_line_conditions",
+              "parameters": {
+                "speed_m_s": "0.4",
+                "initial_lateral_offset_m": "0.05",
+                "initial_heading_error_deg": "6"
+              }
+            }
+          ],
+          "acceptance": [
+            {
+              "check_ref": "mechatronics.track_error",
+              "evidence_kind": "simulation",
+              "min_grade": 2,
+              "parameters": {
+                "trace_port": "trace",
+                "interval_s": [
+                  "3",
+                  "5"
+                ],
+                "max_abs_m": "0.005"
+              }
+            },
+            {
+              "check_ref": "mechatronics.track_error",
+              "evidence_kind": "simulation",
+              "min_grade": 2,
+              "parameters": {
+                "trace_port": "trace",
+                "interval_s": [
+                  "0",
+                  "5"
+                ],
+                "max_abs_m": "0.070"
+              }
+            }
+          ]
+        },
+        "candidate": {
+          "inputs": [
+            {
+              "name": "plant",
+              "direction": "in",
+              "type": "plant_model"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "trace",
+              "direction": "out",
+              "type": "trajectory_trace"
+            }
+          ],
+          "nodes": [
+            {
+              "id": "design",
+              "kind": "subgoal",
+              "inputs": [
+                {
+                  "name": "plant",
+                  "direction": "in",
+                  "type": "plant_model"
+                }
+              ],
+              "outputs": [
+                {
+                  "name": "law",
+                  "direction": "out",
+                  "type": "control_law"
+                }
+              ],
+              "goal": {
+                "target": "Produce the declared intermediate output.",
+                "outputs": [
+                  {
+                    "name": "law",
+                    "direction": "out",
+                    "type": "control_law"
+                  }
+                ],
+                "acceptance": [
+                  {
+                    "check_ref": "mechatronics.trace_complete",
+                    "evidence_kind": "test",
+                    "min_grade": 2
+                  }
+                ]
+              },
+              "repeat": {
+                "max_iterations": 4,
+                "stop_when": {
+                  "check_ref": "mechatronics.controller_converged"
+                }
+              }
+            },
+            {
+              "id": "simulate",
+              "kind": "capability",
+              "entry_ref": "ncap://local.noema/mechatronics/simulate_feedback",
+              "inputs": [
+                {
+                  "name": "plant",
+                  "direction": "in",
+                  "type": "plant_model"
+                },
+                {
+                  "name": "law",
+                  "direction": "in",
+                  "type": "control_law"
+                }
+              ],
+              "outputs": [
+                {
+                  "name": "trace",
+                  "direction": "out",
+                  "type": "trajectory_trace"
+                }
+              ]
+            }
+          ],
+          "edges": [
+            {
+              "from": "$in.plant",
+              "to": "design.plant",
+              "reason": "unify"
+            },
+            {
+              "from": "$in.plant",
+              "to": "simulate.plant",
+              "reason": "unify"
+            },
+            {
+              "from": "design.law",
+              "to": "simulate.law",
+              "reason": "unify"
+            },
+            {
+              "from": "simulate.trace",
+              "to": "$out.trace",
+              "reason": "unify"
+            }
+          ],
+          "acceptance": [
+            {
+              "check_ref": "mechatronics.trace_complete",
+              "evidence_kind": "test",
+              "min_grade": 2
+            }
+          ]
+        },
+        "registry_key": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     }
   },
   {
-    "name": "plan.explain response",
+    "name": "check plan resume request",
     "valid": true,
     "message": {
-      "action": "plan.explain",
+      "action": "check",
+      "mode": "plan",
+      "payload": {
+        "report_ref": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "delta": {
+          "op": "replace_subgraph",
+          "node_id": "estimate_offset",
+          "candidate": {
+            "inputs": [
+              {
+                "name": "plant",
+                "direction": "in",
+                "type": "plant_model"
+              }
+            ],
+            "outputs": [
+              {
+                "name": "trace",
+                "direction": "out",
+                "type": "trajectory_trace"
+              }
+            ],
+            "nodes": [
+              {
+                "id": "design",
+                "kind": "subgoal",
+                "inputs": [
+                  {
+                    "name": "plant",
+                    "direction": "in",
+                    "type": "plant_model"
+                  }
+                ],
+                "outputs": [
+                  {
+                    "name": "law",
+                    "direction": "out",
+                    "type": "control_law"
+                  }
+                ],
+                "goal": {
+                  "target": "Produce the declared intermediate output.",
+                  "outputs": [
+                    {
+                      "name": "law",
+                      "direction": "out",
+                      "type": "control_law"
+                    }
+                  ],
+                  "acceptance": [
+                    {
+                      "check_ref": "mechatronics.trace_complete",
+                      "evidence_kind": "test",
+                      "min_grade": 2
+                    }
+                  ]
+                },
+                "repeat": {
+                  "max_iterations": 4,
+                  "stop_when": {
+                    "check_ref": "mechatronics.controller_converged"
+                  }
+                }
+              },
+              {
+                "id": "simulate",
+                "kind": "capability",
+                "entry_ref": "ncap://local.noema/mechatronics/simulate_feedback",
+                "inputs": [
+                  {
+                    "name": "plant",
+                    "direction": "in",
+                    "type": "plant_model"
+                  },
+                  {
+                    "name": "law",
+                    "direction": "in",
+                    "type": "control_law"
+                  }
+                ],
+                "outputs": [
+                  {
+                    "name": "trace",
+                    "direction": "out",
+                    "type": "trajectory_trace"
+                  }
+                ]
+              }
+            ],
+            "edges": [
+              {
+                "from": "$in.plant",
+                "to": "design.plant",
+                "reason": "unify"
+              },
+              {
+                "from": "$in.plant",
+                "to": "simulate.plant",
+                "reason": "unify"
+              },
+              {
+                "from": "design.law",
+                "to": "simulate.law",
+                "reason": "unify"
+              },
+              {
+                "from": "simulate.trace",
+                "to": "$out.trace",
+                "reason": "unify"
+              }
+            ],
+            "acceptance": [
+              {
+                "check_ref": "mechatronics.trace_complete",
+                "evidence_kind": "test",
+                "min_grade": 2
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "check change request",
+    "valid": true,
+    "message": {
+      "action": "check",
+      "mode": "change",
+      "payload": {
+        "parent_goal_ref": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "goal": {
+          "target": "Simulate straight-line tracking with a differential drive.",
+          "outputs": [
+            {
+              "name": "trace",
+              "direction": "out",
+              "type": "trajectory_trace",
+              "subject_ref": "demo.line_vehicle"
+            }
+          ],
+          "constraints": [
+            {
+              "check_ref": "mechatronics.sampling",
+              "parameters": {
+                "period_s": "1/50",
+                "duration_s": "5"
+              }
+            },
+            {
+              "check_ref": "mechatronics.straight_line_conditions",
+              "parameters": {
+                "speed_m_s": "0.4",
+                "initial_lateral_offset_m": "0.05",
+                "initial_heading_error_deg": "6"
+              }
+            }
+          ],
+          "acceptance": [
+            {
+              "check_ref": "mechatronics.track_error",
+              "evidence_kind": "simulation",
+              "min_grade": 2,
+              "parameters": {
+                "trace_port": "trace",
+                "interval_s": [
+                  "3",
+                  "5"
+                ],
+                "max_abs_m": "0.005"
+              }
+            },
+            {
+              "check_ref": "mechatronics.track_error",
+              "evidence_kind": "simulation",
+              "min_grade": 2,
+              "parameters": {
+                "trace_port": "trace",
+                "interval_s": [
+                  "0",
+                  "5"
+                ],
+                "max_abs_m": "0.070"
+              }
+            }
+          ]
+        },
+        "reason": "Change the response limit."
+      },
+      "request_key": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    }
+  },
+  {
+    "name": "check plan response",
+    "valid": true,
+    "message": {
+      "action": "check",
+      "mode": "plan",
+      "result": {
+        "report_ref": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "goal_ref": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope": {
+          "registry_key": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "bounds_ref": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "depth_bound": 6,
+          "fragment": "linear_rational",
+          "search_state": "incomplete",
+          "stop_reason": "witness_found"
+        },
+        "level": "bindable",
+        "status": "planned",
+        "plan_ref": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "cards": [],
+        "confirmed_steps": [],
+        "gaps": [],
+        "next_actions": [
+          "freeze"
+        ],
+        "more_details": false
+      }
+    }
+  },
+  {
+    "name": "freeze request",
+    "valid": true,
+    "message": {
+      "action": "freeze",
+      "request_key": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "payload": {
+        "report_ref": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "plan_ref": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "budget": {
+          "wall_ms": 1000,
+          "expansions": 1
+        }
+      }
+    }
+  },
+  {
+    "name": "freeze response",
+    "valid": true,
+    "message": {
+      "action": "freeze",
+      "result": {
+        "frozen_plan_ref": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "goal_ref": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "registry_key": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "handoff_steps": []
+      }
+    }
+  },
+  {
+    "name": "run request",
+    "valid": true,
+    "message": {
+      "action": "run",
+      "request_key": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "payload": {
+        "frozen_plan_ref": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      }
+    }
+  },
+  {
+    "name": "run response only execution ref",
+    "valid": true,
+    "message": {
+      "action": "run",
+      "result": {
+        "execution_ref": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      }
+    }
+  },
+  {
+    "name": "submit request",
+    "valid": true,
+    "message": {
+      "action": "submit",
+      "request_key": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "payload": {
+        "execution_ref": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "step_id": "layout",
+        "artifact_ref": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+      }
+    }
+  },
+  {
+    "name": "submit response",
+    "valid": true,
+    "message": {
+      "action": "submit",
+      "result": {
+        "execution_ref": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "step_id": "layout",
+        "judgment_ref": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+        "verdict": "pass"
+      }
+    }
+  },
+  {
+    "name": "inspect status request",
+    "valid": true,
+    "message": {
+      "action": "inspect",
+      "projection": "status",
+      "payload": {
+        "execution_ref": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      }
+    }
+  },
+  {
+    "name": "inspect status response",
+    "valid": true,
+    "message": {
+      "action": "inspect",
+      "projection": "status",
+      "result": {
+        "execution_ref": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "status": "waiting",
+        "completed_steps": [],
+        "remaining_budget": {
+          "wall_ms": 0,
+          "expansions": 0
+        },
+        "artifact_refs": []
+      }
+    }
+  },
+  {
+    "name": "register entry request",
+    "valid": true,
+    "message": {
+      "action": "register",
+      "mode": "entry",
+      "request_key": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "payload": {
+        "entry": {
+          "schema": "noema.entry/2",
+          "id": "ncap://user.demo/elec/driver_board",
+          "version": "1.0.0",
+          "kind": "content",
+          "title": "Bench driver board layout",
+          "summary": "Design files for the 12 V motor driver board.",
+          "scope": {
+            "applies_to": "Prototype revision B at 12 V",
+            "conditions": []
+          },
+          "license": "LicenseRef-Private",
+          "redistribution": "local",
+          "judgment_refs": [
+            "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          ],
+          "provenance_ref": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "payload": {
+            "blob_ref": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "media_type": "application/x-kicad-pcb",
+            "source_revision": "B",
+            "output": {
+              "name": "layout",
+              "direction": "out",
+              "type": "pcb_layout"
+            },
+            "kind": "content"
+          },
+          "entry_version": 2
+        },
+        "visibility": "personal"
+      }
+    }
+  },
+  {
+    "name": "register template request",
+    "valid": true,
+    "message": {
+      "action": "register",
+      "mode": "template",
+      "request_key": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "payload": {
+        "template": {
+          "schema": "noema.template/1",
+          "id": "ncap://local.noema/electronics/template/pcb_layout",
+          "version": "1.0.0",
+          "derived_from": [
+            "sha256:ffa35c37f8950cd3406bf9bca067063f47c2519343a87971de84fbf223be52e6"
+          ],
+          "parameters": [
+            {
+              "name": "outline",
+              "type": "port",
+              "domain": "board_outline"
+            }
+          ],
+          "side_conditions": [
+            {
+              "expr": "outline contains all components",
+              "checker": "kicad.geometry"
+            }
+          ],
+          "side_condition_proof_refs": [
+            "sha256:1c1a996b01387d50628761bca674114c406b78ba471349686a0f11682d7cfab9"
+          ],
+          "boundary": {
+            "inputs": [
+              {
+                "name": "netlist",
+                "direction": "in",
+                "type": "kicad_netlist"
+              },
+              {
+                "name": "outline",
+                "direction": "in",
+                "type": "board_outline"
+              }
+            ],
+            "outputs": [
+              {
+                "name": "board",
+                "direction": "out",
+                "type": "kicad_pcb"
+              }
+            ]
+          },
+          "body": {
+            "nodes": [
+              {
+                "id": "place",
+                "kind": "subgoal",
+                "inputs": [
+                  {
+                    "name": "netlist",
+                    "direction": "in",
+                    "type": "kicad_netlist"
+                  },
+                  {
+                    "name": "outline",
+                    "direction": "in",
+                    "type": "board_outline"
+                  }
+                ],
+                "outputs": [
+                  {
+                    "name": "board",
+                    "direction": "out",
+                    "type": "kicad_pcb"
+                  }
+                ],
+                "handoff": {
+                  "owner": "external_ai",
+                  "instructions": "Place and route the components inside the supplied board outline."
+                },
+                "goal": {
+                  "target": "Place and route the components inside the supplied board outline.",
+                  "outputs": [
+                    {
+                      "name": "board",
+                      "direction": "out",
+                      "type": "kicad_pcb"
+                    }
+                  ],
+                  "acceptance": [
+                    {
+                      "check_ref": "mechatronics.board_rules",
+                      "evidence_kind": "test",
+                      "min_grade": 2
+                    }
+                  ]
+                },
+                "acceptance": [
+                  {
+                    "check_ref": "mechatronics.board_rules",
+                    "evidence_kind": "test",
+                    "min_grade": 2
+                  }
+                ]
+              }
+            ],
+            "edges": [
+              {
+                "from": "$in.netlist",
+                "to": "place.netlist",
+                "reason": "unify"
+              },
+              {
+                "from": "$in.outline",
+                "to": "place.outline",
+                "reason": "unify"
+              },
+              {
+                "from": "place.board",
+                "to": "$out.board",
+                "reason": "unify"
+              }
+            ]
+          },
+          "acceptance": [
+            {
+              "check_ref": "mechatronics.board_rules",
+              "evidence_kind": "test",
+              "min_grade": 2
+            }
+          ],
+          "instances": [
+            {
+              "substitution": {
+                "outline": "board_outline_rev_b"
+              },
+              "derivation": "sha256:ffa35c37f8950cd3406bf9bca067063f47c2519343a87971de84fbf223be52e6"
+            }
+          ],
+          "counterexamples": [],
+          "evidence": [
+            "sha256:1c1a996b01387d50628761bca674114c406b78ba471349686a0f11682d7cfab9"
+          ],
+          "status": "published",
+          "provenance": {
+            "authored_by": "author:demo",
+            "reviewed_by": "author:reviewer",
+            "author_signature_ref": "sha256:0200a755d021be7e6c7d740d195ec8ed238b83f06c3fc45321d897d616830e4a"
+          },
+          "derived": true
+        },
+        "visibility": "personal"
+      }
+    }
+  },
+  {
+    "name": "register entry response",
+    "valid": true,
+    "message": {
+      "action": "register",
+      "mode": "entry",
+      "result": {
+        "entry_digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+        "registry_key": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+        "visibility": "personal"
+      }
+    }
+  },
+  {
+    "name": "discover missing mode",
+    "valid": false,
+    "message": {
+      "action": "discover",
+      "payload": {}
+    }
+  },
+  {
+    "name": "check plan silently changes goal",
+    "valid": false,
+    "message": {
+      "action": "check",
+      "mode": "plan",
+      "payload": {
+        "goal": {
+          "target": "Simulate straight-line tracking with a differential drive.",
+          "outputs": [
+            {
+              "name": "trace",
+              "direction": "out",
+              "type": "trajectory_trace",
+              "subject_ref": "demo.line_vehicle"
+            }
+          ],
+          "constraints": [
+            {
+              "check_ref": "mechatronics.sampling",
+              "parameters": {
+                "period_s": "1/50",
+                "duration_s": "5"
+              }
+            },
+            {
+              "check_ref": "mechatronics.straight_line_conditions",
+              "parameters": {
+                "speed_m_s": "0.4",
+                "initial_lateral_offset_m": "0.05",
+                "initial_heading_error_deg": "6"
+              }
+            }
+          ],
+          "acceptance": [
+            {
+              "check_ref": "mechatronics.track_error",
+              "evidence_kind": "simulation",
+              "min_grade": 2,
+              "parameters": {
+                "trace_port": "trace",
+                "interval_s": [
+                  "3",
+                  "5"
+                ],
+                "max_abs_m": "0.005"
+              }
+            },
+            {
+              "check_ref": "mechatronics.track_error",
+              "evidence_kind": "simulation",
+              "min_grade": 2,
+              "parameters": {
+                "trace_port": "trace",
+                "interval_s": [
+                  "0",
+                  "5"
+                ],
+                "max_abs_m": "0.070"
+              }
+            }
+          ]
+        },
+        "report_ref": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "delta": {
+          "op": "more_search",
+          "additional_budget": {
+            "wall_ms": 1,
+            "expansions": 1
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "freeze missing request key",
+    "valid": false,
+    "message": {
+      "action": "freeze",
+      "payload": {
+        "report_ref": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "plan_ref": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "budget": {
+          "wall_ms": 1000,
+          "expansions": 1
+        }
+      }
+    }
+  },
+  {
+    "name": "run missing request key",
+    "valid": false,
+    "message": {
+      "action": "run",
+      "payload": {}
+    }
+  },
+  {
+    "name": "submit has no artifact",
+    "valid": false,
+    "message": {
+      "action": "submit",
+      "request_key": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "payload": {
+        "execution_ref": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "step_id": "layout"
+      }
+    }
+  },
+  {
+    "name": "inspect missing projection",
+    "valid": false,
+    "message": {
+      "action": "inspect",
+      "payload": {
+        "execution_ref": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      }
+    }
+  },
+  {
+    "name": "register missing visibility",
+    "valid": false,
+    "message": {
+      "action": "register",
+      "mode": "entry",
+      "request_key": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "payload": {
+        "entry": {
+          "schema": "noema.entry/2",
+          "id": "ncap://user.demo/elec/driver_board",
+          "version": "1.0.0",
+          "kind": "content",
+          "title": "Bench driver board layout",
+          "summary": "Design files for the 12 V motor driver board.",
+          "scope": {
+            "applies_to": "Prototype revision B at 12 V",
+            "conditions": []
+          },
+          "license": "LicenseRef-Private",
+          "redistribution": "local",
+          "judgment_refs": [
+            "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          ],
+          "provenance_ref": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "payload": {
+            "blob_ref": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "media_type": "application/x-kicad-pcb",
+            "source_revision": "B",
+            "output": {
+              "name": "layout",
+              "direction": "out",
+              "type": "pcb_layout"
+            },
+            "kind": "content"
+          },
+          "entry_version": 2
+        }
+      }
+    }
+  },
+  {
+    "name": "unknown action error envelope",
+    "valid": true,
+    "message": {
+      "error": {
+        "code": "unknown_action",
+        "path": "/action",
+        "message": "Unknown action."
+      },
+      "requested_action": "future"
+    }
+  },
+  {
+    "name": "discover list request",
+    "valid": true,
+    "message": {
+      "action": "discover",
+      "payload": {
+        "category": "feedback"
+      },
+      "mode": "list"
+    }
+  },
+  {
+    "name": "discover list response",
+    "valid": true,
+    "message": {
+      "action": "discover",
+      "result": {
+        "registry_key": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+        "cards": []
+      },
+      "mode": "list"
+    }
+  },
+  {
+    "name": "discover search request",
+    "valid": true,
+    "message": {
+      "action": "discover",
+      "payload": {
+        "output_type": "controller"
+      },
+      "mode": "search"
+    }
+  },
+  {
+    "name": "discover search response",
+    "valid": true,
+    "message": {
+      "action": "discover",
+      "result": {
+        "registry_key": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+        "cards": [],
+        "channels": [
+          "lexical",
+          "structural"
+        ]
+      },
+      "mode": "search"
+    }
+  },
+  {
+    "name": "check change response",
+    "valid": true,
+    "message": {
+      "action": "check",
+      "result": {
+        "parent_goal_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+        "goal_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000003",
+        "diff_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000004"
+      },
+      "mode": "change"
+    }
+  },
+  {
+    "name": "inspect report request",
+    "valid": true,
+    "message": {
+      "action": "inspect",
+      "payload": {
+        "report_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+        "node_id": "observer"
+      },
+      "projection": "report"
+    }
+  },
+  {
+    "name": "inspect report response",
+    "valid": true,
+    "message": {
+      "action": "inspect",
       "result": {
         "report_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
         "scope": {
@@ -105,120 +1159,26 @@
           "stop_reason": "budget_exhausted"
         },
         "details": []
-      }
+      },
+      "projection": "report"
     }
   },
   {
-    "name": "plan.freeze request",
+    "name": "inspect verdict request",
     "valid": true,
     "message": {
-      "action": "plan.freeze",
+      "action": "inspect",
       "payload": {
-        "report_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
-        "plan_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
-        "budget": {"expansions": 1024, "wall_ms": 1000},
-        "request_key": "sha256:0000000000000000000000000000000000000000000000000000000000000003"
-      }
+        "claim_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002"
+      },
+      "projection": "verdict"
     }
   },
   {
-    "name": "plan.freeze response",
+    "name": "inspect verdict response",
     "valid": true,
     "message": {
-      "action": "plan.freeze",
-      "result": {
-        "frozen_plan_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000004",
-        "goal_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000005",
-        "registry_key": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
-        "handoff_steps": []
-      }
-    }
-  },
-  {
-    "name": "plan.run request",
-    "valid": true,
-    "message": {
-      "action": "plan.run",
-      "payload": {
-        "frozen_plan_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000004",
-        "request_key": "sha256:0000000000000000000000000000000000000000000000000000000000000003"
-      }
-    }
-  },
-  {
-    "name": "plan.run response",
-    "valid": true,
-    "message": {
-      "action": "plan.run",
-      "result": {
-        "execution_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000005",
-        "status": "running",
-        "completed_steps": ["build_firmware"]
-      }
-    }
-  },
-  {
-    "name": "plan.status request",
-    "valid": true,
-    "message": {
-      "action": "plan.status",
-      "payload": {"execution_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000005"}
-    }
-  },
-  {
-    "name": "plan.status response",
-    "valid": true,
-    "message": {
-      "action": "plan.status",
-      "result": {
-        "execution_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000005",
-        "status": "waiting",
-        "completed_steps": ["build_firmware"],
-        "pending_step": "layout",
-        "remaining_budget": {"wall_ms": 0, "expansions": 0},
-        "artifact_refs": []
-      }
-    }
-  },
-  {
-    "name": "solution.submit request",
-    "valid": true,
-    "message": {
-      "action": "solution.submit",
-      "payload": {
-        "execution_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000005",
-        "step_id": "layout",
-        "artifact_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000003",
-        "request_key": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
-      }
-    }
-  },
-  {
-    "name": "solution.submit response",
-    "valid": true,
-    "message": {
-      "action": "solution.submit",
-      "result": {
-        "execution_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000005",
-        "step_id": "layout",
-        "judgment_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000004",
-        "verdict": "conditional"
-      }
-    }
-  },
-  {
-    "name": "verdict.get request",
-    "valid": true,
-    "message": {
-      "action": "verdict.get",
-      "payload": {"claim_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002"}
-    }
-  },
-  {
-    "name": "verdict.get response",
-    "valid": true,
-    "message": {
-      "action": "verdict.get",
+      "action": "inspect",
       "result": {
         "assessment_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000003",
         "claims": [
@@ -232,302 +1192,279 @@
           }
         ],
         "open_obligations": []
-      }
+      },
+      "projection": "verdict"
     }
   },
   {
-    "name": "artifact.get request",
+    "name": "inspect artifact request",
     "valid": true,
     "message": {
-      "action": "artifact.get",
+      "action": "inspect",
       "payload": {
         "artifact_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
         "offset": 0,
         "length": 1
-      }
+      },
+      "projection": "artifact"
     }
   },
   {
-    "name": "artifact.get response",
+    "name": "inspect artifact response",
     "valid": true,
     "message": {
-      "action": "artifact.get",
+      "action": "inspect",
       "result": {
         "artifact_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
         "media_type": "text/plain",
         "total_bytes": 1,
         "offset": 0,
         "data_base64": "QQ=="
-      }
+      },
+      "projection": "artifact"
     }
   },
   {
-    "name": "trace.get request",
+    "name": "inspect trace request",
     "valid": true,
     "message": {
-      "action": "trace.get",
-      "payload": {"subject_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000001"}
+      "action": "inspect",
+      "payload": {
+        "subject_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "projection": "trace"
     }
   },
   {
-    "name": "trace.get response",
+    "name": "inspect trace response",
     "valid": true,
     "message": {
-      "action": "trace.get",
-      "result": {
-        "subject_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
-        "registry_key": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
-        "dependencies": []
-      }
-    }
-  },
-  {
-    "name": "capability.register request",
-    "valid": true,
-    "message": {
-      "action": "capability.register",
-      "payload": {
-        "entry": {
-          "schema": "noema.entry/1",
-          "id": "ncap://user.demo/elec/driver_board",
-          "version": "1.0.0",
-          "kind": "content",
-          "title": "Bench driver board layout",
-          "summary": "Design files for the 12 V motor driver board.",
-          "scope": {"applies_to": "Prototype revision B at 12 V", "conditions": []},
-          "license": "LicenseRef-Private",
-          "redistribution": "local",
-          "judgment_refs": ["sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"],
-          "provenance_ref": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-          "payload": {
-            "blob_ref": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-            "media_type": "application/x-kicad-pcb",
-            "source_revision": "B",
-            "output": {"name": "layout", "direction": "out", "type": "pcb_layout"}
-          }
-        },
-        "visibility": "personal",
-        "request_key": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
-      }
-    }
-  },
-  {
-    "name": "capability.register response",
-    "valid": true,
-    "message": {
-      "action": "capability.register",
-      "result": {
-        "entry_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
-        "registry_key": "sha256:0000000000000000000000000000000000000000000000000000000000000003",
-        "visibility": "personal"
-      }
-    }
-  },
-  {
-    "name": "request_change request",
-    "valid": true,
-    "message": {
-      "action": "request_change",
-      "payload": {
-        "parent_goal_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
-        "goal": {
-          "target": "Track a line.",
-          "outputs": [{"name": "trace", "direction": "out", "type": "trajectory_trace"}],
-          "acceptance": [{"check_ref": "mechatronics.track_error", "evidence_kind": "simulation", "min_grade": 2}]
-        },
-        "reason": "Use the simulation acceptance profile.",
-        "request_key": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
-      }
-    }
-  },
-  {
-    "name": "request_change response",
-    "valid": true,
-    "message": {
-      "action": "request_change",
-      "result": {
-        "parent_goal_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
-        "goal_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000003",
-        "diff_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000004"
-      }
-    }
-  },
-  {
-    "name": "unknown action",
-    "valid": true,
-    "message": {
-      "action": "not_a_registered_action",
-      "error": {
-        "code": "unknown_action",
-        "path": "/action",
-        "message": "Use describe to list supported actions."
-      }
-    }
-  },
-  {
-    "name": "describe invalid request",
-    "valid": false,
-    "message": {"action": "describe", "payload": {"category": 34}}
-  },
-  {
-    "name": "capabilities.list invalid request",
-    "valid": false,
-    "message": {"action": "capabilities.list", "payload": {"registry_key": 5}}
-  },
-  {
-    "name": "catalog.search invalid request",
-    "valid": false,
-    "message": {"action": "catalog.search", "payload": {"category_hints": ["control"]}}
-  },
-  {
-    "name": "precheck invalid request",
-    "valid": false,
-    "message": {"action": "precheck", "payload": {"goal": "Track"}}
-  },
-  {
-    "name": "plan.explain invalid request",
-    "valid": false,
-    "message": {
-      "action": "plan.explain",
-      "payload": {
-        "report_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
-        "gap_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
-        "node_id": "layout"
-      }
-    }
-  },
-  {
-    "name": "plan.freeze invalid request",
-    "valid": false,
-    "message": {
-      "action": "plan.freeze",
-      "payload": {
-        "report_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
-        "plan_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
-        "budget": {"expansions": 1024, "wall_ms": 1000}
-      }
-    }
-  },
-  {
-    "name": "plan.run invalid request",
-    "valid": false,
-    "message": {
-      "action": "plan.run",
-      "payload": {"frozen_plan_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000004"}
-    }
-  },
-  {
-    "name": "plan.status invalid request",
-    "valid": false,
-    "message": {
-      "action": "plan.status",
-      "payload": {"frozen_plan_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000004"}
-    }
-  },
-  {
-    "name": "solution.submit invalid request",
-    "valid": false,
-    "message": {
-      "action": "solution.submit",
-      "payload": {
-        "step_id": "layout",
-        "execution_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
-        "request_key": "sha256:0000000000000000000000000000000000000000000000000000000000000002"
-      }
-    }
-  },
-  {
-    "name": "verdict.get invalid request",
-    "valid": false,
-    "message": {
-      "action": "verdict.get",
-      "payload": {
-        "claim_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000003",
-        "execution_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000004"
-      }
-    }
-  },
-  {
-    "name": "artifact.get invalid request",
-    "valid": false,
-    "message": {
-      "action": "artifact.get",
-      "payload": {
-        "artifact_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
-        "offset": 0
-      }
-    }
-  },
-  {
-    "name": "trace.get invalid request",
-    "valid": false,
-    "message": {"action": "trace.get", "payload": {"subject_ref": "latest"}}
-  },
-  {
-    "name": "capability.register invalid request",
-    "valid": false,
-    "message": {
-      "action": "capability.register",
-      "payload": {
-        "entry": {
-          "schema": "noema.entry/1",
-          "id": "ncap://user.demo/elec/driver_board",
-          "version": "1.0.0",
-          "kind": "content",
-          "title": "Bench driver board layout",
-          "summary": "Design files for the 12 V motor driver board.",
-          "scope": {"applies_to": "Prototype revision B at 12 V", "conditions": []},
-          "license": "LicenseRef-Private",
-          "redistribution": "local",
-          "judgment_refs": ["sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"],
-          "provenance_ref": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-          "payload": {
-            "blob_ref": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-            "media_type": "application/x-kicad-pcb",
-            "source_revision": "B",
-            "output": {"name": "layout", "direction": "out", "type": "pcb_layout"}
-          }
-        },
-        "visibility": "public",
-        "request_key": "sha256:0000000000000000000000000000000000000000000000000000000000000001"
-      }
-    }
-  },
-  {
-    "name": "request_change invalid request",
-    "valid": false,
-    "message": {
-      "action": "request_change",
-      "payload": {
-        "parent_goal_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
-        "goal": {
-          "target": "Track a line.",
-          "outputs": [{"name": "trace", "direction": "out", "type": "trajectory_trace"}],
-          "acceptance": [{"check_ref": "mechatronics.track_error", "evidence_kind": "simulation", "min_grade": 2}]
-        },
-        "request_key": "sha256:0000000000000000000000000000000000000000000000000000000000000003"
-      }
-    }
-  },
-  {
-    "name": "unrecognized error code",
-    "valid": false,
-    "message": {
-      "action": "precheck",
-      "error": {"code": "no_match", "path": "", "message": "Try another query."}
-    }
-  },
-  {
-    "name": "simultaneous result and error",
-    "valid": false,
-    "message": {
-      "action": "trace.get",
+      "action": "inspect",
       "result": {
         "subject_ref": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
         "registry_key": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
         "dependencies": []
       },
-      "error": {"code": "environment", "path": "", "message": "Store unavailable."}
+      "projection": "trace"
+    }
+  },
+  {
+    "name": "discover methods response",
+    "valid": true,
+    "message": {
+      "action": "discover",
+      "mode": "methods",
+      "result": {
+        "registry_key": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "methods": []
+      }
+    }
+  },
+  {
+    "name": "inspect gap request",
+    "valid": true,
+    "message": {
+      "action": "inspect",
+      "projection": "gap",
+      "payload": {
+        "report_ref": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "gap_ref": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      }
+    }
+  },
+  {
+    "name": "inspect gap response",
+    "valid": true,
+    "message": {
+      "action": "inspect",
+      "projection": "gap",
+      "result": {
+        "report_ref": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "gap": {
+          "kind": "missing_capability",
+          "owner": "author",
+          "gap_ref": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "witness_ref": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "next_action": "register_capability",
+          "fulfillment": "auto"
+        },
+        "scope": {
+          "registry_key": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "bounds_ref": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "depth_bound": 6,
+          "fragment": "linear_rational",
+          "search_state": "complete",
+          "stop_reason": "scope_exhausted"
+        }
+      }
+    }
+  },
+  {
+    "name": "register template response",
+    "valid": true,
+    "message": {
+      "action": "register",
+      "mode": "template",
+      "result": {
+        "template_ref": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "registry_key": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "visibility": "personal"
+      }
+    }
+  },
+  {
+    "name": "report transport error",
+    "valid": true,
+    "message": {
+      "action": "inspect",
+      "error": {
+        "code": "reference_unavailable",
+        "path": "/payload/report_ref",
+        "message": "The report reference is unavailable."
+      }
+    }
+  },
+  {
+    "name": "run exposes an extra status",
+    "valid": false,
+    "message": {
+      "action": "run",
+      "result": {
+        "execution_ref": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "status": "running"
+      }
+    }
+  },
+  {
+    "name": "incomplete scope cannot establish a missing capability",
+    "valid": false,
+    "message": {
+      "action": "inspect",
+      "projection": "gap",
+      "result": {
+        "report_ref": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "gap": {
+          "kind": "missing_capability",
+          "owner": "author",
+          "gap_ref": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "witness_ref": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "next_action": "register_capability",
+          "fulfillment": "auto"
+        },
+        "scope": {
+          "registry_key": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "bounds_ref": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "depth_bound": 6,
+          "fragment": "linear_rational",
+          "search_state": "incomplete",
+          "stop_reason": "ranking_cutoff"
+        }
+      }
+    }
+  },
+  {
+    "name": "register rejects incomplete entry payload",
+    "valid": false,
+    "message": {
+      "action": "register",
+      "mode": "entry",
+      "request_key": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "payload": {
+        "entry": {},
+        "visibility": "personal"
+      }
+    }
+  },
+  {
+    "name": "template card must identify its derived origin",
+    "valid": false,
+    "message": {
+      "action": "discover",
+      "result": {
+        "registry_key": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+        "cards": [
+          {
+            "kind": "template",
+            "derived": false,
+            "title": "Layout template",
+            "reason": "Shared voltage domain",
+            "ref": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+          }
+        ],
+        "channels": [
+          "lexical",
+          "structural"
+        ]
+      },
+      "mode": "search"
+    }
+  },
+  {
+    "name": "change requires an idempotency key",
+    "valid": false,
+    "message": {
+      "action": "check",
+      "mode": "change",
+      "payload": {
+        "parent_goal_ref": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "goal": {
+          "target": "Simulate straight-line tracking with a differential drive.",
+          "outputs": [
+            {
+              "name": "trace",
+              "direction": "out",
+              "type": "trajectory_trace",
+              "subject_ref": "demo.line_vehicle"
+            }
+          ],
+          "constraints": [
+            {
+              "check_ref": "mechatronics.sampling",
+              "parameters": {
+                "period_s": "1/50",
+                "duration_s": "5"
+              }
+            },
+            {
+              "check_ref": "mechatronics.straight_line_conditions",
+              "parameters": {
+                "speed_m_s": "0.4",
+                "initial_lateral_offset_m": "0.05",
+                "initial_heading_error_deg": "6"
+              }
+            }
+          ],
+          "acceptance": [
+            {
+              "check_ref": "mechatronics.track_error",
+              "evidence_kind": "simulation",
+              "min_grade": 2,
+              "parameters": {
+                "trace_port": "trace",
+                "interval_s": [
+                  "3",
+                  "5"
+                ],
+                "max_abs_m": "0.005"
+              }
+            },
+            {
+              "check_ref": "mechatronics.track_error",
+              "evidence_kind": "simulation",
+              "min_grade": 2,
+              "parameters": {
+                "trace_port": "trace",
+                "interval_s": [
+                  "0",
+                  "5"
+                ],
+                "max_abs_m": "0.070"
+              }
+            }
+          ]
+        },
+        "reason": "Change the response limit."
+      }
     }
   }
 ]

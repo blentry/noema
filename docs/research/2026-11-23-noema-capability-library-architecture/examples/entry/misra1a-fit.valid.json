@@ -1,5 +1,5 @@
 {
-  "schema": "noema.entry/1",
+  "schema": "noema.entry/2",
   "version": "1.0.0",
   "redistribution": "local",
   "provenance_ref": "sha256:7f4050a831ea9aa79d9626e9cb30f4e578a8a714cd802fe6c07cc06aed19fc5d",
@@ -72,6 +72,8 @@
     },
     "fixture_refs": [
       "sha256:0165ce3a5bce838c847483457b5bd27dd4c8e98c5426c16847345d05d74d132b"
-    ]
-  }
+    ],
+    "kind": "capability"
+  },
+  "entry_version": 2
 }

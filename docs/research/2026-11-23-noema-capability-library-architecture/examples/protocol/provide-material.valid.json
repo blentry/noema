@@ -1,5 +1,5 @@
 {
-  "action": "plan.check",
+  "action": "check",
   "payload": {
     "report_ref": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
     "delta": {
@@ -7,5 +7,6 @@
       "gap_ref": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
       "material_ref": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
     }
-  }
+  },
+  "mode": "plan"
 }

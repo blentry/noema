@@ -1,0 +1,143 @@
+{
+  "schema": "noema.template/1",
+  "id": "ncap://local.noema/electronics/template/pcb_layout",
+  "version": "1.0.0",
+  "derived_from": [
+    "sha256:ffa35c37f8950cd3406bf9bca067063f47c2519343a87971de84fbf223be52e6"
+  ],
+  "parameters": [
+    {
+      "name": "outline",
+      "type": "port",
+      "domain": "board_outline"
+    }
+  ],
+  "side_conditions": [
+    {
+      "expr": "outline contains all components",
+      "checker": "kicad.geometry"
+    }
+  ],
+  "side_condition_proof_refs": [
+    "sha256:1c1a996b01387d50628761bca674114c406b78ba471349686a0f11682d7cfab9"
+  ],
+  "boundary": {
+    "inputs": [
+      {
+        "name": "netlist",
+        "direction": "in",
+        "type": "kicad_netlist"
+      },
+      {
+        "name": "outline",
+        "direction": "in",
+        "type": "board_outline"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "board",
+        "direction": "out",
+        "type": "kicad_pcb"
+      }
+    ]
+  },
+  "body": {
+    "nodes": [
+      {
+        "id": "place",
+        "kind": "subgoal",
+        "inputs": [
+          {
+            "name": "netlist",
+            "direction": "in",
+            "type": "kicad_netlist"
+          },
+          {
+            "name": "outline",
+            "direction": "in",
+            "type": "board_outline"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "board",
+            "direction": "out",
+            "type": "kicad_pcb"
+          }
+        ],
+        "handoff": {
+          "owner": "external_ai",
+          "instructions": "Place and route the components inside the supplied board outline."
+        },
+        "goal": {
+          "target": "Place and route the components inside the supplied board outline.",
+          "outputs": [
+            {
+              "name": "board",
+              "direction": "out",
+              "type": "kicad_pcb"
+            }
+          ],
+          "acceptance": [
+            {
+              "check_ref": "mechatronics.board_rules",
+              "evidence_kind": "test",
+              "min_grade": 2
+            }
+          ]
+        },
+        "acceptance": [
+          {
+            "check_ref": "mechatronics.board_rules",
+            "evidence_kind": "test",
+            "min_grade": 2
+          }
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "from": "$in.netlist",
+        "to": "place.netlist",
+        "reason": "unify"
+      },
+      {
+        "from": "$in.outline",
+        "to": "place.outline",
+        "reason": "unify"
+      },
+      {
+        "from": "place.board",
+        "to": "$out.board",
+        "reason": "unify"
+      }
+    ]
+  },
+  "acceptance": [
+    {
+      "check_ref": "mechatronics.board_rules",
+      "evidence_kind": "test",
+      "min_grade": 2
+    }
+  ],
+  "instances": [
+    {
+      "substitution": {
+        "outline": "board_outline_rev_b"
+      },
+      "derivation": "sha256:ffa35c37f8950cd3406bf9bca067063f47c2519343a87971de84fbf223be52e6"
+    }
+  ],
+  "counterexamples": [],
+  "evidence": [
+    "sha256:1c1a996b01387d50628761bca674114c406b78ba471349686a0f11682d7cfab9"
+  ],
+  "status": "published",
+  "provenance": {
+    "authored_by": "author:demo",
+    "reviewed_by": "author:reviewer",
+    "author_signature_ref": "sha256:0200a755d021be7e6c7d740d195ec8ed238b83f06c3fc45321d897d616830e4a"
+  },
+  "derived": true
+}

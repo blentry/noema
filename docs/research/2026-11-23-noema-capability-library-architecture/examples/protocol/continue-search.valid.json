@@ -1,10 +1,14 @@
 {
-  "action": "plan.check",
+  "action": "check",
   "payload": {
     "report_ref": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
     "delta": {
       "op": "more_search",
-      "additional_budget": {"expansions": 8000, "wall_ms": 2000}
+      "additional_budget": {
+        "expansions": 8000,
+        "wall_ms": 2000
+      }
     }
-  }
+  },
+  "mode": "plan"
 }

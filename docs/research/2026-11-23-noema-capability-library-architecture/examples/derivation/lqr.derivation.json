@@ -1,0 +1,131 @@
+{
+  "schema": "noema.derivation/1",
+  "id": "sha256:d1f08eaba001c7f8f7cde1fe7c530f9d648b8e21fbd3cdbda89d3e1851e72617",
+  "boundary": {
+    "inputs": [
+      {
+        "name": "plant",
+        "port": {
+          "name": "plant",
+          "direction": "in",
+          "type": "plant_model",
+          "subject_ref": "cartpole"
+        }
+      }
+    ],
+    "outputs": [
+      {
+        "name": "trace",
+        "port": {
+          "name": "trace",
+          "direction": "out",
+          "type": "trajectory_trace",
+          "subject_ref": "cartpole"
+        }
+      }
+    ]
+  },
+  "snapshot": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "goal_ref": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "nodes": [
+    {
+      "id": "model",
+      "capability": "ncap://local.noema/control/linearize",
+      "version": "1.0.0",
+      "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "bindings": {},
+      "inputs": {
+        "plant": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+      },
+      "outputs": {
+        "linear_model": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+      },
+      "assumptions": [
+        "point-mass model"
+      ],
+      "judgments": [
+        "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+      ]
+    },
+    {
+      "id": "lqr",
+      "capability": "ncap://local.noema/control/lqr",
+      "version": "1.0.0",
+      "digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+      "bindings": {
+        "sample_period_s": "0.02"
+      },
+      "inputs": {
+        "model": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+      },
+      "outputs": {
+        "controller": "sha256:6666666666666666666666666666666666666666666666666666666666666666"
+      },
+      "assumptions": [
+        "upright linearization"
+      ],
+      "judgments": [
+        "sha256:7777777777777777777777777777777777777777777777777777777777777777"
+      ]
+    },
+    {
+      "id": "simulate",
+      "capability": "ncap://local.noema/control/simulate",
+      "version": "1.0.0",
+      "digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
+      "bindings": {},
+      "inputs": {
+        "model": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+        "controller": "sha256:6666666666666666666666666666666666666666666666666666666666666666"
+      },
+      "outputs": {
+        "trace": "sha256:9999999999999999999999999999999999999999999999999999999999999999"
+      },
+      "assumptions": [
+        "ideal sensors"
+      ],
+      "judgments": [
+        "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "$in.plant",
+      "to": "model.plant",
+      "reason": "unify"
+    },
+    {
+      "from": "model.linear_model",
+      "to": "lqr.model",
+      "reason": "unify"
+    },
+    {
+      "from": "lqr.controller",
+      "to": "simulate.controller",
+      "reason": "unify"
+    },
+    {
+      "from": "model.linear_model",
+      "to": "simulate.model",
+      "reason": "reuse"
+    },
+    {
+      "from": "simulate.trace",
+      "to": "$out.trace",
+      "reason": "unify"
+    }
+  ],
+  "acceptance": [
+    "max_abs_angle_rad<=0.01"
+  ],
+  "assumptions": [
+    "no actuator saturation"
+  ],
+  "judgments": [
+    "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  ],
+  "parent": null,
+  "supersedes": null,
+  "status": "checked"
+}

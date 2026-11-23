@@ -1,5 +1,5 @@
 {
-  "action": "plan.check",
+  "action": "check",
   "result": {
     "report_ref": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
     "goal_ref": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
@@ -16,15 +16,23 @@
     "cards": [
       {
         "ref": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
-        "title": "Closed-loop simulation recipe",
-        "reason": "The observer and controller share a lateral offset in metres."
+        "title": "Closed-loop simulation template",
+        "reason": "The observer and controller share a lateral offset in metres.",
+        "kind": "template",
+        "derived": true
       }
     ],
-    "confirmed_steps": ["firmware_build", "simulate_trajectory"],
+    "confirmed_steps": [
+      "firmware_build",
+      "simulate_trajectory"
+    ],
     "gaps": [],
-    "next_actions": ["freeze_plan"],
+    "next_actions": [
+      "freeze"
+    ],
     "more_details": true,
     "parent_report_ref": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
     "plan_ref": "sha256:4444444444444444444444444444444444444444444444444444444444444444"
-  }
+  },
+  "mode": "plan"
 }
