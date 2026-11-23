@@ -1,11 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://noema.local/schemas/entry.schema.json",
-  "title": "Publishable capability-library entry",
+  "$id": "noema.entry/2",
+  "title": "Noema entry v2",
   "type": "object",
   "properties": {
     "schema": {
-      "const": "noema.entry/1"
+      "const": "noema.entry/2"
+    },
+    "entry_version": {
+      "const": 2
     },
     "id": {
       "type": "string",
@@ -19,10 +22,7 @@
       "enum": [
         "capability",
         "content",
-        "adapter",
-        "recipe",
-        "bundle",
-        "requirement"
+        "adapter"
       ]
     },
     "title": {
@@ -46,7 +46,7 @@
         "conditions": {
           "type": "array",
           "items": {
-            "$ref": "goal.schema.json#/$defs/predicate"
+            "$ref": "https://noema.local/schemas/goal.schema.json#/$defs/predicate"
           }
         }
       },
@@ -78,11 +78,30 @@
       "$ref": "#/$defs/ref"
     },
     "payload": {
-      "type": "object"
+      "oneOf": [
+        {
+          "$ref": "#/$defs/capability"
+        },
+        {
+          "$ref": "#/$defs/content"
+        },
+        {
+          "$ref": "#/$defs/adapter"
+        }
+      ]
+    },
+    "derived_from": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ref"
+      },
+      "minItems": 1,
+      "uniqueItems": true
     }
   },
   "required": [
     "schema",
+    "entry_version",
     "id",
     "version",
     "kind",
@@ -103,12 +122,19 @@
           "kind": {
             "const": "capability"
           }
-        }
+        },
+        "required": [
+          "kind"
+        ]
       },
       "then": {
         "properties": {
           "payload": {
-            "$ref": "#/$defs/capability"
+            "properties": {
+              "kind": {
+                "const": "capability"
+              }
+            }
           }
         }
       }
@@ -119,12 +145,19 @@
           "kind": {
             "const": "content"
           }
-        }
+        },
+        "required": [
+          "kind"
+        ]
       },
       "then": {
         "properties": {
           "payload": {
-            "$ref": "#/$defs/content"
+            "properties": {
+              "kind": {
+                "const": "content"
+              }
+            }
           }
         }
       }
@@ -135,60 +168,33 @@
           "kind": {
             "const": "adapter"
           }
-        }
+        },
+        "required": [
+          "kind"
+        ]
       },
       "then": {
         "properties": {
           "payload": {
-            "$ref": "#/$defs/adapter"
+            "properties": {
+              "kind": {
+                "const": "adapter"
+              }
+            }
           }
         }
       }
     },
     {
       "if": {
-        "properties": {
-          "kind": {
-            "const": "recipe"
-          }
-        }
+        "required": [
+          "derived_from"
+        ]
       },
       "then": {
         "properties": {
-          "payload": {
-            "$ref": "#/$defs/recipe"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
           "kind": {
-            "const": "bundle"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "payload": {
-            "$ref": "#/$defs/bundle"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "kind": {
-            "const": "requirement"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "payload": {
-            "$ref": "#/$defs/requirement"
+            "const": "adapter"
           }
         }
       }
@@ -202,29 +208,32 @@
     "capability": {
       "type": "object",
       "properties": {
+        "kind": {
+          "const": "capability"
+        },
         "inputs": {
           "type": "array",
           "items": {
-            "$ref": "port.schema.json#/$defs/input"
+            "$ref": "https://noema.local/schemas/port.schema.json#/$defs/input"
           }
         },
         "outputs": {
           "type": "array",
           "items": {
-            "$ref": "port.schema.json#/$defs/output"
+            "$ref": "https://noema.local/schemas/port.schema.json#/$defs/output"
           },
           "minItems": 1
         },
         "pre": {
           "type": "array",
           "items": {
-            "$ref": "goal.schema.json#/$defs/predicate"
+            "$ref": "https://noema.local/schemas/goal.schema.json#/$defs/predicate"
           }
         },
         "post": {
           "type": "array",
           "items": {
-            "$ref": "goal.schema.json#/$defs/predicate"
+            "$ref": "https://noema.local/schemas/goal.schema.json#/$defs/predicate"
           },
           "minItems": 1
         },
@@ -279,6 +288,7 @@
         }
       },
       "required": [
+        "kind",
         "inputs",
         "outputs",
         "pre",
@@ -291,6 +301,9 @@
     "content": {
       "type": "object",
       "properties": {
+        "kind": {
+          "const": "content"
+        },
         "blob_ref": {
           "$ref": "#/$defs/ref"
         },
@@ -303,10 +316,11 @@
           "minLength": 1
         },
         "output": {
-          "$ref": "port.schema.json#/$defs/output"
+          "$ref": "https://noema.local/schemas/port.schema.json#/$defs/output"
         }
       },
       "required": [
+        "kind",
         "blob_ref",
         "media_type",
         "source_revision",
@@ -317,11 +331,14 @@
     "adapter": {
       "type": "object",
       "properties": {
+        "kind": {
+          "const": "adapter"
+        },
         "input": {
-          "$ref": "port.schema.json#/$defs/input"
+          "$ref": "https://noema.local/schemas/port.schema.json#/$defs/input"
         },
         "output": {
-          "$ref": "port.schema.json#/$defs/output"
+          "$ref": "https://noema.local/schemas/port.schema.json#/$defs/output"
         },
         "conversion_ref": {
           "$ref": "#/$defs/ref"
@@ -329,45 +346,19 @@
         "acceptance": {
           "type": "array",
           "items": {
-            "$ref": "goal.schema.json#/$defs/criterion"
+            "$ref": "https://noema.local/schemas/goal.schema.json#/$defs/criterion"
           },
           "minItems": 1
         }
       },
       "required": [
+        "kind",
         "input",
         "output",
         "conversion_ref",
         "acceptance"
       ],
       "additionalProperties": false
-    },
-    "recipe": {
-      "$ref": "recipe.schema.json"
-    },
-    "bundle": {
-      "type": "object",
-      "properties": {
-        "pins": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ref"
-          },
-          "minItems": 1,
-          "uniqueItems": true
-        },
-        "integration_check": {
-          "$ref": "goal.schema.json#/$defs/criterion"
-        }
-      },
-      "required": [
-        "pins",
-        "integration_check"
-      ],
-      "additionalProperties": false
-    },
-    "requirement": {
-      "$ref": "goal.schema.json"
     }
   }
 }

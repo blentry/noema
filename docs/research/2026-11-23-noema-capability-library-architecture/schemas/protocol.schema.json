@@ -1,83 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://noema.local/schemas/protocol.schema.json",
-  "title": "Noema local protocol",
-  "oneOf": [
-    {"$ref": "#/$defs/request"},
-    {"$ref": "#/$defs/response"},
-    {"$ref": "#/$defs/operationRequest"},
-    {"$ref": "#/$defs/operationResponse"},
-    {"$ref": "#/$defs/errorResponse"}
-  ],
+  "title": "Noema seven-verb local protocol",
+  "oneOf": [{"$ref": "#/$defs/request"},{"$ref": "#/$defs/response"},{"$ref": "#/$defs/error"}],
   "$defs": {
     "ref": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
     "identifier": {"type": "string", "minLength": 1, "maxLength": 160},
-    "budget": {
-      "type": "object",
-      "properties": {"wall_ms": {"type": "integer", "minimum": 1}, "expansions": {"type": "integer", "minimum": 1}},
-      "required": ["expansions", "wall_ms"],
-      "additionalProperties": false
-    },
-    "start": {
-      "type": "object",
-      "properties": {
-        "goal": {"$ref": "goal.schema.json"},
-        "recipe": {"$ref": "recipe.schema.json"},
-        "material_refs": {"type": "array", "items": {"$ref": "#/$defs/ref"}, "uniqueItems": true},
-        "category_hints": {"type": "array", "items": {"$ref": "#/$defs/identifier"}, "uniqueItems": true},
-        "budget": {"$ref": "#/$defs/budget"},
-        "registry_key": {"$ref": "#/$defs/ref"}
-      },
-      "required": ["goal"],
-      "additionalProperties": false
-    },
-    "resume": {
-      "type": "object",
-      "properties": {
-        "report_ref": {"$ref": "#/$defs/ref"},
-        "delta": {
-          "oneOf": [
-            {
-              "type": "object",
-              "properties": {"op": {"const": "more_search"}, "additional_budget": {"$ref": "#/$defs/budget"}},
-              "required": ["op", "additional_budget"],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "op": {"const": "provide_material"},
-                "gap_ref": {"$ref": "#/$defs/ref"},
-                "material_ref": {"$ref": "#/$defs/ref"}
-              },
-              "required": ["op", "gap_ref", "material_ref"],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "op": {"const": "replace_subgraph"},
-                "node_id": {"$ref": "#/$defs/identifier"},
-                "recipe": {"$ref": "recipe.schema.json"}
-              },
-              "required": ["op", "node_id", "recipe"],
-              "additionalProperties": false
-            }
-          ]
-        }
-      },
-      "required": ["report_ref", "delta"],
-      "additionalProperties": false
-    },
-    "request": {
-      "type": "object",
-      "properties": {
-        "action": {"const": "plan.check"},
-        "payload": {"oneOf": [{"$ref": "#/$defs/start"}, {"$ref": "#/$defs/resume"}]}
-      },
-      "required": ["action", "payload"],
-      "additionalProperties": false
-    },
     "scope": {
       "type": "object",
       "properties": {
@@ -112,10 +40,15 @@
       "properties": {
         "ref": {"$ref": "#/$defs/ref"},
         "title": {"type": "string", "minLength": 1, "maxLength": 96},
-        "reason": {"type": "string", "minLength": 1, "maxLength": 200}
+        "reason": {"type": "string", "minLength": 1, "maxLength": 200},
+        "kind": {"enum": ["capability", "content", "adapter", "template"]},
+        "derived": {"type": "boolean"}
       },
-      "required": ["ref", "title", "reason"],
-      "additionalProperties": false
+      "required": ["ref", "title", "reason", "kind", "derived"],
+      "additionalProperties": false,
+      "if": {"properties": {"kind": {"const": "template"}}},
+      "then": {"properties": {"derived": {"const": true}}},
+      "else": {"properties": {"derived": {"const": false}}}
     },
     "gap": {
       "type": "object",
@@ -140,17 +73,18 @@
           "enum": [
             "more_search",
             "provide_material",
-            "propose_recipe",
-            "author_capability",
+            "register_capability",
             "provide_evidence",
             "resolve_ambiguity",
             "repair_environment",
             "approve",
-            "request_change"
+            "propose_subgoal",
+            "change_goal"
           ]
-        }
+        },
+        "fulfillment": {"enum": ["auto", "material", "handoff", "subgoal"]}
       },
-      "required": ["kind", "owner", "gap_ref", "witness_ref", "next_action"],
+      "required": ["kind", "owner", "gap_ref", "witness_ref", "next_action", "fulfillment"],
       "additionalProperties": false
     },
     "report": {
@@ -164,23 +98,23 @@
         "scope": {"$ref": "#/$defs/scope"},
         "level": {"enum": ["realizable", "bindable", "assured", "executable"]},
         "status": {"enum": ["planned", "partial", "blocked", "unknown", "refuted"]},
-        "cards": {"type": "array", "maxItems": 3, "items": {"$ref": "#/$defs/card"}},
+        "cards": {"type": "array", "items": {"$ref": "#/$defs/card"}},
         "confirmed_steps": {"type": "array", "items": {"$ref": "#/$defs/identifier"}, "uniqueItems": true},
         "gaps": {"type": "array", "items": {"$ref": "#/$defs/gap"}},
         "next_actions": {
           "type": "array",
           "items": {
             "enum": [
-              "freeze_plan",
               "more_search",
               "provide_material",
-              "propose_recipe",
-              "author_capability",
+              "register_capability",
               "provide_evidence",
               "resolve_ambiguity",
               "repair_environment",
               "approve",
-              "request_change"
+              "freeze",
+              "propose_subgoal",
+              "change_goal"
             ]
           },
           "uniqueItems": true
@@ -209,10 +143,20 @@
           "then": {"required": ["witness_ref"], "properties": {"gaps": {"minItems": 1}}}
         },
         {
+          "if": {"properties": {"status": {"const": "unknown"}}},
+          "then": {"properties": {"scope": {"properties": {"search_state": {"const": "incomplete"}}}}}
+        },
+        {
           "if": {
             "properties": {"gaps": {"contains": {"properties": {"kind": {"const": "missing_capability"}}}}}
           },
-          "then": {"properties": {"scope": {"properties": {"search_state": {"const": "complete"}}}}}
+          "then": {
+            "properties": {
+              "scope": {
+                "properties": {"search_state": {"const": "complete"}, "stop_reason": {"const": "scope_exhausted"}}
+              }
+            }
+          }
         },
         {
           "if": {"properties": {"status": {"const": "unknown"}}},
@@ -221,28 +165,451 @@
       ],
       "additionalProperties": false
     },
-    "response": {
-      "type": "object",
-      "properties": {"action": {"const": "plan.check"}, "result": {"$ref": "#/$defs/report"}},
-      "required": ["action", "result"],
-      "additionalProperties": false
-    },
-    "describe_payload": {
-      "type": "object",
-      "properties": {"category": {"$ref": "#/$defs/identifier"}, "cursor": {"$ref": "#/$defs/identifier"}},
-      "required": [],
-      "additionalProperties": false
-    },
-    "capabilities_list_payload": {
-      "type": "object",
-      "properties": {"category": {"$ref": "#/$defs/identifier"}, "cursor": {"$ref": "#/$defs/identifier"}},
-      "required": [],
-      "additionalProperties": false
-    },
-    "catalog_search_payload": {
+    "budget": {
       "type": "object",
       "properties": {
-        "query": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "wall_ms": {"type": "integer", "minimum": 1},
+        "expansions": {"type": "integer", "minimum": 1}
+      },
+      "required": ["expansions", "wall_ms"],
+      "additionalProperties": false
+    },
+    "request": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "discover"},
+            "mode": {"const": "describe"},
+            "payload": {"$ref": "#/$defs/discover_describe_payload"},
+            "request_id": {"$ref": "#/$defs/identifier"}
+          },
+          "required": ["action", "mode", "payload"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "discover"},
+            "mode": {"const": "list"},
+            "payload": {"$ref": "#/$defs/discover_list_payload"},
+            "request_id": {"$ref": "#/$defs/identifier"}
+          },
+          "required": ["action", "mode", "payload"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "discover"},
+            "mode": {"const": "search"},
+            "payload": {"$ref": "#/$defs/discover_search_payload"},
+            "request_id": {"$ref": "#/$defs/identifier"}
+          },
+          "required": ["action", "mode", "payload"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "discover"},
+            "mode": {"const": "methods"},
+            "payload": {"$ref": "#/$defs/discover_methods_payload"},
+            "request_id": {"$ref": "#/$defs/identifier"}
+          },
+          "required": ["action", "mode", "payload"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "check"},
+            "mode": {"const": "validate"},
+            "payload": {"$ref": "#/$defs/check_validate_payload"},
+            "request_id": {"$ref": "#/$defs/identifier"}
+          },
+          "required": ["action", "mode", "payload"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "check"},
+            "mode": {"const": "plan"},
+            "payload": {"$ref": "#/$defs/check_plan_payload"},
+            "request_id": {"$ref": "#/$defs/identifier"},
+            "options": {
+              "type": "object",
+              "properties": {
+                "default_report_budget": {"type": "integer", "minimum": 1},
+                "max_cards": {"type": "integer", "minimum": 0}
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": ["action", "mode", "payload"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "check"},
+            "mode": {"const": "change"},
+            "payload": {"$ref": "#/$defs/check_change_payload"},
+            "request_key": {"$ref": "#/$defs/ref"},
+            "request_id": {"$ref": "#/$defs/identifier"}
+          },
+          "required": ["action", "mode", "payload", "request_key"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "freeze"},
+            "payload": {"$ref": "#/$defs/freeze_payload"},
+            "request_key": {"$ref": "#/$defs/ref"},
+            "request_id": {"$ref": "#/$defs/identifier"}
+          },
+          "required": ["action", "payload", "request_key"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "run"},
+            "payload": {"$ref": "#/$defs/run_payload"},
+            "request_key": {"$ref": "#/$defs/ref"},
+            "request_id": {"$ref": "#/$defs/identifier"}
+          },
+          "required": ["action", "payload", "request_key"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "submit"},
+            "payload": {"$ref": "#/$defs/submit_payload"},
+            "request_key": {"$ref": "#/$defs/ref"},
+            "request_id": {"$ref": "#/$defs/identifier"}
+          },
+          "required": ["action", "payload", "request_key"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "inspect"},
+            "projection": {"const": "report"},
+            "payload": {"$ref": "#/$defs/inspect_report_payload"},
+            "request_id": {"$ref": "#/$defs/identifier"}
+          },
+          "required": ["action", "projection", "payload"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "inspect"},
+            "projection": {"const": "gap"},
+            "payload": {"$ref": "#/$defs/inspect_gap_payload"},
+            "request_id": {"$ref": "#/$defs/identifier"}
+          },
+          "required": ["action", "projection", "payload"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "inspect"},
+            "projection": {"const": "verdict"},
+            "payload": {"$ref": "#/$defs/inspect_verdict_payload"},
+            "request_id": {"$ref": "#/$defs/identifier"}
+          },
+          "required": ["action", "projection", "payload"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "inspect"},
+            "projection": {"const": "trace"},
+            "payload": {"$ref": "#/$defs/inspect_trace_payload"},
+            "request_id": {"$ref": "#/$defs/identifier"}
+          },
+          "required": ["action", "projection", "payload"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "inspect"},
+            "projection": {"const": "artifact"},
+            "payload": {"$ref": "#/$defs/inspect_artifact_payload"},
+            "request_id": {"$ref": "#/$defs/identifier"}
+          },
+          "required": ["action", "projection", "payload"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "inspect"},
+            "projection": {"const": "status"},
+            "payload": {"$ref": "#/$defs/inspect_status_payload"},
+            "request_id": {"$ref": "#/$defs/identifier"}
+          },
+          "required": ["action", "projection", "payload"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "register"},
+            "mode": {"const": "entry"},
+            "payload": {"$ref": "#/$defs/register_entry_payload"},
+            "request_key": {"$ref": "#/$defs/ref"},
+            "request_id": {"$ref": "#/$defs/identifier"}
+          },
+          "required": ["action", "mode", "payload", "request_key"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "register"},
+            "mode": {"const": "template"},
+            "payload": {"$ref": "#/$defs/register_template_payload"},
+            "request_key": {"$ref": "#/$defs/ref"},
+            "request_id": {"$ref": "#/$defs/identifier"}
+          },
+          "required": ["action", "mode", "payload", "request_key"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "response": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "discover"},
+            "mode": {"const": "describe"},
+            "result": {"$ref": "#/$defs/discover_describe_result"}
+          },
+          "required": ["action", "mode", "result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "discover"},
+            "mode": {"const": "list"},
+            "result": {"$ref": "#/$defs/discover_list_result"}
+          },
+          "required": ["action", "mode", "result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "discover"},
+            "mode": {"const": "search"},
+            "result": {"$ref": "#/$defs/discover_search_result"}
+          },
+          "required": ["action", "mode", "result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "discover"},
+            "mode": {"const": "methods"},
+            "result": {"$ref": "#/$defs/discover_methods_result"}
+          },
+          "required": ["action", "mode", "result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "check"},
+            "mode": {"const": "validate"},
+            "result": {"$ref": "#/$defs/check_validate_result"}
+          },
+          "required": ["action", "mode", "result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "check"},
+            "mode": {"const": "plan"},
+            "result": {"$ref": "#/$defs/check_plan_result"}
+          },
+          "required": ["action", "mode", "result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "check"},
+            "mode": {"const": "change"},
+            "result": {"$ref": "#/$defs/check_change_result"}
+          },
+          "required": ["action", "mode", "result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"action": {"const": "freeze"}, "result": {"$ref": "#/$defs/freeze_result"}},
+          "required": ["action", "result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"action": {"const": "run"}, "result": {"$ref": "#/$defs/run_result"}},
+          "required": ["action", "result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"action": {"const": "submit"}, "result": {"$ref": "#/$defs/submit_result"}},
+          "required": ["action", "result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "inspect"},
+            "projection": {"const": "report"},
+            "result": {"$ref": "#/$defs/inspect_report_result"}
+          },
+          "required": ["action", "projection", "result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "inspect"},
+            "projection": {"const": "gap"},
+            "result": {"$ref": "#/$defs/inspect_gap_result"}
+          },
+          "required": ["action", "projection", "result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "inspect"},
+            "projection": {"const": "verdict"},
+            "result": {"$ref": "#/$defs/inspect_verdict_result"}
+          },
+          "required": ["action", "projection", "result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "inspect"},
+            "projection": {"const": "trace"},
+            "result": {"$ref": "#/$defs/inspect_trace_result"}
+          },
+          "required": ["action", "projection", "result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "inspect"},
+            "projection": {"const": "artifact"},
+            "result": {"$ref": "#/$defs/inspect_artifact_result"}
+          },
+          "required": ["action", "projection", "result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "inspect"},
+            "projection": {"const": "status"},
+            "result": {"$ref": "#/$defs/inspect_status_result"}
+          },
+          "required": ["action", "projection", "result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "register"},
+            "mode": {"const": "entry"},
+            "result": {"$ref": "#/$defs/register_entry_result"}
+          },
+          "required": ["action", "mode", "result"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {"const": "register"},
+            "mode": {"const": "template"},
+            "result": {"$ref": "#/$defs/register_template_result"}
+          },
+          "required": ["action", "mode", "result"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "discover_describe_payload": {
+      "type": "object",
+      "properties": {"category": {"$ref": "#/$defs/identifier"}, "cursor": {"$ref": "#/$defs/identifier"}},
+      "required": [],
+      "additionalProperties": false
+    },
+    "discover_describe_result": {
+      "type": "object",
+      "properties": {
+        "registry_key": {"$ref": "#/$defs/ref"},
+        "protocol_version": {"const": "1.0"},
+        "categories": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"$ref": "#/$defs/identifier"},
+              "title": {"$ref": "#/$defs/identifier"},
+              "availability": {"enum": ["templates_and_capabilities", "capabilities_only", "unknown"]},
+              "has_children": {"type": "boolean"}
+            },
+            "required": ["id", "title", "availability", "has_children"],
+            "additionalProperties": false
+          }
+        },
+        "next_cursor": {"$ref": "#/$defs/identifier"}
+      },
+      "required": ["registry_key", "protocol_version", "categories"],
+      "additionalProperties": false
+    },
+    "discover_list_payload": {
+      "type": "object",
+      "properties": {"category": {"$ref": "#/$defs/identifier"}, "cursor": {"$ref": "#/$defs/identifier"}},
+      "required": [],
+      "additionalProperties": false
+    },
+    "discover_list_result": {
+      "type": "object",
+      "properties": {
+        "registry_key": {"$ref": "#/$defs/ref"},
+        "cards": {"type": "array", "items": {"$ref": "#/$defs/card"}},
+        "next_cursor": {"$ref": "#/$defs/identifier"}
+      },
+      "required": ["registry_key", "cards"],
+      "additionalProperties": false
+    },
+    "discover_search_payload": {
+      "type": "object",
+      "properties": {
+        "query": {"type": "string", "minLength": 1},
         "output_type": {"$ref": "#/$defs/identifier"},
         "material_refs": {"type": "array", "items": {"$ref": "#/$defs/ref"}, "minItems": 1, "uniqueItems": true},
         "category_hints": {"type": "array", "items": {"$ref": "#/$defs/identifier"}, "uniqueItems": true},
@@ -257,234 +624,11 @@
         {"required": ["cursor"]}
       ]
     },
-    "precheck_payload": {
-      "type": "object",
-      "properties": {
-        "goal": {"$ref": "goal.schema.json"},
-        "material_refs": {"type": "array", "items": {"$ref": "#/$defs/ref"}, "uniqueItems": true}
-      },
-      "required": ["goal"],
-      "additionalProperties": false
-    },
-    "plan_explain_payload": {
-      "type": "object",
-      "properties": {
-        "report_ref": {"$ref": "#/$defs/ref"},
-        "gap_ref": {"$ref": "#/$defs/ref"},
-        "node_id": {"$ref": "#/$defs/identifier"},
-        "cursor": {"$ref": "#/$defs/identifier"}
-      },
-      "required": ["report_ref"],
-      "additionalProperties": false,
-      "not": {"required": ["gap_ref", "node_id"]}
-    },
-    "plan_freeze_payload": {
-      "type": "object",
-      "properties": {
-        "report_ref": {"$ref": "#/$defs/ref"},
-        "plan_ref": {"$ref": "#/$defs/ref"},
-        "budget": {"$ref": "#/$defs/budget"},
-        "request_key": {"$ref": "#/$defs/ref"}
-      },
-      "required": ["report_ref", "plan_ref", "budget", "request_key"],
-      "additionalProperties": false
-    },
-    "plan_run_payload": {
-      "type": "object",
-      "properties": {
-        "frozen_plan_ref": {"$ref": "#/$defs/ref"},
-        "execution_ref": {"$ref": "#/$defs/ref"},
-        "request_key": {"$ref": "#/$defs/ref"}
-      },
-      "required": ["frozen_plan_ref", "request_key"],
-      "additionalProperties": false
-    },
-    "plan_status_payload": {
-      "type": "object",
-      "properties": {"execution_ref": {"$ref": "#/$defs/ref"}},
-      "required": ["execution_ref"],
-      "additionalProperties": false
-    },
-    "solution_submit_payload": {
-      "type": "object",
-      "properties": {
-        "execution_ref": {"$ref": "#/$defs/ref"},
-        "step_id": {"$ref": "#/$defs/identifier"},
-        "artifact_ref": {"$ref": "#/$defs/ref"},
-        "request_key": {"$ref": "#/$defs/ref"}
-      },
-      "required": ["execution_ref", "step_id", "artifact_ref", "request_key"],
-      "additionalProperties": false
-    },
-    "verdict_get_payload": {
-      "type": "object",
-      "properties": {"execution_ref": {"$ref": "#/$defs/ref"}, "claim_ref": {"$ref": "#/$defs/ref"}},
-      "required": [],
-      "additionalProperties": false,
-      "oneOf": [{"required": ["execution_ref"]}, {"required": ["claim_ref"]}]
-    },
-    "artifact_get_payload": {
-      "type": "object",
-      "properties": {
-        "artifact_ref": {"$ref": "#/$defs/ref"},
-        "offset": {"type": "integer", "minimum": 0},
-        "length": {"type": "integer", "minimum": 1}
-      },
-      "required": ["artifact_ref"],
-      "additionalProperties": false,
-      "dependentRequired": {"length": ["offset"], "offset": ["length"]}
-    },
-    "trace_get_payload": {
-      "type": "object",
-      "properties": {"subject_ref": {"$ref": "#/$defs/ref"}, "cursor": {"$ref": "#/$defs/identifier"}},
-      "required": ["subject_ref"],
-      "additionalProperties": false
-    },
-    "capability_register_payload": {
-      "type": "object",
-      "properties": {
-        "entry": {"$ref": "entry.schema.json"},
-        "visibility": {"enum": ["project", "personal", "curated"]},
-        "gap_ref": {"$ref": "#/$defs/ref"},
-        "request_key": {"$ref": "#/$defs/ref"}
-      },
-      "required": ["entry", "visibility", "request_key"],
-      "additionalProperties": false
-    },
-    "request_change_payload": {
-      "type": "object",
-      "properties": {
-        "parent_goal_ref": {"$ref": "#/$defs/ref"},
-        "goal": {"$ref": "goal.schema.json"},
-        "reason": {"type": "string", "minLength": 1, "maxLength": 4096},
-        "request_key": {"$ref": "#/$defs/ref"}
-      },
-      "required": ["parent_goal_ref", "goal", "reason", "request_key"],
-      "additionalProperties": false
-    },
-    "operationRequest": {
-      "type": "object",
-      "properties": {
-        "action": {
-          "enum": [
-            "describe",
-            "capabilities.list",
-            "catalog.search",
-            "precheck",
-            "plan.explain",
-            "plan.freeze",
-            "plan.run",
-            "plan.status",
-            "solution.submit",
-            "verdict.get",
-            "artifact.get",
-            "trace.get",
-            "capability.register",
-            "request_change"
-          ]
-        },
-        "payload": {}
-      },
-      "required": ["action", "payload"],
-      "additionalProperties": false,
-      "allOf": [
-        {
-          "if": {"properties": {"action": {"const": "describe"}}},
-          "then": {"properties": {"payload": {"$ref": "#/$defs/describe_payload"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "capabilities.list"}}},
-          "then": {"properties": {"payload": {"$ref": "#/$defs/capabilities_list_payload"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "catalog.search"}}},
-          "then": {"properties": {"payload": {"$ref": "#/$defs/catalog_search_payload"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "precheck"}}},
-          "then": {"properties": {"payload": {"$ref": "#/$defs/precheck_payload"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "plan.explain"}}},
-          "then": {"properties": {"payload": {"$ref": "#/$defs/plan_explain_payload"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "plan.freeze"}}},
-          "then": {"properties": {"payload": {"$ref": "#/$defs/plan_freeze_payload"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "plan.run"}}},
-          "then": {"properties": {"payload": {"$ref": "#/$defs/plan_run_payload"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "plan.status"}}},
-          "then": {"properties": {"payload": {"$ref": "#/$defs/plan_status_payload"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "solution.submit"}}},
-          "then": {"properties": {"payload": {"$ref": "#/$defs/solution_submit_payload"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "verdict.get"}}},
-          "then": {"properties": {"payload": {"$ref": "#/$defs/verdict_get_payload"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "artifact.get"}}},
-          "then": {"properties": {"payload": {"$ref": "#/$defs/artifact_get_payload"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "trace.get"}}},
-          "then": {"properties": {"payload": {"$ref": "#/$defs/trace_get_payload"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "capability.register"}}},
-          "then": {"properties": {"payload": {"$ref": "#/$defs/capability_register_payload"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "request_change"}}},
-          "then": {"properties": {"payload": {"$ref": "#/$defs/request_change_payload"}}}
-        }
-      ]
-    },
-    "describe_result": {
+    "discover_search_result": {
       "type": "object",
       "properties": {
         "registry_key": {"$ref": "#/$defs/ref"},
-        "protocol_version": {"const": "1.0"},
-        "categories": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": {"$ref": "#/$defs/identifier"},
-              "title": {"$ref": "#/$defs/identifier"},
-              "availability": {"enum": ["recipe", "modules_only", "unknown"]},
-              "has_children": {"type": "boolean"}
-            },
-            "required": ["id", "title", "availability", "has_children"],
-            "additionalProperties": false
-          }
-        },
-        "next_cursor": {"$ref": "#/$defs/identifier"}
-      },
-      "required": ["registry_key", "protocol_version", "categories"],
-      "additionalProperties": false
-    },
-    "capabilities_list_result": {
-      "type": "object",
-      "properties": {
-        "registry_key": {"$ref": "#/$defs/ref"},
-        "cards": {"type": "array", "items": {"$ref": "#/$defs/card"}, "maxItems": 64},
-        "next_cursor": {"$ref": "#/$defs/identifier"}
-      },
-      "required": ["registry_key", "cards"],
-      "additionalProperties": false
-    },
-    "catalog_search_result": {
-      "type": "object",
-      "properties": {
-        "registry_key": {"$ref": "#/$defs/ref"},
-        "cards": {"type": "array", "items": {"$ref": "#/$defs/card"}, "maxItems": 64},
+        "cards": {"type": "array", "items": {"$ref": "#/$defs/card"}},
         "channels": {
           "type": "array",
           "items": {"enum": ["structural", "lexical", "vector"]},
@@ -496,7 +640,36 @@
       "required": ["registry_key", "cards", "channels"],
       "additionalProperties": false
     },
-    "precheck_result": {
+    "discover_methods_payload": {
+      "type": "object",
+      "properties": {
+        "query": {"$ref": "#/$defs/identifier"},
+        "package": {"$ref": "#/$defs/identifier"},
+        "cursor": {"$ref": "#/$defs/identifier"}
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "discover_methods_result": {
+      "type": "object",
+      "properties": {
+        "registry_key": {"$ref": "#/$defs/ref"},
+        "methods": {"type": "array", "items": {"$ref": "method.schema.json"}},
+        "next_cursor": {"$ref": "#/$defs/identifier"}
+      },
+      "required": ["registry_key", "methods"],
+      "additionalProperties": false
+    },
+    "check_validate_payload": {
+      "type": "object",
+      "properties": {
+        "goal": {"$ref": "goal.schema.json"},
+        "material_refs": {"type": "array", "items": {"$ref": "#/$defs/ref"}, "uniqueItems": true}
+      },
+      "required": ["goal"],
+      "additionalProperties": false
+    },
+    "check_validate_result": {
       "type": "object",
       "properties": {
         "goal_ref": {"$ref": "#/$defs/ref"},
@@ -507,8 +680,8 @@
           "items": {
             "type": "object",
             "properties": {
-              "path": {"type": "string", "minLength": 1, "maxLength": 4096},
-              "message": {"type": "string", "minLength": 1, "maxLength": 4096}
+              "path": {"type": "string", "minLength": 1},
+              "message": {"type": "string", "minLength": 1}
             },
             "required": ["path", "message"],
             "additionalProperties": false
@@ -518,7 +691,151 @@
       "required": ["goal_ref", "normalized_goal", "status", "diagnostics"],
       "additionalProperties": false
     },
-    "plan_explain_result": {
+    "check_plan_payload": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "goal": {"$ref": "goal.schema.json"},
+            "material_refs": {"type": "array", "items": {"$ref": "#/$defs/ref"}, "uniqueItems": true},
+            "category_hints": {"type": "array", "items": {"$ref": "#/$defs/identifier"}, "uniqueItems": true},
+            "budget": {"$ref": "#/$defs/budget"},
+            "registry_key": {"$ref": "#/$defs/ref"},
+            "candidate": {"$ref": "candidate.schema.json"},
+            "method_refs": {"type": "array", "items": {"$ref": "#/$defs/ref"}, "uniqueItems": true}
+          },
+          "required": ["goal"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "report_ref": {"$ref": "#/$defs/ref"},
+            "delta": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {"op": {"const": "more_search"}, "additional_budget": {"$ref": "#/$defs/budget"}},
+                  "required": ["op", "additional_budget"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {"const": "provide_material"},
+                    "gap_ref": {"$ref": "#/$defs/ref"},
+                    "material_ref": {"$ref": "#/$defs/ref"}
+                  },
+                  "required": ["op", "gap_ref", "material_ref"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {"const": "replace_subgraph"},
+                    "node_id": {"$ref": "#/$defs/identifier"},
+                    "candidate": {"$ref": "candidate.schema.json"}
+                  },
+                  "required": ["op", "node_id", "candidate"],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": ["report_ref", "delta"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "check_plan_result": {"$ref": "#/$defs/report"},
+    "check_change_payload": {
+      "type": "object",
+      "properties": {
+        "parent_goal_ref": {"$ref": "#/$defs/ref"},
+        "goal": {"$ref": "goal.schema.json"},
+        "reason": {"type": "string", "minLength": 1}
+      },
+      "required": ["parent_goal_ref", "goal", "reason"],
+      "additionalProperties": false
+    },
+    "check_change_result": {
+      "type": "object",
+      "properties": {
+        "parent_goal_ref": {"$ref": "#/$defs/ref"},
+        "goal_ref": {"$ref": "#/$defs/ref"},
+        "diff_ref": {"$ref": "#/$defs/ref"}
+      },
+      "required": ["parent_goal_ref", "goal_ref", "diff_ref"],
+      "additionalProperties": false
+    },
+    "freeze_payload": {
+      "type": "object",
+      "properties": {
+        "report_ref": {"$ref": "#/$defs/ref"},
+        "plan_ref": {"$ref": "#/$defs/ref"},
+        "budget": {"$ref": "#/$defs/budget"}
+      },
+      "required": ["report_ref", "plan_ref", "budget"],
+      "additionalProperties": false
+    },
+    "freeze_result": {
+      "type": "object",
+      "properties": {
+        "frozen_plan_ref": {"$ref": "#/$defs/ref"},
+        "goal_ref": {"$ref": "#/$defs/ref"},
+        "registry_key": {"$ref": "#/$defs/ref"},
+        "handoff_steps": {"type": "array", "items": {"$ref": "#/$defs/identifier"}, "uniqueItems": true}
+      },
+      "required": ["frozen_plan_ref", "goal_ref", "registry_key", "handoff_steps"],
+      "additionalProperties": false
+    },
+    "run_payload": {
+      "type": "object",
+      "properties": {"frozen_plan_ref": {"$ref": "#/$defs/ref"}, "execution_ref": {"$ref": "#/$defs/ref"}},
+      "required": [],
+      "additionalProperties": false,
+      "oneOf": [{"required": ["frozen_plan_ref"]},{"required": ["execution_ref"]}]
+    },
+    "run_result": {
+      "type": "object",
+      "properties": {"execution_ref": {"$ref": "#/$defs/ref"}},
+      "required": ["execution_ref"],
+      "additionalProperties": false
+    },
+    "submit_payload": {
+      "type": "object",
+      "properties": {
+        "execution_ref": {"$ref": "#/$defs/ref"},
+        "step_id": {"$ref": "#/$defs/identifier"},
+        "artifact_ref": {"$ref": "#/$defs/ref"},
+        "candidate": {"$ref": "candidate.schema.json"}
+      },
+      "required": ["execution_ref", "step_id"],
+      "additionalProperties": false,
+      "oneOf": [{"required": ["artifact_ref"]},{"required": ["candidate"]}]
+    },
+    "submit_result": {
+      "type": "object",
+      "properties": {
+        "execution_ref": {"$ref": "#/$defs/ref"},
+        "step_id": {"$ref": "#/$defs/identifier"},
+        "judgment_ref": {"$ref": "#/$defs/ref"},
+        "verdict": {"enum": ["pass", "fail", "conditional", "unknown"]}
+      },
+      "required": ["execution_ref", "step_id", "judgment_ref", "verdict"],
+      "additionalProperties": false
+    },
+    "inspect_report_payload": {
+      "type": "object",
+      "properties": {
+        "report_ref": {"$ref": "#/$defs/ref"},
+        "node_id": {"$ref": "#/$defs/identifier"},
+        "cursor": {"$ref": "#/$defs/identifier"}
+      },
+      "required": ["report_ref"],
+      "additionalProperties": false
+    },
+    "inspect_report_result": {
       "type": "object",
       "properties": {
         "report_ref": {"$ref": "#/$defs/ref"},
@@ -537,58 +854,38 @@
       "required": ["report_ref", "scope", "details"],
       "additionalProperties": false
     },
-    "plan_freeze_result": {
+    "inspect_gap_payload": {
       "type": "object",
-      "properties": {
-        "frozen_plan_ref": {"$ref": "#/$defs/ref"},
-        "goal_ref": {"$ref": "#/$defs/ref"},
-        "registry_key": {"$ref": "#/$defs/ref"},
-        "handoff_steps": {"type": "array", "items": {"$ref": "#/$defs/identifier"}, "uniqueItems": true}
-      },
-      "required": ["frozen_plan_ref", "goal_ref", "registry_key", "handoff_steps"],
+      "properties": {"report_ref": {"$ref": "#/$defs/ref"}, "gap_ref": {"$ref": "#/$defs/ref"}},
+      "required": ["report_ref", "gap_ref"],
       "additionalProperties": false
     },
-    "plan_run_result": {
+    "inspect_gap_result": {
       "type": "object",
       "properties": {
-        "execution_ref": {"$ref": "#/$defs/ref"},
-        "status": {"enum": ["running", "waiting", "succeeded", "failed", "aborted"]},
-        "completed_steps": {"type": "array", "items": {"$ref": "#/$defs/identifier"}, "uniqueItems": true},
-        "pending_step": {"$ref": "#/$defs/identifier"}
+        "report_ref": {"$ref": "#/$defs/ref"},
+        "scope": {"$ref": "#/$defs/scope"},
+        "gap": {"$ref": "#/$defs/gap"}
       },
-      "required": ["execution_ref", "status", "completed_steps"],
-      "additionalProperties": false
+      "required": ["report_ref", "scope", "gap"],
+      "additionalProperties": false,
+      "if": {"properties": {"gap": {"properties": {"kind": {"const": "missing_capability"}}}}},
+      "then": {
+        "properties": {
+          "scope": {
+            "properties": {"search_state": {"const": "complete"}, "stop_reason": {"const": "scope_exhausted"}}
+          }
+        }
+      }
     },
-    "plan_status_result": {
+    "inspect_verdict_payload": {
       "type": "object",
-      "properties": {
-        "execution_ref": {"$ref": "#/$defs/ref"},
-        "status": {"enum": ["running", "waiting", "succeeded", "failed", "aborted"]},
-        "completed_steps": {"type": "array", "items": {"$ref": "#/$defs/identifier"}, "uniqueItems": true},
-        "pending_step": {"$ref": "#/$defs/identifier"},
-        "remaining_budget": {
-          "type": "object",
-          "properties": {"wall_ms": {"type": "integer", "minimum": 0}, "expansions": {"type": "integer", "minimum": 0}},
-          "required": ["wall_ms", "expansions"],
-          "additionalProperties": false
-        },
-        "artifact_refs": {"type": "array", "items": {"$ref": "#/$defs/ref"}}
-      },
-      "required": ["execution_ref", "status", "completed_steps", "remaining_budget", "artifact_refs"],
-      "additionalProperties": false
+      "properties": {"execution_ref": {"$ref": "#/$defs/ref"}, "claim_ref": {"$ref": "#/$defs/ref"}},
+      "required": [],
+      "additionalProperties": false,
+      "oneOf": [{"required": ["execution_ref"]},{"required": ["claim_ref"]}]
     },
-    "solution_submit_result": {
-      "type": "object",
-      "properties": {
-        "execution_ref": {"$ref": "#/$defs/ref"},
-        "step_id": {"$ref": "#/$defs/identifier"},
-        "judgment_ref": {"$ref": "#/$defs/ref"},
-        "verdict": {"enum": ["pass", "fail", "conditional", "unknown"]}
-      },
-      "required": ["execution_ref", "step_id", "judgment_ref", "verdict"],
-      "additionalProperties": false
-    },
-    "verdict_get_result": {
+    "inspect_verdict_result": {
       "type": "object",
       "properties": {
         "assessment_ref": {"$ref": "#/$defs/ref"},
@@ -614,31 +911,13 @@
       "required": ["assessment_ref", "claims", "open_obligations"],
       "additionalProperties": false
     },
-    "artifact_get_result": {
+    "inspect_trace_payload": {
       "type": "object",
-      "properties": {
-        "artifact_ref": {"$ref": "#/$defs/ref"},
-        "media_type": {"type": "string", "minLength": 1, "maxLength": 4096},
-        "total_bytes": {"type": "integer", "minimum": 0},
-        "offset": {"type": "integer", "minimum": 0},
-        "data_base64": {
-          "type": "string",
-          "contentEncoding": "base64",
-          "pattern": "^(?:[a-zA-Z0-9+/]{4})*(?:[a-zA-Z0-9+/]{2}==|[a-zA-Z0-9+/]{3}=)?$"
-        },
-        "resource_uri": {"type": "string", "pattern": "^noema://"}
-      },
-      "required": ["artifact_ref", "media_type", "total_bytes"],
-      "additionalProperties": false,
-      "oneOf": [
-        {"required": ["offset", "data_base64"], "not": {"required": ["resource_uri"]}},
-        {
-          "required": ["resource_uri"],
-          "not": {"anyOf": [{"required": ["offset"]}, {"required": ["data_base64"]}]}
-        }
-      ]
+      "properties": {"subject_ref": {"$ref": "#/$defs/ref"}, "cursor": {"$ref": "#/$defs/identifier"}},
+      "required": ["subject_ref"],
+      "additionalProperties": false
     },
-    "trace_get_result": {
+    "inspect_trace_result": {
       "type": "object",
       "properties": {
         "subject_ref": {"$ref": "#/$defs/ref"},
@@ -657,7 +936,79 @@
       "required": ["subject_ref", "registry_key", "dependencies"],
       "additionalProperties": false
     },
-    "capability_register_result": {
+    "inspect_artifact_payload": {
+      "type": "object",
+      "properties": {
+        "artifact_ref": {"$ref": "#/$defs/ref"},
+        "offset": {"type": "integer", "minimum": 0},
+        "length": {"type": "integer", "minimum": 1}
+      },
+      "required": ["artifact_ref"],
+      "additionalProperties": false,
+      "dependentRequired": {"length": ["offset"], "offset": ["length"]}
+    },
+    "inspect_artifact_result": {
+      "type": "object",
+      "properties": {
+        "artifact_ref": {"$ref": "#/$defs/ref"},
+        "media_type": {"type": "string", "minLength": 1},
+        "total_bytes": {"type": "integer", "minimum": 0},
+        "offset": {"type": "integer", "minimum": 0},
+        "data_base64": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[a-zA-Z0-9+/]{4})*(?:[a-zA-Z0-9+/]{2}==|[a-zA-Z0-9+/]{3}=)?$"
+        },
+        "resource_uri": {"type": "string", "pattern": "^noema://"}
+      },
+      "required": ["artifact_ref", "media_type", "total_bytes"],
+      "additionalProperties": false,
+      "oneOf": [
+        {"required": ["offset", "data_base64"], "not": {"required": ["resource_uri"]}},
+        {
+          "required": ["resource_uri"],
+          "not": {"anyOf": [{"required": ["offset"]},{"required": ["data_base64"]}]}
+        }
+      ]
+    },
+    "inspect_status_payload": {
+      "type": "object",
+      "properties": {"execution_ref": {"$ref": "#/$defs/ref"}},
+      "required": ["execution_ref"],
+      "additionalProperties": false
+    },
+    "inspect_status_result": {
+      "type": "object",
+      "properties": {
+        "execution_ref": {"$ref": "#/$defs/ref"},
+        "status": {"enum": ["running", "waiting", "succeeded", "failed", "aborted"]},
+        "completed_steps": {"type": "array", "items": {"$ref": "#/$defs/identifier"}, "uniqueItems": true},
+        "pending_step": {"$ref": "#/$defs/identifier"},
+        "remaining_budget": {
+          "type": "object",
+          "properties": {
+            "wall_ms": {"type": "integer", "minimum": 0},
+            "expansions": {"type": "integer", "minimum": 0}
+          },
+          "required": ["wall_ms", "expansions"],
+          "additionalProperties": false
+        },
+        "artifact_refs": {"type": "array", "items": {"$ref": "#/$defs/ref"}}
+      },
+      "required": ["execution_ref", "status", "completed_steps", "remaining_budget", "artifact_refs"],
+      "additionalProperties": false
+    },
+    "register_entry_payload": {
+      "type": "object",
+      "properties": {
+        "entry": {"$ref": "https://noema.local/schemas/noema.entry/2"},
+        "visibility": {"enum": ["project", "personal", "curated"]},
+        "gap_ref": {"$ref": "#/$defs/ref"}
+      },
+      "required": ["entry", "visibility"],
+      "additionalProperties": false
+    },
+    "register_entry_result": {
       "type": "object",
       "properties": {
         "entry_digest": {"$ref": "#/$defs/ref"},
@@ -668,104 +1019,36 @@
       "required": ["entry_digest", "registry_key", "visibility"],
       "additionalProperties": false
     },
-    "request_change_result": {
+    "register_template_payload": {
       "type": "object",
       "properties": {
-        "parent_goal_ref": {"$ref": "#/$defs/ref"},
-        "goal_ref": {"$ref": "#/$defs/ref"},
-        "diff_ref": {"$ref": "#/$defs/ref"}
+        "visibility": {"enum": ["project", "personal", "curated"]},
+        "gap_ref": {"$ref": "#/$defs/ref"},
+        "template": {
+          "allOf": [
+            {"$ref": "https://noema.local/schemas/noema.template/1"},
+            {"properties": {"status": {"const": "published"}}}
+          ]
+        }
       },
-      "required": ["parent_goal_ref", "goal_ref", "diff_ref"],
+      "required": ["template", "visibility"],
       "additionalProperties": false
     },
-    "operationResponse": {
+    "register_template_result": {
       "type": "object",
       "properties": {
-        "action": {
-          "enum": [
-            "describe",
-            "capabilities.list",
-            "catalog.search",
-            "precheck",
-            "plan.explain",
-            "plan.freeze",
-            "plan.run",
-            "plan.status",
-            "solution.submit",
-            "verdict.get",
-            "artifact.get",
-            "trace.get",
-            "capability.register",
-            "request_change"
-          ]
-        },
-        "result": {}
+        "registry_key": {"$ref": "#/$defs/ref"},
+        "visibility": {"enum": ["project", "personal", "curated"]},
+        "gap_ref": {"$ref": "#/$defs/ref"},
+        "template_ref": {"$ref": "#/$defs/ref"}
       },
-      "required": ["action", "result"],
-      "additionalProperties": false,
-      "allOf": [
-        {
-          "if": {"properties": {"action": {"const": "describe"}}},
-          "then": {"properties": {"result": {"$ref": "#/$defs/describe_result"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "capabilities.list"}}},
-          "then": {"properties": {"result": {"$ref": "#/$defs/capabilities_list_result"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "catalog.search"}}},
-          "then": {"properties": {"result": {"$ref": "#/$defs/catalog_search_result"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "precheck"}}},
-          "then": {"properties": {"result": {"$ref": "#/$defs/precheck_result"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "plan.explain"}}},
-          "then": {"properties": {"result": {"$ref": "#/$defs/plan_explain_result"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "plan.freeze"}}},
-          "then": {"properties": {"result": {"$ref": "#/$defs/plan_freeze_result"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "plan.run"}}},
-          "then": {"properties": {"result": {"$ref": "#/$defs/plan_run_result"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "plan.status"}}},
-          "then": {"properties": {"result": {"$ref": "#/$defs/plan_status_result"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "solution.submit"}}},
-          "then": {"properties": {"result": {"$ref": "#/$defs/solution_submit_result"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "verdict.get"}}},
-          "then": {"properties": {"result": {"$ref": "#/$defs/verdict_get_result"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "artifact.get"}}},
-          "then": {"properties": {"result": {"$ref": "#/$defs/artifact_get_result"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "trace.get"}}},
-          "then": {"properties": {"result": {"$ref": "#/$defs/trace_get_result"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "capability.register"}}},
-          "then": {"properties": {"result": {"$ref": "#/$defs/capability_register_result"}}}
-        },
-        {
-          "if": {"properties": {"action": {"const": "request_change"}}},
-          "then": {"properties": {"result": {"$ref": "#/$defs/request_change_result"}}}
-        }
-      ]
+      "required": ["template_ref", "registry_key", "visibility"],
+      "additionalProperties": false
     },
-    "errorResponse": {
+    "error": {
       "type": "object",
       "properties": {
-        "action": {"$ref": "#/$defs/identifier"},
+        "action": {"enum": ["discover", "check", "freeze", "run", "submit", "inspect", "register"]},
         "error": {
           "type": "object",
           "properties": {
@@ -782,14 +1065,22 @@
               ]
             },
             "path": {"type": "string", "maxLength": 512, "pattern": "^(?:/|$)"},
-            "message": {"type": "string", "minLength": 1, "maxLength": 4096}
+            "message": {"type": "string", "minLength": 1}
           },
           "required": ["code", "path", "message"],
           "additionalProperties": false
+        },
+        "requested_action": {
+          "type": "string",
+          "minLength": 1,
+          "not": {"enum": ["discover", "check", "freeze", "run", "submit", "inspect", "register"]}
         }
       },
-      "required": ["action", "error"],
-      "additionalProperties": false
+      "required": ["error"],
+      "additionalProperties": false,
+      "if": {"properties": {"error": {"properties": {"code": {"const": "unknown_action"}}}}},
+      "then": {"required": ["requested_action"], "not": {"required": ["action"]}},
+      "else": {"required": ["action"], "not": {"required": ["requested_action"]}}
     }
   }
 }

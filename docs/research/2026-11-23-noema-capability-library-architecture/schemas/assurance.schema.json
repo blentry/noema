@@ -114,6 +114,27 @@
           }
         }
       }
+    },
+    "claim_kind": {
+      "enum": [
+        "contract",
+        "stability",
+        "fit",
+        "compatibility",
+        "coverage",
+        "integration",
+        "safety",
+        "performance",
+        "other"
+      ]
+    },
+    "axis": {
+      "enum": [
+        "verification",
+        "validation",
+        "uncertainty",
+        "integration"
+      ]
     }
   },
   "allOf": [
