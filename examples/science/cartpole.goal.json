@@ -10,7 +10,7 @@
   ],
   "acceptance": [
     {
-      "check_ref": "control.cartpole",
+      "check_ref": "urn:noema:check:control.cartpole",
       "evidence_kind": "simulation",
       "min_grade": 2
     }

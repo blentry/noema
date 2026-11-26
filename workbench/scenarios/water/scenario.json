@@ -77,22 +77,22 @@
       "type": "urn:noema:type:water_composition",
       "fields": {
         "/calcium_mmol_per_kg": {
-          "quantity_kind": "http://qudt.org/vocab/quantitykind/AmountOfSubstancePerMass",
+          "quantity_kind": "urn:noema:quantity:molality",
           "unit": "mmol.kg-1",
           "value": "number"
         },
         "/sulfate_mmol_per_kg": {
-          "quantity_kind": "http://qudt.org/vocab/quantitykind/AmountOfSubstancePerMass",
+          "quantity_kind": "urn:noema:quantity:molality",
           "unit": "mmol.kg-1",
           "value": "number"
         },
         "/sodium_mmol_per_kg": {
-          "quantity_kind": "http://qudt.org/vocab/quantitykind/AmountOfSubstancePerMass",
+          "quantity_kind": "urn:noema:quantity:molality",
           "unit": "mmol.kg-1",
           "value": "number"
         },
         "/chloride_mmol_per_kg": {
-          "quantity_kind": "http://qudt.org/vocab/quantitykind/AmountOfSubstancePerMass",
+          "quantity_kind": "urn:noema:quantity:molality",
           "unit": "mmol.kg-1",
           "value": "number"
         },
@@ -204,22 +204,22 @@
           "type": "urn:noema:type:water_composition",
           "fields": {
             "/calcium_mmol_per_kg": {
-              "quantity_kind": "http://qudt.org/vocab/quantitykind/AmountOfSubstancePerMass",
+              "quantity_kind": "urn:noema:quantity:molality",
               "unit": "mmol.kg-1",
               "value": "number"
             },
             "/sulfate_mmol_per_kg": {
-              "quantity_kind": "http://qudt.org/vocab/quantitykind/AmountOfSubstancePerMass",
+              "quantity_kind": "urn:noema:quantity:molality",
               "unit": "mmol.kg-1",
               "value": "number"
             },
             "/sodium_mmol_per_kg": {
-              "quantity_kind": "http://qudt.org/vocab/quantitykind/AmountOfSubstancePerMass",
+              "quantity_kind": "urn:noema:quantity:molality",
               "unit": "mmol.kg-1",
               "value": "number"
             },
             "/chloride_mmol_per_kg": {
-              "quantity_kind": "http://qudt.org/vocab/quantitykind/AmountOfSubstancePerMass",
+              "quantity_kind": "urn:noema:quantity:molality",
               "unit": "mmol.kg-1",
               "value": "number"
             },

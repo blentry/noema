@@ -65,7 +65,9 @@ async def _plan(client, goal, materials, component=None):
     payload = {"goal": goal, "material_refs": materials}
     if component:
         payload["component"] = component
-    report = await client.request("check", payload, mode="plan")
+    report = await client.request(
+        "check", payload, mode="plan", options={"default_report_budget": 16384}
+    )
     selected = None
     if report.get("plan_ref"):
         plan = json.loads(await client.artifact(report["plan_ref"]))
@@ -91,10 +93,18 @@ async def probe(client, scenario_id, root_definition, goal, material_refs):
     if not output.get("subject"):
         raise ValueError("The probe requires an explicit physical subject on the Goal")
     original_port = next(
-        p for p in root_definition["interface"]["inputs"] if p.get("fields")
+        p for p in root_definition["interface"]["inputs"]
+        if any(
+            facet.get("unit") in {"Cel", "mm"}
+            for facet in p.get("fields", {}).values()
+        )
     )
-    field_name, original_facet = next(iter(original_port["fields"].items()))
-    altered_unit = "m" if original_facet["unit"] != "m" else "mm"
+    field_name, original_facet = next(
+        (name, facet)
+        for name, facet in original_port["fields"].items()
+        if facet.get("unit") in {"Cel", "mm"}
+    )
+    altered_unit = {"Cel": "K", "mm": "m"}[original_facet["unit"]]
     records = {}
     start = client.calls
 
@@ -141,10 +151,15 @@ async def probe(client, scenario_id, root_definition, goal, material_refs):
             scenario_id,
             "wrong_unit",
             ref,
-            [dict(original_port, fields={
-                **original_port["fields"],
-                field_name: dict(original_facet, unit=altered_unit),
-            })],
+            [
+                dict(
+                    original_port,
+                    fields={
+                        **original_port["fields"],
+                        field_name: dict(original_facet, unit=altered_unit),
+                    },
+                )
+            ],
             [output],
         ),
     }
@@ -241,7 +256,7 @@ async def probe(client, scenario_id, root_definition, goal, material_refs):
             "plans": plans,
             "false_missing_capability": false_missing,
             "missing_control": missing,
-            "unit_change": [original_unit["unit"], altered_unit],
+            "unit_change": [original_facet["unit"], altered_unit],
             "real_ai_evaluation": "unrun",
         }
     finally:

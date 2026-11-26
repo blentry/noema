@@ -112,7 +112,7 @@ def _replace(store, root, node_id, replacement):
 def _report(store, payload, options):
     from . import semantics
 
-    request = payload
+    request = dict(payload)
     parent_ref = payload.get("report_ref")
     if parent_ref:
         row = store.db.execute("SELECT request FROM planning WHERE ref=?", (parent_ref,)).fetchone()
@@ -126,8 +126,25 @@ def _report(store, payload, options):
             package_refs=request.get("package_refs", []),
         )
     snapshot = request.get("registry_key") or store.snapshot()
-    refs = request.get("vocabulary_refs", [])
-    with semantics.use(store, snapshot, refs):
+    refs = set(request.get("vocabulary_refs", []))
+    refs.update(request.get("package_refs", []))
+    refs.update(request.get("goal", {}).get("vocabulary_refs", []))
+    if request.get("component"):
+        refs.update(request["component"].get("vocabulary_refs", []))
+    if parent_ref and payload.get("delta"):
+        delta = payload["delta"]
+        if delta.get("op") == "provide_material":
+            supplied = store.get(delta["material_ref"])
+            refs.update(supplied.get("vocabulary_refs", []))
+        if delta.get("op") == "replace_subgraph":
+            refs.update(delta["component"].get("vocabulary_refs", []))
+    for artifact_ref in request.get("material_refs", []):
+        material = store.get(artifact_ref)
+        refs.update(material.get("vocabulary_refs", []))
+    request["vocabulary_refs"] = sorted(refs)
+    payload = dict(payload)
+    payload["vocabulary_refs"] = request["vocabulary_refs"]
+    with semantics.use(store, snapshot, request["vocabulary_refs"]):
         return _report_scoped(store, payload, options)
 
 
@@ -167,6 +184,10 @@ def _report_scoped(store, payload, options):
 
             collect(request["component"])
             request["_locals"] = local_components
+        request["vocabulary_refs"] = sorted(
+            set(request.get("vocabulary_refs", []))
+            | set(payload.get("vocabulary_refs", []))
+        )
     else:
         request = dict(payload)
         request["vocabulary_refs"] = sorted(
@@ -194,33 +215,46 @@ def _report_scoped(store, payload, options):
     for c in request.get("_locals", []):
         catalog[c["id"], c["version"]] = c
     materials = _materials(store, request.get("material_refs", []))
+    for material in materials.values():
+        semantics.pin_ports(
+            [material["port"]], material.get("vocabulary_refs", []), material=True
+        )
     known_methods = store.get(snapshot)["methods"]
     method_refs = request.get("method_refs", known_methods)
     if set(method_refs) - set(known_methods):
         raise Problem("reference_unavailable", "Method is outside the library snapshot")
-    with semantics.use(store, snapshot, request.get("vocabulary_refs", [])):
-        outcome = plan(
-            goal,
-            catalog,
-            materials,
-            component=request.get("component"),
-            budget=budget,
-            methods=[store.get(ref) for ref in method_refs],
-            category_hints=request.get("category_hints", []),
-        )
+    outcome = plan(
+        goal,
+        catalog,
+        materials,
+        component=request.get("component"),
+        budget=budget,
+        methods=[store.get(ref) for ref in method_refs],
+        category_hints=request.get("category_hints", []),
+    )
     for definition in outcome.get("definitions", []):
         store.put(definition)
     root = outcome.get("root")
+    plan_vocabulary_refs = set(request.get("vocabulary_refs", []))
+    if root:
+        def collect_vocabulary_refs(node):
+            component_definition = store.get(node["component_ref"])
+            plan_vocabulary_refs.update(component_definition.get("vocabulary_refs", []))
+            for child in node.get("children", []):
+                collect_vocabulary_refs(child)
+
+        collect_vocabulary_refs(root)
     stop = outcome["stop_reason"]
     scope = {
         "registry_key": snapshot,
+        "semantics_ref": store.put({
+            "registry_key": snapshot,
+            "vocabulary_refs": sorted(plan_vocabulary_refs),
+            "rules_ref": semantics.rules_ref(store),
+        }),
         "bounds_ref": store.put(budget),
         "depth_bound": outcome.get("depth_bound", budget["expansions"]),
         "fragment": "typed_component",
-        "semantics_ref": store.put({
-            "registry_key": snapshot,
-            "vocabulary_refs": sorted(set(request.get("vocabulary_refs", []))),
-        }),
         "stop_reason": stop,
         "search_state": "complete" if stop == "scope_exhausted" else "incomplete",
     }
@@ -269,8 +303,9 @@ def _report_scoped(store, payload, options):
                 "root": root,
                 "goal_ref": goal_ref,
                 "registry_key": snapshot,
+                "semantics_ref": scope["semantics_ref"],
                 "definitions": outcome.get("definitions", []),
-                "vocabulary_refs": sorted(set(request.get("vocabulary_refs", []))),
+                "vocabulary_refs": sorted(plan_vocabulary_refs),
             }
         )
         if store.status(root["id"], root["version"]) == "published" and options.get("max_cards", 3):
@@ -291,6 +326,9 @@ def _report_scoped(store, payload, options):
     budget_bytes = options.get("default_report_budget", 4096)
     if len(encode(result)) > budget_bytes:
         result.pop("alternative_rejections", None)
+    if len(encode(result)) > budget_bytes:
+        result.pop("connections", None)
+        result["more_details"] = True
     if len(encode(result)) > budget_bytes:
         result = dict(
             result, cards=[], confirmed_steps=[], gaps=result["gaps"][:1], more_details=True
@@ -382,6 +420,14 @@ def _register(store, mode, payload):
                 pin["id"], pin["version"]
             ) not in ("published", "deprecated"):
                 raise ValueError("Unavailable package pin")
+        for dependency in package.get("dependencies", []):
+            if not store.db.execute(
+                "SELECT 1 FROM packages WHERE ref=?", (dependency,)
+            ).fetchone():
+                raise Problem(
+                    "reference_unavailable",
+                    f"Unavailable Package dependency {dependency}",
+                )
         for method in package.get("methods", []):
             method_ref = store.put(method)
             previous = store.db.execute(
@@ -471,7 +517,16 @@ def _handle(store, message, uploaded=None):
             raise Problem("reference_unavailable", "Unknown parent Goal")
         if not store.active_goal(parent):
             raise Problem("goal_changed", "Parent Goal already has a successor")
+        from . import semantics
+
         goal = dict(p["goal"], parent_goal_ref=parent)
+        semantic_snapshot = store.snapshot()
+        with semantics.use(
+            store, semantic_snapshot, goal.get("vocabulary_refs", [])
+        ):
+            goal["vocabulary_refs"] = semantics.pin_ports(
+                goal["outputs"], goal.get("vocabulary_refs")
+            )
         ref = store.record_goal(goal)
         store.db.execute("UPDATE goals SET successor=? WHERE ref=?", (ref, parent))
         return {

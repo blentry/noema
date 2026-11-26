@@ -65,7 +65,7 @@ async def scenario(send, subject, *, reverse=False):
         await request("run", job)
     status = await request("inspect", job, projection="status")
     verdict = await request("inspect", job, projection="verdict")
-    trace = (await request("inspect", {"subject_ref": job["execution_ref"]}, projection="trace"))[
+    trace = (await request("inspect", {"execution_ref": job["execution_ref"]}, projection="trace"))[
         "trace"
     ]
     assert trace["children"] and trace["component_id"].endswith("/" + subject), trace
@@ -145,7 +145,7 @@ async def author_component(send, directory):
             },
         },
     )
-    check = {"check_ref": source["blob_ref"]}
+    check = {"check_ref": "urn:noema:check:sha256:" + source["blob_ref"][7:]}
     out = {"name": "area", "type": "urn:noema:type:square_area", "direction": "out"}
     draft = {
         "schema": "noema.component/2",
@@ -228,7 +228,10 @@ async def main():
                 cwd=work,
             )
             if not completed.stdout:
-                raise RuntimeError(completed.stderr)
+                raise RuntimeError(
+                    f"kernal exited {completed.returncode}; stdout={completed.stdout!r}; "
+                    f"stderr={completed.stderr!r}; request={message!r}"
+                )
             return json.loads(completed.stdout)
 
         await exercise(cli, Path(work))

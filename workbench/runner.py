@@ -26,13 +26,15 @@ class Client:
         self.directory = directory
         self.calls = 0
 
-    async def request(self, action, payload, mode=None, projection=None):
+    async def request(self, action, payload, mode=None, projection=None, options=None):
         self.calls += 1
         msg = {"action": action, "payload": payload}
         if mode:
             msg["mode"] = mode
         if projection:
             msg["projection"] = projection
+        if options:
+            msg["options"] = options
         if action in {"register", "run", "submit", "freeze"} or mode == "change":
             msg["request_key"] = digest(str(uuid.uuid4()))
         started = monotonic()
@@ -205,7 +207,7 @@ async def run_case(
         waiting = await client.request("inspect", job, projection="status")
         require(waiting["status"] == "waiting" and waiting["pending_step"] == hand, waiting)
         before = await client.request(
-            "inspect", {"subject_ref": job["execution_ref"]}, projection="trace"
+            "inspect", {"execution_ref": job["execution_ref"]}, projection="trace"
         )
         delivery = await client.request(
             "submit", dict(**job, step_id=hand, artifact_ref=refs[hand])
@@ -214,7 +216,7 @@ async def run_case(
         await client.request("run", job)
     status = await client.request("inspect", job, projection="status")
     trace = (
-        await client.request("inspect", {"subject_ref": job["execution_ref"]}, projection="trace")
+        await client.request("inspect", {"execution_ref": job["execution_ref"]}, projection="trace")
     )["trace"]
     verdict = await client.request("inspect", job, projection="verdict")
     require(

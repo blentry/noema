@@ -70,12 +70,19 @@ def _material(store, ref, target):
     descriptor = store.get(ref)
     if not isinstance(descriptor, dict) or descriptor.get("kind") != "material":
         raise Problem("interface_mismatch", f"{target['name']}: expected a typed material")
-    semantics.pin_ports([descriptor["port"]], descriptor.get("vocabulary_refs", []), material=True)
-    mismatch = semantics.facet_mismatch(descriptor["port"], target)
-    if mismatch:
-        raise Problem("interface_mismatch", f"{target['name']}: {mismatch}")
-    raw = store.read(descriptor["blob_ref"])
-    semantics.decode(raw, descriptor["port"], descriptor.get("vocabulary_refs", []))
+    current = semantics.current()
+    if current is None:
+        raise Problem("invalid_plan", "Material validation requires a fixed semantic context")
+    extras = sorted(set(current.extras) | set(descriptor.get("vocabulary_refs", [])))
+    with semantics.use(store, current.snapshot, extras):
+        semantics.pin_ports(
+            [descriptor["port"]], descriptor.get("vocabulary_refs", []), material=True
+        )
+        mismatch = semantics.facet_mismatch(descriptor["port"], target)
+        if mismatch:
+            raise Problem("interface_mismatch", f"{target['name']}: {mismatch}")
+        raw = store.read(descriptor["blob_ref"])
+        semantics.decode(raw, descriptor["port"], descriptor.get("vocabulary_refs", []))
     return descriptor
 
 
@@ -107,6 +114,7 @@ def _freeze(store, payload):
     if (
         selected.get("goal_ref") != goal_ref
         or selected.get("registry_key") != report["scope"]["registry_key"]
+        or selected.get("semantics_ref") != report["scope"].get("semantics_ref")
     ):
         raise Problem(
             "invalid_plan", "Plan and report refer to different goals or library snapshots"
@@ -121,11 +129,14 @@ def _freeze(store, payload):
             handoffs.append(name)
         else:
             _material(store, ref, port)
+    semantic_scope = store.get(report["scope"]["semantics_ref"])
     frozen = {
         "kind": "frozen",
         "goal_ref": goal_ref,
         "registry_key": report["scope"]["registry_key"],
-        "vocabulary_refs": selected.get("vocabulary_refs", []),
+        "semantics_ref": report["scope"]["semantics_ref"],
+        "vocabulary_refs": semantic_scope["vocabulary_refs"],
+        "semantic_rules_ref": semantic_scope["rules_ref"],
         "plan_ref": payload["plan_ref"],
         "root": root,
         "budget": payload["budget"],
@@ -176,13 +187,6 @@ def _last(store, job, step, event):
 
 def _read_values(store, refs):
     return {name: store.read(store.get(ref)["blob_ref"]) for name, ref in refs.items()}
-
-
-def _native(data):
-    try:
-        return json.loads(data)
-    except (ValueError, UnicodeError):
-        return data
 
 
 def _call_python(store, source_ref, name, inputs, parameters, input_ports=None, vocabulary_refs=None):
@@ -254,22 +258,34 @@ def _installed_executor(store, ref, operation):
         raise Problem("environment", "Python version differs from the frozen execution")
 
 
-def _assess(store, predicate, values):
+def _assess(store, predicate, values, ports=None, vocabulary_refs=None):
     from . import science
 
     key = predicate["check_ref"]
     params = predicate.get("parameters", {})
-    if key.startswith("sha256:"):
-        answer = _call_python(store, key, "check", values, params)
+    if key.startswith("urn:noema:check:sha256:"):
+        blob_ref = "sha256:" + key.removeprefix("urn:noema:check:sha256:")
+        from .semantics import decode
+
+        decoded = {
+            name: decode(raw, ports[name], vocabulary_refs)
+            for name, raw in values.items()
+        } if ports else values
+        answer = _call_python(store, blob_ref, "check", decoded, params)
         if answer is not None and type(answer) is not bool:
             raise ValueError("Local checker must return True, False, or None")
-        return answer, "test", key
-    if key == "output.present":
+        return answer, "test", blob_ref
+    if key == "urn:noema:check:output.present":
         name = params.get("port")
         answer = name in values if name else bool(values)
         return answer, "test", store.blob(files("kernal").joinpath("execution.py").read_bytes())
     answer = science.assess(key, values, params)
-    evidence = "simulation" if key.startswith("control.") else "test"
+    checker_name = key.removeprefix("urn:noema:check:")
+    evidence = (
+        "simulation"
+        if checker_name.startswith("control.")
+        else "test"
+    )
     return (
         answer,
         evidence,
@@ -277,9 +293,11 @@ def _assess(store, predicate, values):
     )
 
 
-def _judge(store, job, path, predicate, values, scope, *, phase):
+def _judge(store, job, path, predicate, values, scope, *, phase, ports=None, vocabulary_refs=None):
     check_ref = predicate["check_ref"]
-    answer, evidence_kind, checker_ref = _assess(store, predicate, values)
+    answer, evidence_kind, checker_ref = _assess(
+        store, predicate, values, ports=ports, vocabulary_refs=vocabulary_refs
+    )
     grade = 2 if answer is not None else 0
     mismatch = (
         grade < predicate.get("min_grade", 0)
@@ -436,7 +454,10 @@ class Evaluator:
                 }
             )
             for pred in comp["contract"]["pre"]:
-                judged = _judge(store, self.job, path, pred, raw_inputs, scope, phase="pre")
+                judged = _judge(
+                    store, self.job, path, pred, raw_inputs, scope, phase="pre",
+                    ports=expected, vocabulary_refs=comp.get("vocabulary_refs", []),
+                )
                 judgments.append(judged)
                 if judged["verdict"] != "pass":
                     raise CheckFailed(pred["check_ref"] + ": " + judged["verdict"])
@@ -489,17 +510,26 @@ class Evaluator:
             raw_outputs = _read_values(store, outputs)
             for pred in comp["contract"]["post"]:
                 judgments.append(
-                    _judge(store, self.job, path, pred, raw_outputs, scope, phase="post")
+                    _judge(
+                        store, self.job, path, pred, raw_outputs, scope, phase="post",
+                        ports=output_ports, vocabulary_refs=comp.get("vocabulary_refs", []),
+                    )
                 )
             for pred in item.get("constraints", []):
                 judgments.append(
-                    _judge(store, self.job, path, pred, raw_outputs, scope, phase="system")
+                    _judge(
+                        store, self.job, path, pred, raw_outputs, scope, phase="system",
+                        ports=output_ports, vocabulary_refs=comp.get("vocabulary_refs", []),
+                    )
                 )
             if path == "root":
                 goal = store.get(self.frozen["goal_ref"])
                 for criterion in goal["acceptance"]:
                     judgments.append(
-                        _judge(store, self.job, path, criterion, raw_outputs, scope, phase="goal")
+                        _judge(
+                            store, self.job, path, criterion, raw_outputs, scope, phase="goal",
+                            ports=output_ports, vocabulary_refs=comp.get("vocabulary_refs", []),
+                        )
                     )
             invalid = [j for j in judgments if j["verdict"] != "pass"]
             status = "failed" if invalid else "succeeded"
@@ -574,6 +604,13 @@ def _run(store, payload, request_key):
     if state["status"] in {"succeeded", "failed", "aborted"}:
         return {"execution_ref": job}
     frozen = store.get(state["frozen"])
+    from .semantics import rules_ref
+
+    if rules_ref(store) != frozen.get("semantic_rules_ref"):
+        raise Problem(
+            "environment",
+            "Semantic rule implementation differs from the frozen plan. Start a new plan.",
+        )
     if not store.active_goal(frozen["goal_ref"]):
         state.update(status="aborted", reason="goal_changed")
         _save(store, job, state)
@@ -631,7 +668,11 @@ def _draft_material(store, draft, target, job, step):
     acceptance = [
         dict(
             pred,
-            evidence_kind="simulation" if pred["check_ref"].startswith("control.") else "test",
+            evidence_kind=(
+                "simulation"
+                if pred["check_ref"].removeprefix("urn:noema:check:").startswith("control.")
+                else "test"
+            ),
             min_grade=1,
         )
         for pred in draft["contract"]["post"]
@@ -639,6 +680,21 @@ def _draft_material(store, draft, target, job, step):
     goal = {"target": f"Supply {step}", "outputs": [output], "acceptance": acceptance}
     parent_frozen = store.get(_job(store, job)["frozen"])
     catalog = store.catalog(parent_frozen["registry_key"])
+    from . import semantics
+
+    active = semantics.current()
+    vocabulary_refs = sorted(
+        set(parent_frozen.get("vocabulary_refs", []))
+        | set(draft.get("vocabulary_refs", []))
+        | (set(active.extras) if active else set())
+    )
+    draft = dict(draft, vocabulary_refs=semantics.pin_ports(
+        [*draft["interface"]["inputs"], *draft["interface"]["outputs"]],
+        draft.get("vocabulary_refs"),
+    ))
+    goal["vocabulary_refs"] = sorted(
+        set(goal.get("vocabulary_refs", [])) | set(draft["vocabulary_refs"])
+    )
     selected = plan(goal, catalog, component=draft)
     if not selected.get("root") or selected["status"] != "planned":
         raise Problem(
@@ -652,7 +708,9 @@ def _draft_material(store, draft, target, job, step):
         "kind": "frozen",
         "goal_ref": store.record_goal(goal),
         "registry_key": parent_frozen["registry_key"],
-        "vocabulary_refs": parent_frozen.get("vocabulary_refs", []),
+        "semantics_ref": parent_frozen["semantics_ref"],
+        "semantic_rules_ref": parent_frozen["semantic_rules_ref"],
+        "vocabulary_refs": vocabulary_refs,
         "plan_ref": store.put(selected),
         "root": selected["root"],
         "handoff_steps": [],
@@ -694,7 +752,21 @@ def _submit(store, payload):
     supplied = {"step_id": step, "execution_ref": job, "port": port}
     try:
         if "component" in payload:
-            ref, subjob = _draft_material(store, payload["component"], port, job, step)
+            from copy import deepcopy
+            from . import semantics
+
+            draft = deepcopy(payload["component"])
+            refs = semantics.pin_ports(
+                [*draft["interface"]["inputs"], *draft["interface"]["outputs"]],
+                draft.get("vocabulary_refs"),
+            )
+            draft["vocabulary_refs"] = refs
+            with semantics.use(
+                store,
+                frozen["registry_key"],
+                sorted(set(frozen.get("vocabulary_refs", [])) | set(refs)),
+            ):
+                ref, subjob = _draft_material(store, draft, port, job, step)
             supplied["producer_execution_ref"] = subjob
         else:
             ref = payload["artifact_ref"]
@@ -725,7 +797,7 @@ def _submit(store, payload):
 
 def inspect(store, projection, payload):
     init_execution(store.db)
-    job = payload.get("execution_ref", payload.get("subject_ref"))
+    job = payload["execution_ref"]
     wanted = payload.get("claim_ref")
     if wanted is not None:
         claim = store.get(wanted)

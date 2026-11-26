@@ -2,13 +2,27 @@
 
 from copy import deepcopy
 import unittest
+from tempfile import TemporaryDirectory
 
 from kernal.planner import PlanError, compatible, pin, plan, validate_component
-from kernal.store import digest
+from kernal.science.vocabularies import QUANTITIES, TYPE, domain_package
+from kernal.store import Store, digest
+from kernal.vocabulary import register_package, standard_package
+from kernal import semantics
 
 
 def port(name, type_, direction, **facets):
+    type_ = type_ if ":" in type_ else TYPE + type_
+    if "quantity_kind" in facets:
+        quantity = facets["quantity_kind"]
+        facets["quantity_kind"] = quantity if ":" in quantity else QUANTITIES.get(
+            quantity, "urn:noema:quantity:" + quantity
+        )
     return {"name": name, "type": type_, "direction": direction, **facets}
+
+
+def check_id(value):
+    return value if ":" in value else "urn:test:check:" + value
 
 
 def component(name, inputs, outputs, *, post="sample.result", realization=None):
@@ -19,13 +33,13 @@ def component(name, inputs, outputs, *, post="sample.result", realization=None):
         "executor_digest": digest("source"),
     }
     return {
-        "schema": "noema.component/1",
+        "schema": "noema.component/2",
         "id": "ncap://test.local/math/" + name,
         "version": "1.0.0",
         "title": name,
         "summary": name,
         "interface": {"inputs": inputs, "outputs": outputs},
-        "contract": {"pre": [], "post": [{"check_ref": post}]},
+        "contract": {"pre": [], "post": [{"check_ref": check_id(post)}]},
         "provenance": {"ref": digest("source")},
         "license": "MIT",
         "effects": ["pure"],
@@ -42,7 +56,7 @@ def goal(output, check="sample.result"):
     return {
         "target": "Check result",
         "outputs": [output],
-        "acceptance": [{"check_ref": check, "min_grade": 2, "evidence_kind": "test"}],
+        "acceptance": [{"check_ref": check_id(check), "min_grade": 2, "evidence_kind": "test"}],
     }
 
 
@@ -52,7 +66,45 @@ def edge(source, target):
 
 class ComponentPlanning(unittest.TestCase):
     def setUp(self):
-        self.input = port("value", "voltage", "in", unit="V", quantity_kind="potential")
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.store = Store(directory.name)
+        self.addCleanup(self.store.close)
+        standard_ref = register_package(self.store, standard_package(self.store))
+        domain_ref = register_package(self.store, domain_package([standard_ref]))
+        test_types = (
+            "voltage",
+            "comparison",
+            "absent",
+            "velocity_report",
+            "new_calibration",
+            "meter_reading",
+            "x",
+            "y",
+        )
+        package = {
+            "schema": "noema.package/2",
+            "id": "urn:test:vocabulary:component-planning",
+            "version": "1.0.0",
+            "dependencies": [domain_ref],
+            "vocabulary": {
+                "prefixes": {},
+                "terms": [
+                    {
+                        "id": TYPE + name,
+                        "kind": "artifact_type",
+                        "label": name,
+                        "definition": f"Test artifact {name}.",
+                        "encoding": "json",
+                    }
+                    for name in test_types
+                ],
+                "mappings": [],
+            },
+        }
+        test_ref = register_package(self.store, package)
+        self.vocabulary_refs = [standard_ref, domain_ref, test_ref]
+        self.input = port("value", "voltage", "in", unit="V", quantity_kind="voltage")
         self.output = dict(self.input, direction="out")
         self.leaf = component("sample", [self.input], [self.output])
         self.wrapper = component(
@@ -72,6 +124,14 @@ class ComponentPlanning(unittest.TestCase):
         )
         self.catalog = catalog(self.leaf, self.wrapper)
 
+    def plan(self, *args, **kwargs):
+        with semantics.use(self.store, self.store.snapshot(), self.vocabulary_refs):
+            return plan(*args, **kwargs)
+
+    def validate_component(self, *args, **kwargs):
+        with semantics.use(self.store, self.store.snapshot(), self.vocabulary_refs):
+            return validate_component(*args, **kwargs)
+
     def test_three_levels_and_distinct_calls_to_same_version(self):
         outer = component(
             "outer",
@@ -84,8 +144,8 @@ class ComponentPlanning(unittest.TestCase):
                 "edges": [edge("$in.value", "inner.value"), edge("inner.value", "$out.value")],
             },
         )
-        validate_component(outer, self.catalog)
-        report = plan(goal(self.output), self.catalog | catalog(outer), component=outer)
+        self.validate_component(outer, self.catalog)
+        report = self.plan(goal(self.output), self.catalog | catalog(outer), component=outer)
         (inner,) = report["root"]["children"]
         self.assertEqual(["first", "second"], [node["call_id"] for node in inner["children"]])
         self.assertEqual(report["gaps"][0]["port"], "value")
@@ -98,7 +158,7 @@ class ComponentPlanning(unittest.TestCase):
                 if reason == "cycle":
                     body["edges"][0]["from"] = "second.value"
                 if reason == "contract":
-                    doc["contract"]["post"][0]["check_ref"] = "stronger.claim"
+                    doc["contract"]["post"][0]["check_ref"] = check_id("stronger.claim")
                 if reason == "effect":
                     doc["effects"] = []
                     self.leaf["effects"] = ["exec"]
@@ -111,21 +171,21 @@ class ComponentPlanning(unittest.TestCase):
                     body["children"][1]["call_id"] = "first"
                 try:
                     with self.assertRaises(PlanError):
-                        validate_component(doc, self.catalog)
+                        self.validate_component(doc, self.catalog)
                 finally:
                     self.leaf["effects"] = ["pure"]
 
     def test_parent_cannot_turn_assumptions_into_output_guarantees(self):
-        self.wrapper["contract"]["pre"] = [{"check_ref": "unsupported"}]
+        self.wrapper["contract"]["pre"] = [{"check_ref": check_id("unsupported")}]
         self.wrapper["contract"]["post"] = self.wrapper["contract"]["pre"]
         with self.assertRaisesRegex(PlanError, "unsupported"):
-            validate_component(self.wrapper, self.catalog)
+            self.validate_component(self.wrapper, self.catalog)
 
     def test_deprecation_allows_pins_withdrawal_blocks_nested_use(self):
         self.catalog[self.leaf["id"], "1.0.0"] = dict(self.leaf, status="deprecated")
-        validate_component(self.wrapper, self.catalog)
+        self.validate_component(self.wrapper, self.catalog)
         self.catalog[self.leaf["id"], "1.0.0"]["status"] = "withdrawn"
-        report = plan(goal(self.output), self.catalog)
+        report = self.plan(goal(self.output), self.catalog)
         self.assertEqual("environment", report["gaps"][0]["kind"])
 
     def test_planner_constructs_unregistered_chain(self):
@@ -143,12 +203,12 @@ class ComponentPlanning(unittest.TestCase):
             },
         )
         final = component("meter", [self.input], [port("readout", "meter_reading", "out")])
-        report = plan(goal(final["interface"]["outputs"][0]), catalog(data, final))
+        report = self.plan(goal(final["interface"]["outputs"][0]), catalog(data, final))
         self.assertEqual("planned", report["status"])
         self.assertEqual(report["root"]["kind"], "composite")
         (definition,) = report["definitions"]
         self.assertEqual(digest(definition), report["root"]["component_ref"])
-        validate_component(definition, catalog(data, final))
+        self.validate_component(definition, catalog(data, final))
         self.assertEqual([data["id"], final["id"]], [n["id"] for n in report["root"]["children"]])
 
     def test_combine_independent_outputs_into_one_checked_project_root(self):
@@ -156,22 +216,24 @@ class ComponentPlanning(unittest.TestCase):
         b = component("two", [], [port("y", "y", "out")], post="sample.y")
         target = goal(a["interface"]["outputs"][0], "sample.x")
         target["outputs"].extend(b["interface"]["outputs"])
-        target["acceptance"].append(dict(target["acceptance"][0], check_ref="sample.y"))
-        report = plan(target, catalog(a, b))
+        target["acceptance"].append(
+            dict(target["acceptance"][0], check_ref=check_id("sample.y"))
+        )
+        report = self.plan(target, catalog(a, b))
         self.assertEqual("planned", report["status"])
         self.assertEqual([a["id"], b["id"]], [n["id"] for n in report["root"]["children"]])
-        validate_component(report["definitions"][0], catalog(a, b))
+        self.validate_component(report["definitions"][0], catalog(a, b))
 
     def test_full_scope_and_budget_have_distinct_results(self):
         unavailable = goal(port("report", "absent", "out"))
-        self.assertEqual("missing_capability", plan(unavailable, self.catalog)["gaps"][0]["kind"])
+        self.assertEqual("missing_capability", self.plan(unavailable, self.catalog)["gaps"][0]["kind"])
         self.assertEqual(
-            "unknown", plan(unavailable, self.catalog, budget={"expansions": 1})["status"]
+            "unknown", self.plan(unavailable, self.catalog, budget={"expansions": 1})["status"]
         )
 
     def test_wrong_material_is_a_port_error(self):
         wrong = {"artifact_ref": digest(1), "port": dict(self.output, unit="mV")}
-        r = plan(goal(self.output), self.catalog, {"value": wrong}, component=self.wrapper)
+        r = self.plan(goal(self.output), self.catalog, {"value": wrong}, component=self.wrapper)
         self.assertEqual("interface_mismatch", r["gaps"][0]["kind"])
 
     def test_exact_ranges_units_and_resource_fanout(self):
@@ -194,19 +256,19 @@ class ComponentPlanning(unittest.TestCase):
             },
         )
         with self.assertRaisesRegex(PlanError, "Multiple consumers"):
-            validate_component(sink, catalog(producer))
+            self.validate_component(sink, catalog(producer))
 
     def test_ambiguous_upstream_sources_require_a_choice(self):
         producer_a = component("a", [], [self.output])
         producer_b = component("b", [], [self.output])
         result = port("report", "comparison", "out")
         consumer = component("assess", [self.input], [result])
-        report = plan(goal(result), catalog(consumer, producer_a, producer_b))
+        report = self.plan(goal(result), catalog(consumer, producer_a, producer_b))
         self.assertEqual("ambiguity", report["gaps"][0]["kind"])
 
     def test_scope_exhausted_input_interval_is_a_conflict_in_the_goal(self):
         impossible = dict(self.output, possible_output={"min": "20", "max": "0"})
-        report = plan(goal(impossible), self.catalog)
+        report = self.plan(goal(impossible), self.catalog)
         self.assertEqual("spec_conflict", report["gaps"][0]["kind"])
 
     def test_rule_suggests_typed_missing_subgoals_without_promising_combination(self):
@@ -219,7 +281,7 @@ class ComponentPlanning(unittest.TestCase):
             },
             "subgoals": [{"goal": subgoal, "order": "seq"}],
         }
-        report = plan(requested, {}, methods=[rule])
+        report = self.plan(requested, {}, methods=[rule])
         self.assertEqual("blocked", report["status"])
         self.assertEqual(subgoal, report["gaps"][1]["subgoal"])
 
@@ -227,5 +289,5 @@ class ComponentPlanning(unittest.TestCase):
         self.wrapper["realizations"].append(deepcopy(self.leaf["realizations"][0]))
         library = catalog(self.leaf, self.wrapper)
         library[self.leaf["id"], "1.0.0"] = dict(self.leaf, status="withdrawn")
-        report = plan(goal(self.output), library, component=self.wrapper)
+        report = self.plan(goal(self.output), library, component=self.wrapper)
         self.assertEqual("python", report["root"]["realization_id"])

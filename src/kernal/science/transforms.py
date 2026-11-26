@@ -191,7 +191,10 @@ def transform_definitions(blob, vocabulary_refs):
             "title": title,
             "summary": title,
             "interface": {"inputs": inputs, "outputs": [output]},
-            "contract": {"pre": [], "post": [{"check_ref": check_ref}]},
+            "contract": {
+                "pre": [],
+                "post": [{"check_ref": check_ref}],
+            },
             "effects": ["pure"],
             "license": "LicenseRef-Local",
             "provenance": {"ref": transforms_source},

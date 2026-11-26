@@ -31,9 +31,9 @@ def card(store, component, reason):
             "checks": [p["check_ref"] for p in contract["post"]],
             "scope": ", ".join(
                 dict.fromkeys(
-                    p["subject_ref"]
+                    ", ".join(p.get("subject", {}).values())
                     for p in component["interface"]["outputs"]
-                    if "subject_ref" in p
+                    if p.get("subject")
                 )
             )
             or component["title"],
@@ -44,6 +44,8 @@ def card(store, component, reason):
 
 
 def discover(store, mode, payload, page_size):
+    from .semantics import current
+
     cursor = payload.get("cursor")
     if cursor:
         page = store.get(cursor)
@@ -63,6 +65,8 @@ def discover(store, mode, payload, page_size):
     if not isinstance(manifest, dict) or manifest.get("kind") != "snapshot":
         raise ValueError("Expected a library snapshot")
     rows = [r for r in manifest["components"] if r["status"] == "published"]
+    if "output_type" in payload and current():
+        current().context.term(payload["output_type"], "artifact_type")
     result = {"registry_key": snapshot}
 
     def paged(values):
@@ -81,7 +85,7 @@ def discover(store, mode, payload, page_size):
     if mode == "describe":
         categories = sorted({row["id"].split("/")[-2] for row in rows})
         result.update(
-            protocol_version="1.0",
+            protocol_version="2.0",
             categories=paged(
                 [
                     {"id": c, "title": c, "has_children": True}

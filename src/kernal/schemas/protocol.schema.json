@@ -2440,7 +2440,7 @@
     "inspect_trace_payload": {
       "type": "object",
       "properties": {
-        "subject_ref": {
+        "execution_ref": {
           "$ref": "#/$defs/ref"
         },
         "step_id": {
@@ -2448,7 +2448,7 @@
         }
       },
       "required": [
-        "subject_ref"
+        "execution_ref"
       ],
       "additionalProperties": false
     },

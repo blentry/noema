@@ -41,7 +41,7 @@ SysML 2.0 Part 1 §7.12 的 Port 是可发生交互的连接点，可以有嵌�
 
 - **SKOS** §§5、8、10 给概念提供多语言名称、主题层级和跨词表匹配。`exactMatch` 允许跨较广范围的信息检索替用并有传递性；`closeMatch` 未声明传递。即使资料发布者使用 `exactMatch`，其词义也不包含“输入数值相同、使用同一标定、满足这个检查器”。建议保留原谓词和证据，把可执行的关系单独声明。[W3C SKOS Reference](https://www.w3.org/TR/skos-reference/#mapping)
 - **OWL 2** 的开放世界语义允许暂时没有记录某项事实。EL 可高效处理受限语言内的分类，QL 适合查询改写，RL 可用规则物化。Baader、Brandt、Lutz 证明了特定 EL 扩展中包含判断的可处理性；ELK 给出了基于推导后果的实际分类器。复杂度结论针对规定的逻辑片段。即使分类完全正确，具体端口缺少所需参考系时仍须报告未建立。[W3C OWL 2 Profiles §§2–5](https://www.w3.org/TR/owl2-profiles/) · [OWL 2 Primer](https://www.w3.org/TR/owl2-primer/) · [Pushing the EL Envelope，IJCAI 2005](https://ijcai.org/proceedings/2005/0015.pdf) · [ELK 原论文](https://ceur-ws.org/Vol-858/ore2012_paper10.pdf)
-- **SHACL** 针对给定的数据图、形状图和验证目标出报告。可给 RDF 词包核对必填字段、种类和基数，推理支持由实现和约定决定。**SOSA/SSN** 区分观测了谁和观测了它的哪个性质。这与端口的 `subject_ref`、`property_ref` 配合得好，温度计观测同一个属性并不会使两个水箱成为同一对象。[W3C SHACL §§1.5、3](https://www.w3.org/TR/shacl/) · [W3C/OGC SOSA/SSN](https://www.w3.org/TR/2017/REC-vocab-ssn-20171019/)
+- **SHACL** 针对给定的数据图、形状图和验证目标出报告。可给 RDF 词包核对必填字段、种类和基数，推理支持由实现和约定决定。**SOSA/SSN** 区分观测了谁和观测了它的哪个性质。这与端口的 `subject`、`property_ref` 配合得好，温度计观测同一个属性并不会使两个水箱成为同一对象。[W3C SHACL §§1.5、3](https://www.w3.org/TR/shacl/) · [W3C/OGC SOSA/SSN](https://www.w3.org/TR/2017/REC-vocab-ssn-20171019/)
 - **QUDT＋UCUM** 可以供应量种、量纲、单位和单位代码。VIM 1.2 明确以力矩和能量说明相同量纲可对应不同量种。UCUM 花括号注释没有单位语义；其特殊单位还可包含函数型换算。应保存原始单位代码及大小写，按支持范围解析。有单位库可以复用，工程对象、样品基准、几何姿态和测量标定仍由领域解释。[JCGM VIM 1.2](https://jcgm.bipm.org/vim/en/1.2.html) · [QUDT 概念模型](https://www.qudt.org/) · [UCUM §§6、12、21](https://ucum.org/ucum)
 
 
@@ -78,7 +78,7 @@ Halevy 等的 **Piazza** 让各 peer 发布自己的 schema，并在相邻 peer 
 
 对单人作者，最小词条是“在哪个命名空间、填哪个语义字段、一句定义、一个实际用法”。小词包随一个工程提交即可。只有需求确实要区分压力、坐标、溶质或时间基准时才引入相应定义；首次集成只为真实连接补桥。能直接复用上游标识时可以只引用其固定来源，减少同一领域知识的重复维护。
 
-用于讨论的词条和端口如下。`met`、`work` 等是本例前缀，字段名是**提议**。元数据可分层保存，下面只列关键字段。`subject_ref` 是已绑定的本次项目实例。
+用于讨论的词条和端口如下。`met`、`work` 等是本例前缀，字段名是**提议**。元数据可分层保存，下面只列关键字段。`subject.instance` 是本次项目中已绑定的具体实例。
 
 ```json
 {
@@ -93,7 +93,7 @@ Halevy 等的 **Piazza** 让各 peer 发布自己的 schema，并在相邻 peer 
     "type": "work:temperature_reading",
     "quantity_kind": "met:temperature",
     "role": "point", "unit": "Cel",
-    "subject_ref": "project:water_loop_01"
+    "subject": {"instance": "project:water_loop_01"}
   }
 }
 ```

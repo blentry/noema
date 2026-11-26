@@ -45,23 +45,31 @@ class BundledScienceTests(unittest.TestCase):
                     trajectory = execute(
                         "rollout", {"model": self.material(subject + "_plant"), **sensor}, {}
                     )
-                    self.assertTrue(assess("control.integrated", trajectory, {}))
+                    self.assertTrue(assess("urn:noema:check:control.integrated", trajectory, {}))
                     report = execute(subject + "_summary", trajectory, {})
-                    self.assertEqual(assess("control." + subject, report, {}), sign == 1)
+                    self.assertEqual(
+                        assess("urn:noema:check:control." + subject, report, {}), sign == 1
+                    )
                     other = "cartpole" if subject == "line_follower" else "line_follower"
                     with self.assertRaisesRegex(ValueError, "subject"):
                         execute(other + "_summary", trajectory, {})
 
     def test_misra_reference_and_measurement_direction(self):
         outputs = execute("misra1a_fit", {"observations": self.material("misra1a_data")}, {})
-        self.assertTrue(assess("statistics.misra1a_reference", outputs, {}))
+        self.assertTrue(
+            assess("urn:noema:check:statistics.misra1a_reference", outputs, {})
+        )
         report = json.loads(outputs["report"])
         report["input_property"], report["output_property"] = (
             report["output_property"],
             report["input_property"],
         )
         self.assertFalse(
-            assess("statistics.misra1a_reference", {"report": json.dumps(report).encode()}, {})
+            assess(
+                "urn:noema:check:statistics.misra1a_reference",
+                {"report": json.dumps(report).encode()},
+                {},
+            )
         )
         with self.assertRaisesRegex(ValueError, "NIST observations"):
             execute("misra1a_fit", {"observations": b"different experiment"}, {})

@@ -44,7 +44,10 @@ class LocalProtocolTests(unittest.TestCase):
                 "port": {"name": "code", "direction": "out", "type": TYPE + "python_source"},
             },
         )
-        checked = {"check_ref": "output.present", "parameters": {"port": "width"}}
+        checked = {
+            "check_ref": "urn:noema:check:output.present",
+            "parameters": {"port": "width"},
+        }
         port = {"name": "width", "type": TYPE + "measured_width", "direction": "out"}
         draft = {
             "schema": "noema.component/2",
@@ -192,7 +195,11 @@ class LocalProtocolTests(unittest.TestCase):
                 {"name": "result", "type": TYPE + "unavailable_result", "direction": "out"}
             ],
             "acceptance": [
-                {"check_ref": "output.present", "min_grade": 1, "evidence_kind": "test"}
+                {
+                    "check_ref": "urn:noema:check:output.present",
+                    "min_grade": 1,
+                    "evidence_kind": "test",
+                }
             ],
         }
         partial = self.result(
@@ -291,7 +298,7 @@ class LocalProtocolTests(unittest.TestCase):
         run = self.result("run", {"frozen_plan_ref": frozen["frozen_plan_ref"]})
         trace = self.result(
             "inspect",
-            {"subject_ref": run["execution_ref"], "step_id": "root/sensor"},
+            {"execution_ref": run["execution_ref"], "step_id": "root/sensor"},
             projection="trace",
         )
         self.assertEqual(trace["trace"]["component_id"], replacement["id"])

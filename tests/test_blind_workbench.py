@@ -30,7 +30,7 @@ class BlindScoringTests(unittest.TestCase):
             self.assertIsNone(scorer.score(root)["passed"])
             self.assertEqual(scorer.score(root)["real_ai_evaluation"], "unrun")
 
-    def test_trace_uses_subject_ref_and_handoffs_cannot_move_between_executions(self):
+    def test_trace_uses_execution_ref_and_handoffs_cannot_move_between_executions(self):
         job, other = "job1", "job2"
         root = "ncap://suite/test/system"
         calls = [
@@ -46,7 +46,7 @@ class BlindScoringTests(unittest.TestCase):
             event("submit", {"execution_ref": other}, {"step_id": "sample", "verdict": "pass"}),
             event(
                 "inspect",
-                {"subject_ref": job},
+                {"execution_ref": job},
                 {"execution_ref": other, "trace": {"step_id": "root", "component_id": root}},
                 projection="trace",
             ),
@@ -56,7 +56,7 @@ class BlindScoringTests(unittest.TestCase):
         calls.append(
             event(
                 "inspect",
-                {"subject_ref": job},
+                {"execution_ref": job},
                 {"execution_ref": job, "trace": {"step_id": "root", "component_id": root}},
                 projection="trace",
             )

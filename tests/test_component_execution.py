@@ -89,13 +89,15 @@ class ComponentExecutionTests(unittest.TestCase):
             status = self.send("inspect", {"execution_ref": ref}, projection="status")
             self.assertEqual(status["completed_steps"], ["root/plant"])
             self.assertEqual(status["pending_step"], "calibration")
-            first = self.send("inspect", {"subject_ref": ref}, projection="trace")["trace"][
+            first = self.send("inspect", {"execution_ref": ref}, projection="trace")["trace"][
                 "children"
             ][0]
-            self.assertEqual(self.submit_calibration(ref, sign, "voltmeter")["verdict"], "fail")
+            self.assertEqual(
+                self.submit_calibration(ref, sign, "python_source")["verdict"], "fail"
+            )
             self.assertEqual(self.submit_calibration(ref, sign)["verdict"], "pass")
             self.send("run", {"execution_ref": ref})
-            trace = self.send("inspect", {"subject_ref": ref}, projection="trace")["trace"]
+            trace = self.send("inspect", {"execution_ref": ref}, projection="trace")["trace"]
             self.assertEqual(trace["children"][0], first)
             self.assertEqual(trace["execution_status"], "succeeded" if sign == 1 else "failed")
             sensor = next(node for node in trace["children"] if node["step_id"] == "root/sensor")
@@ -105,6 +107,22 @@ class ComponentExecutionTests(unittest.TestCase):
             self.assertEqual(any(c["verdict"] == "fail" for c in claims), sign == -1)
         self.assertEqual(len(set(shared)), 1)
         self.assertFalse(judgments[0] & judgments[1] | judgments[1] & judgments[2])
+
+    def test_frozen_execution_rejects_changed_semantic_rules(self):
+        _, frozen_ref = self.plan_and_freeze(control_goal("cartpole"))
+        store = Store(self.workspace)
+        try:
+            frozen = store.get(frozen_ref)
+            self.assertRegex(frozen["semantic_rules_ref"], r"^sha256:[0-9a-f]{64}$")
+            manifest = store.get(frozen["semantic_rules_ref"])
+            self.assertIn("schemas/port.schema.json", manifest["sources"])
+            self.assertIn("planner.py", manifest["sources"])
+        finally:
+            store.close()
+        with patch("kernal.semantics.rules_ref", return_value=digest("changed rules")):
+            error = self.message("run", {"frozen_plan_ref": frozen_ref})
+        self.assertEqual(error["error"]["code"], "environment")
+        self.assertIn("new plan", error["error"]["message"])
 
     def test_process_interruption_after_committed_node_restores_same_job(self):
         from kernal import execution
@@ -148,7 +166,7 @@ class ComponentExecutionTests(unittest.TestCase):
         job = self.send("run", {"frozen_plan_ref": frozen})
         self.submit_calibration(job["execution_ref"], 1)
         self.send("run", job)
-        trace = self.send("inspect", {"subject_ref": job["execution_ref"]}, projection="trace")
+        trace = self.send("inspect", {"execution_ref": job["execution_ref"]}, projection="trace")
         child = trace["trace"]["children"][1]["component_ref"]
         self.send("register", {"component_ref": child, "status": "withdrawn"}, mode="component")
         fresh = dispatch(
@@ -161,7 +179,7 @@ class ComponentExecutionTests(unittest.TestCase):
         )["result"]
         self.assertEqual(self.send("inspect", fresh, projection="status")["completed_steps"], [])
         self.assertEqual(
-            self.send("inspect", {"subject_ref": job["execution_ref"]}, projection="trace"), trace
+            self.send("inspect", {"execution_ref": job["execution_ref"]}, projection="trace"), trace
         )
 
     def test_unavailable_execution_environment_can_be_repaired(self):
@@ -223,6 +241,11 @@ class ComponentExecutionTests(unittest.TestCase):
                 "submit", {"file": name + ".py", "port": port(name, "python_source")}
             )
             refs.append(uploaded["blob_ref"])
+        store = Store(self.workspace)
+        try:
+            vocabulary_refs = store.get(store.snapshot())["vocabularies"]
+        finally:
+            store.close()
         component = {
             "schema": "noema.component/2",
             "id": "ncap://local.test/control/cal",
@@ -230,9 +253,13 @@ class ComponentExecutionTests(unittest.TestCase):
             "title": "Calibration",
             "summary": "Test calibration",
             "interface": {"inputs": [], "outputs": [port("calibration", "sensor_calibration")]},
-            "contract": {"pre": [], "post": [{"check_ref": refs[1]}]},
+            "contract": {
+                "pre": [],
+                "post": [{"check_ref": "urn:noema:check:sha256:" + refs[1][7:]}],
+            },
             "effects": ["exec"],
             "provenance": {"ref": refs[0]},
+            "vocabulary_refs": vocabulary_refs,
             "license": "LicenseRef-Local",
             "status": "draft",
             "realizations": [
@@ -250,12 +277,12 @@ class ComponentExecutionTests(unittest.TestCase):
         self.assertEqual(delivery["verdict"], "pass")
         self.send("run", job)
         self.assertEqual(self.send("inspect", job, projection="status")["status"], "succeeded")
-        trace = self.send("inspect", {"subject_ref": job["execution_ref"]}, projection="trace")[
+        trace = self.send("inspect", {"execution_ref": job["execution_ref"]}, projection="trace")[
             "trace"
         ]
         producer = trace["deliveries"][0]["producer_execution_ref"]
         self.assertEqual(
-            self.send("inspect", {"subject_ref": producer}, projection="trace")["trace"][
+            self.send("inspect", {"execution_ref": producer}, projection="trace")["trace"][
                 "component_id"
             ],
             component["id"],

@@ -15,7 +15,7 @@ from tempfile import TemporaryDirectory
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from kernal.science.vocabularies import TYPE
+from kernal.science.vocabularies import QUANTITY, TYPE
 
 SAMPLE = "urn:project:water:sample:1"
 CLOCK = "urn:project:device:adc-clock:1"
@@ -58,8 +58,7 @@ async def exercise(send, work):
             {
                 "file": str(path),
                 "media_type": "application/json",
-                "port": port,
-                "registry_key": registry,
+                "port": dict(port, direction="out"),
             },
         )
         return response["artifact_ref"]
@@ -76,6 +75,7 @@ async def exercise(send, work):
             "check",
             {"goal": goal, "material_refs": refs, "registry_key": registry},
             mode="plan",
+            options={"default_report_budget": 32768},
         )
         assert report["status"] in {"planned", "partial"}, report
         assert report.get("connections") and all(
@@ -99,7 +99,9 @@ async def exercise(send, work):
                 item for item in component["interface"]["inputs"] if item["name"] == missing_name
             )
             handoff = await upload(
-                "solution-mass", {"value": 1.0}, dict(port, subject={"instance": SAMPLE})
+                "solution-mass",
+                {"value": 1.0},
+                dict(port, direction="out", subject={"instance": SAMPLE}),
             )
             accepted = await request(
                 "submit",
@@ -125,6 +127,108 @@ async def exercise(send, work):
     ref = await upload("temperature-point", {"value": 10}, port)
     value, _ = await run_conversion(point, [ref], "temperature-point")
     assert isclose(value, 283.15, rel_tol=0, abs_tol=1e-12), value
+
+    module = work / "thermal-consumer.py"
+    module.write_text(
+        "def run(inputs, parameters):\n"
+        "    return {'report': {'kelvin_plus_one': inputs['temperature']['value'] + 1}}\n"
+        "def check(outputs, parameters):\n"
+        "    value = outputs['report']['kelvin_plus_one']\n"
+        "    return abs(value - 284.15) < 1e-10\n"
+    )
+    source = await request(
+        "submit",
+        {
+            "file": str(module),
+            "port": {"name": "source", "type": TYPE + "python_source", "direction": "out"},
+        },
+    )
+    consumer = {
+        "schema": "noema.component/2",
+        "id": "ncap://semantic.acceptance/thermal/kelvin_consumer",
+        "version": "1.0.0",
+        "title": "Check converted Celsius sample",
+        "summary": "Consume a temperature point in kelvin.",
+        "status": "draft",
+        "license": "LicenseRef-Local",
+        "provenance": {"ref": source["blob_ref"]},
+        "interface": {
+            "inputs": [
+                {
+                    "name": "temperature",
+                    "type": TYPE + "temperature",
+                    "direction": "in",
+                    "fields": {"/value": {"value": "number"}},
+                    "quantity_kind": QUANTITY + "Temperature",
+                    "unit": "K",
+                    "role": "point",
+                    "subject": {"bind": "sample"},
+                }
+            ],
+            "outputs": [{"name": "report", "type": TYPE + "water_loop_report", "direction": "out"}],
+        },
+        "contract": {
+            "pre": [],
+            "post": [
+                {"check_ref": "urn:noema:check:sha256:" + source["blob_ref"][7:]}
+            ],
+        },
+        "effects": ["exec"],
+        "realizations": [
+            {
+                "kind": "bound",
+                "id": "python",
+                "binding": {"type": "python", "function": "run"},
+                "executor_digest": source["blob_ref"],
+            }
+        ],
+    }
+    reviewed = await request("check", {"component": consumer}, mode="validate")
+    published = await request(
+        "register", {"component": reviewed["component"]}, mode="component"
+    )
+    consumer_ref = published["component_ref"]
+    consumer = await request(
+        "discover", {"ref": consumer_ref, "registry_key": published["registry_key"]}, mode="describe"
+    )
+    consumer = consumer["component"]
+    planned = await request(
+        "check",
+        {
+            "goal": {
+                "target": consumer["title"],
+                "outputs": consumer["interface"]["outputs"],
+                "acceptance": [
+                    {
+                        "check_ref": "urn:noema:check:sha256:" + source["blob_ref"][7:],
+                        "evidence_kind": "test",
+                        "min_grade": 2,
+                    }
+                ],
+            },
+            "material_refs": [ref],
+            "registry_key": published["registry_key"],
+        },
+        mode="plan",
+        options={"default_report_budget": 32768},
+    )
+    assert planned["status"] == "planned", planned
+    frozen = await request(
+        "freeze",
+        {
+            "report_ref": planned["report_ref"],
+            "plan_ref": planned["plan_ref"],
+            "budget": {"wall_ms": 15000, "expansions": 100},
+        },
+    )
+    consumer_job = await request("run", {"frozen_plan_ref": frozen["frozen_plan_ref"]})
+    consumer_status = await request("inspect", consumer_job, projection="status")
+    assert consumer_status["status"] == "succeeded", consumer_status
+    consumer_trace = await request(
+        "inspect", {"execution_ref": consumer_job["execution_ref"]}, projection="trace"
+    )
+    identifiers = json.dumps(consumer_trace)
+    assert point["id"] in identifiers and consumer["id"] in identifiers, consumer_trace
 
     difference = await find_component(
         "Convert a Celsius temperature difference to kelvin", TYPE + "temperature"
@@ -153,7 +257,7 @@ async def exercise(send, work):
         chemistry, [molality_ref, water_ref], "molality"
     )
     assert isclose(value, 1.08, rel_tol=0, abs_tol=1e-12), value
-    trace = await request("inspect", {"subject_ref": execution_ref}, projection="trace")
+    trace = await request("inspect", {"execution_ref": execution_ref}, projection="trace")
     assert "solution_mass" in json.dumps(trace), trace
 
     clock = await find_component(
@@ -185,6 +289,7 @@ async def exercise(send, work):
         "check",
         {"goal": bad_goal, "material_refs": [ticks_ref, bad_anchor_ref], "registry_key": registry},
         mode="plan",
+        options={"default_report_budget": 32768},
     )
     assert any(gap["kind"] == "interface_mismatch" for gap in rejected["gaps"]), rejected
 
@@ -222,8 +327,13 @@ async def main():
             await session.initialize()
 
             async def mcp(message):
-                result = await session.call_tool("kernal", {"request": message})
-                return json.loads(result.content[0].text)
+                result = await session.call_tool(
+                    message["action"],
+                    {key: value for key, value in message.items() if key != "action"},
+                )
+                if not result.structuredContent:
+                    raise RuntimeError(result.content)
+                return result.structuredContent
 
             await exercise(mcp, work)
         print("MCP passed temperature, concentration and clock conversion checks.", flush=True)

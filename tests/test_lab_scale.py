@@ -144,5 +144,5 @@ class CantileverScaleTests(unittest.TestCase):
         for source, target in SCENARIO["edges"]:
             self.assertTrue(source.startswith("$in.") or source.split(".")[0] in calls)
             self.assertTrue(target.startswith("$out.") or target.split(".")[0] in calls)
-        self.assertEqual(SCENARIO["inputs"]["beam"]["unit"], "mm")
-        self.assertEqual(SCENARIO["inputs"]["loads"]["unit"], "g")
+        self.assertEqual(SCENARIO["inputs"]["beam"]["fields"]["/length_mm"]["unit"], "mm")
+        self.assertEqual(SCENARIO["inputs"]["loads"]["fields"]["/grams"]["unit"], "g")

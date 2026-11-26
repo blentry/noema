@@ -46,7 +46,6 @@ INDEXES = (
   id TEXT NOT NULL,
   kind TEXT NOT NULL,
   meaning_ref TEXT NOT NULL,
-  term_ref TEXT NOT NULL,
   PRIMARY KEY(package_ref,id,meaning_ref))""",
     """CREATE INDEX IF NOT EXISTS vocabulary_term_lookup
   ON vocabulary_terms(id,kind,package_ref)""",
@@ -56,8 +55,11 @@ INDEXES = (
   meaning_ref TEXT NOT NULL,
   language TEXT NOT NULL,
   label TEXT NOT NULL,
-  normalized TEXT NOT NULL)""",
+  normalized TEXT NOT NULL,
+  PRIMARY KEY(package_ref,id,meaning_ref,language,normalized))""",
     "CREATE INDEX IF NOT EXISTS vocabulary_label_exact ON vocabulary_labels(normalized)",
+    """CREATE UNIQUE INDEX IF NOT EXISTS vocabulary_identity
+  ON vocabularies(vocabulary_id,version)""",
     """CREATE VIRTUAL TABLE IF NOT EXISTS vocabulary_words USING fts5(
   package_ref UNINDEXED,id UNINDEXED,meaning_ref UNINDEXED,language UNINDEXED,words,
   tokenize='unicode61')""",
@@ -67,6 +69,11 @@ INDEXES = (
 def _ensure_index(store):
     for statement in INDEXES:
         store.db.execute(statement)
+
+
+def initialize(store):
+    """Create the local vocabulary indexes before serving read queries."""
+    _ensure_index(store)
 
 
 def _normal_label(value):
@@ -92,6 +99,17 @@ def _core(term):
 def _package_id(package, ref):
     vocab = package.get("vocabulary", {})
     return package.get("id") or vocab.get("id") or "urn:noema:vocabulary:" + ref[7:27]
+
+
+def _source_identity(source, selected):
+    namespace = source["iri"] + "\n" + "\n".join(sorted(selected))
+    suffix = digest(namespace)[7:31]
+    release = re.search(r"(?<![0-9])v?(\d+)\.(\d+)\.(\d+)(?![0-9])", source["revision"])
+    if release:
+        version = ".".join(str(int(part)) for part in release.groups())
+    else:
+        version = "0.0." + str(int(digest(source["revision"])[7:14], 16))
+    return "ncap://local.vocabulary/import-" + suffix, version
 
 
 def _closure(store, refs):
@@ -151,6 +169,15 @@ def _resolved_meanings(by_id, identifier):
 
 def _validate_references(store, package, package_ref):
     validate("package", package)
+    for dependency in package.get("dependencies", []):
+        row = store.db.execute(
+            "SELECT 1 FROM vocabularies WHERE ref=?", (dependency,)
+        ).fetchone()
+        if not row:
+            raise Problem(
+                "reference_unavailable",
+                f"Vocabulary dependency {dependency} has not been registered",
+            )
     known = [(ref, doc) for ref, doc in _closure(store, package.get("dependencies", []))]
     known.append((package_ref, package))
     by_id, mappings, _ = _term_documents(known)
@@ -159,17 +186,15 @@ def _validate_references(store, package, package_ref):
     if len(set(identifiers)) != len(identifiers):
         raise Problem("version_conflict", "A vocabulary package defines a term more than once")
 
-    local_meanings = defaultdict(set)
-    for term in local:
-        local_meanings[term["id"]].add(digest(_core(term)))
     for identifier, definitions in by_id.items():
         kinds = {term["kind"] for _, term in definitions}
         if len(kinds) > 1:
             raise Problem("interface_mismatch", f"{identifier} has conflicting semantic kinds")
-        if len(local_meanings[identifier]) > 1:
+        meanings = {digest(_core(term)) for _, term in definitions}
+        if len(meanings) > 1:
             raise Problem(
                 "version_conflict",
-                f"{identifier} has conflicting meanings within one vocabulary package",
+                f"{identifier} has conflicting meanings within one vocabulary scope",
             )
     for term in local:
         for related in term.get("quantity_kinds", []):
@@ -208,7 +233,7 @@ def _validate_references(store, package, package_ref):
             identity_pairs.add(frozenset((source, target)))
     if disjoint_pairs & identity_pairs:
         raise Problem("interface_mismatch", "A term pair cannot be both identical and disjoint")
-    for start in refinements:
+    for start in list(refinements):
         pending = list(refinements[start])
         visited = set()
         while pending:
@@ -224,7 +249,9 @@ def _validate_references(store, package, package_ref):
 def validate_package(store, package):
     """Validate a package and its closed term references, then return its content ref."""
     validate("package", package)
-    package_ref = store.put(package)
+    if "source" in package:
+        store.read(package["source"]["blob_ref"])
+    package_ref = digest(package)
     _validate_references(store, package, package_ref)
     return package_ref
 
@@ -232,6 +259,8 @@ def validate_package(store, package):
 def register_package(store, package):
     """Publish immutable package contents and rebuild their local search rows."""
     package_ref = validate_package(store, package)
+    if store.put(package) != package_ref:
+        raise Problem("invalid_request", "Vocabulary package digest changed during validation")
     vocabulary = package.get("vocabulary")
     if not vocabulary:
         return package_ref
@@ -244,7 +273,6 @@ def register_package(store, package):
     if prior and prior["ref"] != package_ref:
         raise Problem("version_conflict", f"{package_id}@{version} already exists")
     with store.transaction():
-        _ensure_index(store)
         store.db.execute("INSERT OR IGNORE INTO packages VALUES(?)", (package_ref,))
         store.db.execute(
             "INSERT OR IGNORE INTO vocabularies VALUES(?,?,?)",
@@ -252,11 +280,12 @@ def register_package(store, package):
         )
         for term in vocabulary["terms"]:
             meaning_ref = digest(_core(term))
-            term_ref = store.put(term)
-            store.db.execute(
-                "INSERT OR IGNORE INTO vocabulary_terms VALUES(?,?,?,?,?)",
-                (package_ref, term["id"], term["kind"], meaning_ref, term_ref),
-            )
+            inserted = store.db.execute(
+                "INSERT OR IGNORE INTO vocabulary_terms VALUES(?,?,?,?)",
+                (package_ref, term["id"], term["kind"], meaning_ref),
+            ).rowcount
+            if not inserted:
+                continue
             localized = {"en": [term["label"]]}
             for language, labels in term.get("aliases", {}).items():
                 localized.setdefault(language, []).extend(labels)
@@ -269,7 +298,15 @@ def register_package(store, package):
                     )
                     store.db.execute(
                         "INSERT INTO vocabulary_words VALUES(?,?,?,?,?)",
-                        (package_ref, term["id"], meaning_ref, language, label),
+                        (
+                            package_ref,
+                            term["id"],
+                            meaning_ref,
+                            language,
+                            " ".join(
+                                [label, term["definition"], term.get("example", "")]
+                            ),
+                        ),
                     )
     return package_ref
 
@@ -379,7 +416,9 @@ class Context:
             if self.term(source)["kind"] != kind:
                 continue
             relation = mapping["relation"]
-            if relation in {"same", "refines"}:
+            if relation == "same" or (
+                relation == "refines" and kind in {"artifact_type", "subject_type"}
+            ):
                 yield package_ref, source, target, relation
 
     def witness(self, source, target, kind, *, facts=()):
@@ -387,14 +426,39 @@ class Context:
         self.term(target, kind)
         if source == target:
             return []
-        queue = deque([(source, [])])
-        visited = {source}
         edges = list(self._edges(kind, facts))
         adjacency = defaultdict(list)
         for package_ref, left, right, relation in edges:
             adjacency[left].append((package_ref, right, relation))
             if relation == "same":
                 adjacency[right].append((package_ref, left, relation))
+
+        def reachable(start):
+            found = {start}
+            pending = [start]
+            while pending:
+                current = pending.pop()
+                for _, successor, _ in adjacency[current]:
+                    if successor not in found:
+                        found.add(successor)
+                        pending.append(successor)
+            return found
+
+        source_scope = reachable(source)
+        target_scope = reachable(target)
+        for _, mapping in self.mappings:
+            if mapping["relation"] != "disjoint" or not self._conditions_met(mapping, facts):
+                continue
+            left, right = mapping["source"], mapping["target"]
+            if self.term(left)["kind"] != kind or self.term(right)["kind"] != kind:
+                continue
+            if (left in source_scope and right in target_scope) or (
+                right in source_scope and left in target_scope
+            ):
+                return None
+
+        queue = deque([(source, [])])
+        visited = {source}
         while queue:
             current, path = queue.popleft()
             for package_ref, successor, relation in adjacency[current]:
@@ -430,6 +494,11 @@ class Context:
     def candidate_sources(self, target, kind):
         """Return sources connected by any mapping before condition facts are applied."""
         self.term(target, kind)
+        possible_facts = [
+            requirement
+            for _, mapping in self.mappings
+            for requirement in mapping.get("requires", [])
+        ]
         candidates = {
             identifier
             for identifier, definitions in self.by_id.items()
@@ -439,8 +508,7 @@ class Context:
             source
             for source in candidates
             if source == target
-            or self.witness(source, target, kind, facts=self.required_facts(source, target, kind))
-            is not None
+            or self.witness(source, target, kind, facts=possible_facts) is not None
         }
 
 
@@ -613,8 +681,13 @@ def import_vocabulary(store, source):
                 {
                     "source": external[left_id]["id"],
                     "target": external[right_id]["id"],
-                    "relation": "related",
-                    "basis": f"Imported RDF predicate {predicate}; retained for discovery only.",
+                    "relation": (
+                        "refines"
+                        if predicate == _QUDT.specializationOf
+                        and external[left_id]["kind"] == "quantity_kind"
+                        else "related"
+                    ),
+                    "basis": f"Imported RDF predicate {predicate}; retained with its declared semantics.",
                     "predicate": str(predicate),
                 }
             )
@@ -627,10 +700,11 @@ def import_vocabulary(store, source):
     if source.get("license"):
         source_record["license"] = source["license"]
     source_record["terms"] = sorted(selected)
+    package_id, package_version = _source_identity(source, selected)
     package = {
         "schema": _SCHEMA,
-        "id": "ncap://local.vocabulary/import-" + digest(source)[7:27],
-        "version": "1.0.0",
+        "id": package_id,
+        "version": package_version,
         "source": source_record,
         "vocabulary": {
             "prefixes": {str(prefix): str(namespace) for prefix, namespace in graph.namespaces()},
@@ -666,7 +740,12 @@ def standard_package(store):
     for term in terms:
         if term["kind"] != "unit":
             continue
-        if term["code"] == "m.s-2":
+        if term["code"] == "Cel":
+            term["quantity_kinds"] = sorted(
+                set(term["quantity_kinds"])
+                | {"http://qudt.org/vocab/quantitykind/TemperatureDifference"}
+            )
+        elif term["code"] == "m.s-2":
             term["codes"] = sorted(set(term["codes"]) | {"m/s2"})
         elif term["code"] == "mmol.kg-1":
             term["codes"] = sorted(set(term["codes"]) | {"mmol/kg"})
@@ -682,7 +761,6 @@ def _query_text(query):
 
 def terms(store, payload, page_size):
     """Search a fixed vocabulary snapshot and return a stable, paged list of terms."""
-    _ensure_index(store)
     cursor = payload.get("cursor")
     if cursor:
         page = store.get(cursor)
@@ -706,7 +784,7 @@ def terms(store, payload, page_size):
         package_refs, offset = [ref for ref, _ in context.packages], 0
     context = Context(store, None, package_refs)
     if "package_ref" in payload:
-        selected = set(_closure(store, [payload["package_ref"]]))
+        selected = _closure(store, [payload["package_ref"]])
         allowed_packages = {ref for ref, _ in selected}
     else:
         allowed_packages = set(package_refs)
@@ -719,15 +797,12 @@ def terms(store, payload, page_size):
     if wanted_id is not None:
         for package_ref in allowed_packages:
             rows = store.db.execute(
-                "SELECT id,kind,meaning_ref,term_ref FROM vocabulary_terms "
+                "SELECT id,kind,meaning_ref FROM vocabulary_terms "
                 "WHERE package_ref=? AND id=?",
                 (package_ref, wanted_id),
             )
             for row in rows:
-                candidates.setdefault((row["id"], row["meaning_ref"]), {})[package_ref] = (
-                    row["kind"],
-                    row["term_ref"],
-                )
+                candidates.setdefault((row["id"], row["meaning_ref"]), {})[package_ref] = 0
     else:
         matching = {}
         if query:

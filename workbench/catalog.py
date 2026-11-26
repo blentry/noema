@@ -64,7 +64,7 @@ async def publish_scenario(client, name, scenario, registry, environment_ref):
                     "submit",
                     {
                         "file": str(COMPONENTS / f"{group}.py"),
-                        "port": port("source", "python_source", "out"),
+                        "port": port("source", "urn:noema:type:python_source", "out"),
                     },
                 )
                 sources[group] = imported["blob_ref"]
@@ -75,7 +75,10 @@ async def publish_scenario(client, name, scenario, registry, environment_ref):
                 next(p for p in outputs if p["name"] == export_port)["subject"] = {
                     "type": SUBJECT + system_type
                 }
-            predicate = {"check_ref": source, "parameters": {"stage": function}}
+            predicate = {
+                "check_ref": "urn:noema:check:sha256:" + source[7:],
+                "parameters": {"stage": function},
+            }
             impl = {
                 "kind": "bound",
                 "id": "python",

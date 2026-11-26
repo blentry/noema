@@ -10,7 +10,7 @@
   ],
   "acceptance": [
     {
-      "check_ref": "statistics.misra1a_reference",
+      "check_ref": "urn:noema:check:statistics.misra1a_reference",
       "evidence_kind": "test",
       "min_grade": 2
     }

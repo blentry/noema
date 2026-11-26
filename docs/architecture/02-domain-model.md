@@ -5,7 +5,7 @@
 | 对象 | 定义 | 存放 |
 |---|---|---|
 | Goal | 目标、产物、验收、约束和父目标引用。 | goal 命名空间 |
-| Component | 统一的可组合对象，包含 interface、contract、effects、realization 和发布状态。 | `noema.component/1` |
+| Component | 统一的可组合对象，包含 interface、contract、effects、realization 和发布状态。 | `noema.component/2` |
 | Method | Goal 模式到子目标的搜索规则。 | methods 命名空间 |
 | Package | 固定词汇依赖、组件引用和对应验收。词汇 Package 可独立登记。 | package 命名空间 |
 | Snapshot | 某一时刻的 Component 版本、摘要及生命周期集合。 | 库快照 |

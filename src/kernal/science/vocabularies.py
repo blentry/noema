@@ -19,8 +19,8 @@ QUANTITIES = {
     "acceleration": QUANTITY + "Acceleration",
     "capacitance": QUANTITY + "Capacitance",
     "resistance": QUANTITY + "Resistance",
-    "molality": QUANTITY + "AmountOfSubstancePerMass",
-    "specific_amount": QUANTITY + "AmountOfSubstancePerMass",
+    "molality": LOCAL_QUANTITY + "molality",
+    "specific_amount": LOCAL_QUANTITY + "amount_per_mass_of_solution",
 }
 
 # The example describes a concrete use of the term, including formats whose payload is bytes.
@@ -101,10 +101,40 @@ def domain_package(dependencies=()):
     terms.append({"id": RESOURCE + "nist-misra1a", "kind": "resource", "label": "NIST Misra1a",
                   "definition": "The NIST Misra1a nonlinear regression reference dataset.",
                   "example": "The original pressure and volume observations in Misra1a.dat."})
+    local_quantities = {
+        "molality": (
+            "Amount of dissolved substance per mass of solvent water",
+            "The millimole amount of a solute divided by the mass of solvent water.",
+        ),
+        "specific_amount": (
+            "Amount of dissolved substance per mass of the complete solution",
+            "The millimole amount of a solute divided by the mass of solution.",
+        ),
+    }
+    for slug, (label, definition) in local_quantities.items():
+        terms.append({
+            "id": quantity_ref(slug),
+            "kind": "quantity_kind",
+            "label": label,
+            "definition": definition,
+            "example": "The two reference masses must be identified separately.",
+            "dimension": "http://qudt.org/vocab/dimensionvector/A1E0L0I0M-1H0T0D0",
+        })
+    mappings = [
+        {
+            "source": quantity_ref(slug),
+            "target": QUANTITY + "AmountOfSubstancePerMass",
+            "relation": "refines",
+            "basis": "This local quantity preserves the amount-per-mass unit dimension and fixes the denominator substance.",
+        }
+        for slug in local_quantities
+    ]
     package = {
         "schema": "noema.package/2",
+        "id": "urn:noema:vocabulary:scientific-engineering",
+        "version": "1.0.0",
         "created_at": "2026-11-26T00:00:00Z",
-        "vocabulary": {"prefixes": {}, "terms": terms, "mappings": []},
+        "vocabulary": {"prefixes": {}, "terms": terms, "mappings": mappings},
     }
     if dependencies:
         package["dependencies"] = sorted(set(dependencies))

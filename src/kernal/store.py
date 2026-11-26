@@ -66,6 +66,12 @@ class Store:
         )
         self.db.row_factory = sqlite3.Row
         self.db.executescript(TABLES)
+        from .vocabulary import initialize
+
+        initialize(self)
+        from .vocabulary import initialize
+
+        initialize(self)
 
     def close(self):
         self.db.close()
@@ -205,8 +211,9 @@ class Store:
     def check_sources(self, component):
         self.read(component["provenance"]["ref"])
         for pred in (*component["contract"]["pre"], *component["contract"]["post"]):
-            if pred["check_ref"].startswith("sha256:"):
-                self.read(pred["check_ref"])
+            check_ref = pred["check_ref"]
+            if check_ref.startswith("urn:noema:check:sha256:"):
+                self.read("sha256:" + check_ref.removeprefix("urn:noema:check:sha256:"))
         for realization in component["realizations"]:
             if realization["kind"] == "data":
                 self.read(realization["blob_ref"])

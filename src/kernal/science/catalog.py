@@ -15,9 +15,9 @@ from . import control, operations, statistics, vocabularies
 
 PREFIX = "ncap://local.noema/"
 CHECKS = {
-    "cartpole": "control.cartpole",
-    "line_follower": "control.line_follower",
-    "misra1a": "statistics.misra1a_reference",
+    "cartpole": "urn:noema:check:control.cartpole",
+    "line_follower": "urn:noema:check:control.line_follower",
+    "misra1a": "urn:noema:check:statistics.misra1a_reference",
 }
 
 
@@ -109,7 +109,7 @@ def definitions(vocabulary_refs):
             title,
             [],
             [output],
-            "material.present",
+            "urn:noema:check:material.present",
             {
                 "kind": "data",
                 "id": "data",
@@ -164,7 +164,7 @@ def definitions(vocabulary_refs):
         "Read the feedback observation direction",
         [calibration],
         _port("sensor", "sensor_direction", "out"),
-        "control.sensor_direction",
+        "urn:noema:check:control.sensor_direction",
         [],
         [],
     )
@@ -188,7 +188,7 @@ def definitions(vocabulary_refs):
                 _port("sensor", "sensor_direction", "in"),
             ],
             _port("trace", "trajectory", "out", subject),
-            "control.integrated",
+            "urn:noema:check:control.integrated",
             ["science/control"],
             ["scipy", "numpy"],
             executor="rollout",
@@ -270,7 +270,7 @@ def definitions(vocabulary_refs):
             title,
             [_port("request", name + "_request", "in")],
             _port("report", name + "_report", "out"),
-            "math." + name,
+            "urn:noema:check:math." + name,
             modules,
             packages,
         )
@@ -305,7 +305,11 @@ def seed(store):
         for child_ref in root["realizations"][0]["children"]:
             child = catalog[child_ref["id"], child_ref["version"]]
             check = child["contract"]["post"][0]
-            evidence = "simulation" if check["check_ref"].startswith("control.") else "test"
+            evidence = (
+                "simulation"
+                if check["check_ref"].startswith("urn:noema:check:control.")
+                else "test"
+            )
             subgoals.append(
                 {
                     "order": "seq",

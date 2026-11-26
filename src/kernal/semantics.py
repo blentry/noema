@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from fractions import Fraction
 import json
+from importlib.resources import files
 import re
 
 from .store import Problem
@@ -70,6 +71,23 @@ def current():
     return _active.get()
 
 
+def rules_ref(store):
+    """Pin the code and schemas that decide semantic term and edge behavior."""
+    sources = {}
+    for name in (
+        "semantics.py",
+        "vocabulary.py",
+        "planner.py",
+        "quantity_math.py",
+        "schemas/port.schema.json",
+        "schemas/term.schema.json",
+        "schemas/vocabulary.schema.json",
+        "schemas/mapping.schema.json",
+    ):
+        sources[name] = store.blob(files("kernal").joinpath(name).read_bytes())
+    return store.put({"kind": "semantic_rules", "sources": sources})
+
+
 def _subject_id(subject):
     for key, kind in (("type", "subject_type"), ("resource", "resource")):
         if key in subject:
@@ -81,7 +99,7 @@ def pin_ports(ports, refs=None, *, material=False):
     scope = current()
     if scope is None:
         raise ValueError("A fixed vocabulary scope is required")
-    owner = scope.author(refs)
+    owner = scope.author(refs if refs else None)
     pins = set()
     for port in ports:
         for facet in (port, *port.get("fields", {}).values()):
@@ -95,25 +113,27 @@ def pin_ports(ports, refs=None, *, material=False):
                 unit = owner.unit(facet["unit"])
                 ids.append((unit["id"], "unit"))
                 allowed = set(unit.get("quantity_kinds", []))
-                if scope:
-                    allowed.update(
-                        identifier
-                        for identifier, definitions in owner.by_id.items()
-                        if any(
-                            term.get("kind") == "quantity_kind"
-                            and term.get("dimension") == unit.get("dimension")
-                            for _, term in definitions
-                        )
-                    )
                 quantity = facet.get("quantity_kind")
-                if quantity and allowed and quantity not in allowed:
+                quantity_is_unit_specialization = any(
+                    mapping["source"] == quantity
+                    and mapping["target"] in allowed
+                    and mapping["relation"] == "refines"
+                    and not mapping.get("requires")
+                    for _, mapping in owner.mappings
+                )
+                if (
+                    quantity
+                    and allowed
+                    and quantity not in allowed
+                    and not quantity_is_unit_specialization
+                ):
                     raise Problem("interface_mismatch", f"{facet['unit']} does not measure {quantity}")
             for identifier, kind in ids:
                 owner.term(identifier, kind)
                 pins.update(owner.refs_for(identifier))
         if port.get("fields") and owner.encoding(port["type"]) != "json":
             raise Problem("interface_mismatch", f"{port['name']}: JSON fields require JSON encoding")
-    return sorted(set(refs) if refs is not None else pins)
+    return sorted(set(refs or []) | pins)
 
 
 def component_ports(component):
@@ -139,6 +159,9 @@ def _relation(source, target, key, kind, facts):
         return left.meaning(a) == right.meaning(b)
     if left.meaning(a) != scope.context.meaning(a) or right.meaning(b) != scope.context.meaning(b):
         return False
+    if kind == "artifact_type":
+        if left.encoding(a) != right.encoding(b):
+            return False
     return scope.context.relation(a, b, kind, facts=facts)
 
 
@@ -149,9 +172,21 @@ def _subject_mismatch(source, target):
     offered = source.get("subject", {})
     if not offered:
         return "subject: no object supplied"
-    for k in ("type", "instance", "resource"):
+    for k in ("instance", "resource"):
         if k in subject and subject[k] != offered.get(k):
             return f"subject.{k} requires {subject[k]}, supplied {offered.get(k)}"
+    scope = current()
+    if "type" in subject:
+        provided_type = offered.get("type")
+        if provided_type is None:
+            return "subject.type: no object type supplied"
+        if provided_type != subject["type"] and not (
+            scope
+            and scope.context.relation(
+                provided_type, subject["type"], "subject_type"
+            )
+        ):
+            return f"subject.type requires {subject['type']}, supplied {provided_type}"
     if "bind" in subject and not any(k in offered for k in ("instance", "resource", "bind")):
         return "subject: a class alone does not identify the object"
     return None

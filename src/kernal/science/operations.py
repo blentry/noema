@@ -83,6 +83,12 @@ def execute(op_id: str, inputs: dict[str, bytes], parameters: dict) -> dict[str,
 
 
 def _assess(check_ref, outputs):
+    if check_ref.startswith("urn:noema:check:"):
+        canonical = check_ref.removeprefix("urn:noema:check:")
+        operation = "transform." + canonical
+        if operation in TRANSFORMS:
+            return transforms.check(outputs, {"operation": operation})
+        check_ref = canonical
     if check_ref == "material.present":
         return bool(outputs) and all(len(b) > 0 for b in outputs.values())
     if check_ref == "control.sensor_direction":
@@ -92,10 +98,6 @@ def _assess(check_ref, outputs):
         trace = json.loads(outputs["trace"])
         control.summarize(trace["subject"], trace)
         return True
-    if check_ref.startswith("urn:noema:check:"):
-        operation = "transform." + check_ref.removeprefix("urn:noema:check:")
-        if operation in TRANSFORMS:
-            return transforms.check(outputs, {"operation": operation})
     report = json.loads(outputs["report"])
     if check_ref in {"control.cartpole", "control.line_follower"}:
         subject = check_ref.removeprefix("control.")
@@ -139,6 +141,7 @@ def _assess(check_ref, outputs):
 
 def assess(check_ref: str, outputs: dict[str, bytes], parameters: dict) -> bool | None:
     """Unknown checker or unsupported conditions yield no evidence."""
+    checker_name = check_ref.removeprefix("urn:noema:check:")
     known = {
         "control.cartpole",
         "control.line_follower",
@@ -146,9 +149,10 @@ def assess(check_ref: str, outputs: dict[str, bytes], parameters: dict) -> bool 
         "control.integrated",
         "material.present",
         "statistics.misra1a_reference",
+        *(name.removeprefix("transform.") for name in TRANSFORMS),
     }
     if parameters or (
-        check_ref not in known and check_ref not in {"math." + op for op in CALCULATIONS}
+        checker_name not in known and checker_name not in {"math." + op for op in CALCULATIONS}
     ):
         return None
     try:

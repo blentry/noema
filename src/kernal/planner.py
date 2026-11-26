@@ -131,6 +131,26 @@ def _require(predicates, facts, where):
             )
 
 
+def _check_subject_bindings(pairs):
+    from .semantics import bind_subjects
+    from .store import Problem
+
+    bindings = {}
+    try:
+        bind_subjects(pairs, bindings)
+    except Problem as error:
+        raise PlanError(error.code, str(error)) from error
+    return bindings
+
+
+def _route_output(route, output_name):
+    from .semantics import bound_port
+
+    component, _, _, bindings = route
+    port = next(p for p in component["interface"]["outputs"] if p["name"] == output_name)
+    return bound_port(port, bindings)
+
+
 def _resolve(ref, catalog, allow_drafts=False):
     key = (ref["id"], ref["version"])
     child = catalog.get(key)
@@ -165,6 +185,71 @@ def _wiring(component, realization, catalog, allow_drafts=False, *, facts=()):
                 "guarantee_shortfall", f"{name}: child effects exceed parent declaration"
             )
 
+    from copy import deepcopy
+    from . import semantics
+
+    semantic_scope = semantics.current()
+    bindings = {}
+
+    def owner(endpoint):
+        return endpoint.split(".", 1)[0]
+
+    def resolved(port, call):
+        subject = port.get("subject", {})
+        if "bind" not in subject:
+            return port
+        concrete = bindings.get((call, subject["bind"]))
+        if concrete is None:
+            return port
+        value = dict(subject)
+        value.pop("bind", None)
+        value.update(concrete)
+        replacement = dict(port, subject=value)
+        if semantic_scope:
+            semantic_scope.attach(replacement, semantic_scope.owner(port))
+        return replacement
+
+    def remember(call, name, concrete):
+        key = call, name
+        previous = bindings.get(key)
+        if previous is not None and previous != concrete:
+            raise PlanError("interface_mismatch", f"subject binding {name} identifies different objects")
+        if previous is None:
+            bindings[key] = dict(concrete)
+            return True
+        return False
+
+    # Propagate concrete instances into call-local bindings before checking
+    # output edges. A conversion Component may preserve its input subject in
+    # an output declaration that uses a binding variable.
+    for _ in range(len(realization["edges"]) + 1):
+        changed = False
+        for edge in realization["edges"]:
+            src, dst = edge["from"], edge["to"]
+            if src not in sources or dst not in targets:
+                continue
+            source_port = resolved(sources[src], owner(src))
+            target_port = targets[dst]
+            target_subject = target_port.get("subject", {})
+            source_subject = source_port.get("subject", {})
+            if "bind" not in target_subject:
+                continue
+            concrete = {
+                key: source_subject[key]
+                for key in ("instance", "resource", "type")
+                if key in source_subject and key != "type"
+            }
+            if not concrete and "bind" in source_subject:
+                source_binding = bindings.get((owner(src), source_subject["bind"]))
+                if source_binding is not None:
+                    concrete = source_binding
+            if concrete and remember(owner(dst), target_subject["bind"], concrete):
+                changed = True
+        if not changed:
+            break
+
+    sources = {endpoint: resolved(port, owner(endpoint)) for endpoint, port in sources.items()}
+    targets = {endpoint: resolved(port, owner(endpoint)) for endpoint, port in targets.items()}
     bound = set()
     fanout = Counter()
     port_maps = {}
@@ -173,7 +258,11 @@ def _wiring(component, realization, catalog, allow_drafts=False, *, facts=()):
         src, dst = edge["from"], edge["to"]
         if src not in sources or dst not in targets:
             raise PlanError("interface_mismatch", f"Unknown or backwards edge {src} -> {dst}")
-        mismatch = _mismatch(sources[src], targets[dst], facts=facts)
+        source_call = src.split(".", 1)[0]
+        edge_facts = tuple(facts)
+        if source_call in children:
+            edge_facts = (*edge_facts, *children[source_call]["contract"]["post"])
+        mismatch = _mismatch(sources[src], targets[dst], facts=edge_facts)
         if mismatch:
             raise PlanError("interface_mismatch", f"{src} -> {dst}: {mismatch}")
         subject_pairs.append((sources[src], targets[dst]))
@@ -188,9 +277,7 @@ def _wiring(component, realization, catalog, allow_drafts=False, *, facts=()):
             predecessors[consumer].add(owner)
         mapping = port_maps.setdefault((owner, consumer), {})
         mapping[src.split(".")[1]] = dst.split(".")[1]
-    from .semantics import bind_subjects
-
-    bind_subjects(subject_pairs, {})
+    _check_subject_bindings(subject_pairs)
     if missing := targets.keys() - bound:
         raise PlanError("missing_material", "Unbound ports: " + ", ".join(sorted(missing)))
     try:
@@ -312,7 +399,10 @@ def _supports(component, goal, *, facts=()):
     used = set()
     for need in needed:
         choices = [
-            p for p in outputs if p["name"] not in used and compatible(p, need, facts=facts)
+            p
+            for p in outputs
+            if p["name"] not in used
+            and compatible(p, need, facts=(*facts, *component["contract"]["post"]))
         ]
         if not choices:
             raise PlanError("interface_mismatch", f"No compatible output for {need['name']}")
@@ -353,12 +443,12 @@ def _port_state(port):
 
 def _conversion_paths(source, target, catalog, search, *, facts=()):
     """Find shortest, published directed conversion paths between two port contracts."""
-    queue = [(source, ())]
-    visited = {( _port_state(source), frozenset())}
+    queue = [(source, (), tuple(facts))]
+    visited = {(_port_state(source), frozenset(step[0]["id"] for step in ()), frozenset(_claim_facts(facts)))}
     solutions = []
     shortest = None
     while queue:
-        current, path = queue.pop(0)
+        current, path, established = queue.pop(0)
         if shortest is not None and len(path) >= shortest:
             continue
         for component in catalog.values():
@@ -368,33 +458,41 @@ def _conversion_paths(source, target, catalog, search, *, facts=()):
                 continue
             inputs = component["interface"]["inputs"]
             outputs = component["interface"]["outputs"]
+            if not _claim_facts(component["contract"]["pre"]) <= _claim_facts(established):
+                continue
             for input_port in inputs:
                 search.tick()
-                if not compatible(current, input_port, facts=facts):
+                if not compatible(current, input_port, facts=established):
+                    continue
+                try:
+                    bindings = _check_subject_bindings([(current, input_port)])
+                except PlanError:
                     continue
                 for output_port in outputs:
                     search.tick()
                     next_path = path + ((component, input_port["name"], output_port["name"]),)
-                    if compatible(output_port, target, facts=facts):
+                    from .semantics import bound_port
+
+                    effective_output = bound_port(output_port, bindings)
+                    next_facts = (*established, *component["contract"]["post"])
+                    if compatible(effective_output, target, facts=next_facts):
                         shortest = len(next_path)
                         solutions.append(next_path)
                     elif shortest is None:
                         key = (
-                            _port_state(output_port),
+                            _port_state(effective_output),
                             frozenset(step[0]["id"] for step in next_path),
+                            frozenset(_claim_facts(next_facts)),
                         )
                         if key not in visited:
                             visited.add(key)
-                            queue.append((output_port, next_path))
+                            queue.append((effective_output, next_path, next_facts))
         # Layered traversal keeps path length monotonic despite the list queue.
     unique = {}
     for path in solutions:
         signature = tuple((step[0]["id"], step[0]["version"], step[1], step[2]) for step in path)
         unique[signature] = path
-    if len(unique) > 1:
-        routes = [" -> ".join(step[0]["id"] for step in path) for path in unique.values()]
-        raise PlanError("ambiguity", "Multiple conversion routes: " + "; ".join(sorted(routes)))
-    return next(iter(unique.values()), ())
+    return tuple(unique.values())
 
 
 def _candidates(port, catalog, search=None, *, facts=()):
@@ -406,11 +504,12 @@ def _candidates(port, catalog, search=None, *, facts=()):
             for p in c["interface"]["outputs"]:
                 if search is not None:
                     search.tick()
-                if compatible(p, port, facts=facts):
+                output_facts = (*facts, *c["contract"]["post"])
+                if compatible(p, port, facts=output_facts):
                     yield c, p, ()
                 elif search is not None:
-                    path = _conversion_paths(p, port, catalog, search, facts=facts)
-                    if path:
+                    paths = _conversion_paths(p, port, catalog, search, facts=output_facts)
+                    for path in paths:
                         yield c, p, path
 
 
@@ -449,7 +548,7 @@ def _material_source(material):
         "provenance": {"ref": material["blob_ref"]},
         "vocabulary_refs": material.get("vocabulary_refs", []),
         "interface": {"inputs": [], "outputs": [material["port"]]},
-        "contract": {"pre": [], "post": [{"check_ref": "material.present"}]},
+        "contract": {"pre": [], "post": [{"check_ref": "urn:noema:check:material.present"}]},
         "effects": ["read"],
         "realizations": [
             {
@@ -474,6 +573,7 @@ def _usable_definition(component):
 def _adapt_route(
     route, output_name, path, catalog, materials, search, stack, *, facts=(), claims=()
 ):
+    established = (*facts, *claims)
     for adapter, input_name, adapter_output in path:
         source = route[0]
         route = _supply(
@@ -483,10 +583,11 @@ def _adapt_route(
             search,
             (*stack, (source["id"], source["version"])),
             forced_inputs={input_name: (route, output_name)},
-            facts=facts,
-            claims=claims,
+            facts=established,
+            claims=established,
         )
         output_name = adapter_output
+        established = (*established, *adapter["contract"]["post"])
     return route, output_name
 
 
@@ -500,6 +601,7 @@ def _supply(
     forced_inputs=None,
     facts=(),
     claims=(),
+    boundary_only=False,
 ):
     """Choose the shallowest fully supplied route; retain open input ports for handoff."""
     key = component["id"], component["version"]
@@ -520,18 +622,22 @@ def _supply(
         forced = forced_inputs.get(p["name"])
         if forced:
             previous_route, previous_output = forced
-            source_port = next(
-                item
-                for item in previous_route[0]["interface"]["outputs"]
-                if item["name"] == previous_output
-            )
+            source_port = _route_output(previous_route, previous_output)
             if not compatible(source_port, p, facts=facts):
                 raise MaterialMismatch(p["name"], _mismatch(source_port, p, facts=facts))
         material = None if forced else _material_for(p, materials, facts=facts)
         upstream = forced
-        if material is None:
+        if material is None and boundary_only:
+            named = materials.get(p["name"])
+            if isinstance(named, dict):
+                mismatch = _mismatch(named["port"], p, facts=facts)
+                if mismatch:
+                    raise MaterialMismatch(p["name"], mismatch)
+        if material is None and not boundary_only:
             suppliers = []
-            for producer, output, conversions in _candidates(p, catalog, search, facts=facts):
+            for producer, output, conversion_path in _candidates(
+                p, catalog, search, facts=facts
+            ):
                 if (producer["id"], producer["version"]) in (*stack, key):
                     continue
                 if any(
@@ -549,70 +655,100 @@ def _supply(
                         claims=component_facts,
                     )
                     output_name = output["name"]
-                    if conversions:
+                    if conversion_path:
                         sub, output_name = _adapt_route(
                             sub,
                             output_name,
-                            conversions,
+                            conversion_path,
                             catalog,
                             materials,
                             search,
                             (*stack, key),
                             facts=facts,
-                            claims=component_facts,
+                            claims=(*claims, *producer["contract"]["post"]),
                         )
                 except PlanError:
                     continue
-                suppliers.append((sub, output_name, len(conversions)))
+                suppliers.append(
+                    (
+                        sub,
+                        output_name,
+                        len(conversion_path),
+                        producer["id"],
+                        tuple(step[0]["id"] for step in conversion_path),
+                    )
+                )
             if not suppliers:
                 named = materials.get(p["name"])
                 if isinstance(named, dict):
                     mismatch = _mismatch(named["port"], p, facts=facts)
                     if mismatch:
                         raise MaterialMismatch(p["name"], mismatch)
+            named = materials.get(p["name"])
+            if isinstance(named, dict):
+                mismatch = _mismatch(named["port"], p, facts=facts)
+                if mismatch:
+                    named_source = _material_source(named)
+                    named_routes = [
+                        item
+                        for item in suppliers
+                        if named_source and item[3] == named_source["id"]
+                    ]
+                    if not named_routes:
+                        raise MaterialMismatch(p["name"], mismatch)
+                    suppliers = named_routes
             if suppliers:
                 best_cost = min(
-                    (len(_open_inputs(route)), conversion_cost)
-                    for route, _, conversion_cost in suppliers
+                    (
+                        len(_open_inputs(route)),
+                        conversion_cost,
+                        not any(
+                            realization["kind"] == "composite"
+                            for realization in route[0]["realizations"]
+                        ),
+                    )
+                    for route, _, conversion_cost, _, _ in suppliers
                 )
                 suppliers = [
                     item
                     for item in suppliers
-                    if (len(_open_inputs(item[0])), item[2]) == best_cost
+                    if (
+                        len(_open_inputs(item[0])),
+                        item[2],
+                        not any(
+                            realization["kind"] == "composite"
+                            for realization in item[0][0]["realizations"]
+                        ),
+                    )
+                    == best_cost
                 ]
                 # Different revisions of one concept are substitutable only
                 # after their contracts pass. Retain the newest usable revision.
                 providers = {}
-                for route, output_name, _ in suppliers:
+                for route, output_name, _, producer_id, conversion_ids in suppliers:
                     c = route[0]
-                    identifier = (c["id"], output_name)
+                    identifier = (producer_id, output_name, conversion_ids)
                     previous = providers.get(identifier)
                     version = tuple(map(int, c["version"].split(".")))
                     if previous is None or version > previous[0]:
                         providers[identifier] = (version, route, output_name)
                 if len(providers) > 1:
-                    names = ", ".join(sorted(f"{i}.{n}" for i, n in providers))
+                    names = ", ".join(sorted(f"{i}.{n} via {path}" for i, n, path in providers))
                     raise PlanError("ambiguity", f"Choose a producer for {p['name']}: {names}")
                 _, sub, output_name = next(iter(providers.values()))
                 upstream = sub, output_name
         needs.append((p, material, upstream))
-    from .semantics import bind_subjects
-
     subject_pairs = []
     for port, material, upstream in needs:
         source_port = None
         if material is not None:
             source_port = _material_port(material, materials)
         elif upstream:
-            source_port = next(
-                output
-                for output in upstream[0][0]["interface"]["outputs"]
-                if output["name"] == upstream[1]
-            )
+            source_port = _route_output(upstream[0], upstream[1])
         if source_port is not None:
             subject_pairs.append((source_port, port))
-    bind_subjects(subject_pairs, {})
-    return component, node, needs
+    bindings = _check_subject_bindings(subject_pairs)
+    return component, node, needs, bindings
 
 
 def _open_inputs(route):
@@ -645,9 +781,9 @@ def _material_port(ref, materials):
     return None
 
 
-def _freeze_route(route, catalog, goal, materials, *, facts=()):
+def _freeze_route(route, catalog, goal, materials, *, facts=(), vocabulary_refs=()):
     """A discovered chain uses the same composite representation as an authored one."""
-    component, root, needs = route
+    component, root, needs, bindings = route
     connections = []
     if not any(upstream for _, _, upstream in needs):
         root["inputs"] = {p["name"]: ref for p, ref, _ in needs if ref is not None}
@@ -671,7 +807,7 @@ def _freeze_route(route, catalog, goal, materials, *, facts=()):
     effects = set()
 
     def visit(item):
-        c, node, requirements = item
+        c, node, requirements, _ = item
         call = f"call_{len(children)}"
         children.append(pin(c, call, node["realization_id"]))
         effects.update(c["effects"])
@@ -680,11 +816,15 @@ def _freeze_route(route, catalog, goal, materials, *, facts=()):
             if upstream:
                 sub, output = upstream
                 source = visit(sub) + "." + output
-                source_port = next(
-                    p for p in sub[0]["interface"]["outputs"] if p["name"] == output
-                )
+                source_port = _route_output(sub, output)
                 connections.append(
-                    _connection(source, target, source_port, port, facts=facts)
+                    _connection(
+                        source,
+                        target,
+                        source_port,
+                        port,
+                        facts=(*facts, *sub[0]["contract"]["post"]),
+                    )
                 )
             else:
                 name = port["name"]
@@ -718,7 +858,7 @@ def _freeze_route(route, catalog, goal, materials, *, facts=()):
         edges.append({"from": f"{call}.{name}", "to": "$out." + name, "reason": "unify"})
     topology = {"id": "planned", "kind": "composite", "children": children, "edges": edges}
     wrapper = {
-        "schema": "noema.component/1",
+        "schema": "noema.component/2",
         "id": "ncap://local.plan/goal/p_" + digest(topology)[7:],
         "version": "1.0.0",
         "title": "Goal composition",
@@ -732,6 +872,7 @@ def _freeze_route(route, catalog, goal, materials, *, facts=()):
         "status": "draft",
         "license": "LicenseRef-ProjectLocal",
         "provenance": {"ref": digest(goal)},
+        "vocabulary_refs": sorted(set(vocabulary_refs)),
         "realizations": [topology],
     }
     # A submitted draft is kept project-local even when its inputs require
@@ -740,7 +881,7 @@ def _freeze_route(route, catalog, goal, materials, *, facts=()):
     draft_definitions = {}
 
     def collect_drafts(item):
-        current, _, requirements = item
+        current, _, requirements, _ = item
         if current["status"] == "draft":
             draft_definitions[current["id"], current["version"]] = current
             roots[current["id"], current["version"]] = current
@@ -822,7 +963,7 @@ def _join_choices(goal, catalog, search):
         if any(_claim_key(c) not in post for c in claims):
             continue
         yield {
-            "schema": "noema.component/1",
+            "schema": "noema.component/2",
             "id": "ncap://local.plan/goal/j_" + digest(topology)[7:],
             "version": "1.0.0",
             "title": "Goal outputs",
@@ -832,6 +973,13 @@ def _join_choices(goal, catalog, search):
             "contract": {"pre": list(pre.values()), "post": claims},
             "effects": sorted(effects),
             "provenance": {"ref": digest(goal)},
+            "vocabulary_refs": sorted(
+                {
+                    ref
+                    for child in {item["id"]: item for item, _, _ in selected}.values()
+                    for ref in child.get("vocabulary_refs", [])
+                }
+            ),
             "license": "LicenseRef-ProjectLocal",
             "realizations": [topology],
         }
@@ -868,7 +1016,7 @@ def plan(
             }
     _by_name(goal["outputs"], "name")
     materials = materials or {}
-    semantic_facts = (*semantic_facts, *goal.get("constraints", []))
+    semantic_facts = tuple(semantic_facts)
     search = _Budget(budget or {})
     catalog = dict(catalog)
     for material in materials.values():
@@ -943,7 +1091,10 @@ def plan(
         for c in choices:
             search.tick()
             if component is None and not all(
-                any(compatible(p, need, facts=semantic_facts) for p in c["interface"]["outputs"])
+                any(
+                    compatible(p, need, facts=(*semantic_facts, *c["contract"]["post"]))
+                    for p in c["interface"]["outputs"]
+                )
                 for need in goal["outputs"]
             ):
                 continue
@@ -957,10 +1108,25 @@ def plan(
                     (),
                     facts=semantic_facts,
                     claims=goal.get("constraints", []),
+                    boundary_only=component is not None,
                 )
                 missing = _open_inputs(route)
                 root, definitions, connections = _freeze_route(
-                    route, catalog, goal, materials, facts=semantic_facts
+                    route,
+                    catalog,
+                    goal,
+                    materials,
+                    facts=semantic_facts,
+                    vocabulary_refs=(
+                        *goal.get("vocabulary_refs", []),
+                        *c.get("vocabulary_refs", []),
+                        *(
+                            ref
+                            for item in materials.values()
+                            if isinstance(item, dict)
+                            for ref in item.get("vocabulary_refs", [])
+                        ),
+                    ),
                 )
                 for required in goal["outputs"]:
                     output = next(
@@ -974,7 +1140,7 @@ def plan(
                             "goal." + required["name"],
                             output,
                             required,
-                            facts=semantic_facts,
+                            facts=(*semantic_facts, *c["contract"]["post"]),
                         )
                     )
             except PlanError as e:

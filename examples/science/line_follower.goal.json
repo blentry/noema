@@ -10,7 +10,7 @@
   ],
   "acceptance": [
     {
-      "check_ref": "control.line_follower",
+      "check_ref": "urn:noema:check:control.line_follower",
       "evidence_kind": "simulation",
       "min_grade": 2
     }

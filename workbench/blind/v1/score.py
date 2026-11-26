@@ -152,7 +152,7 @@ def _jobs(calls, spec):
                 jobs[payload["execution_ref"]]["delivery_times"].append(i)
         elif action == "inspect":
             projection = msg["projection"]
-            ref = payload.get("subject_ref" if projection == "trace" else "execution_ref")
+            ref = payload.get("execution_ref" if projection == "trace" else "execution_ref")
             if ref not in jobs or ref != result.get("execution_ref", ref):
                 continue
             if projection == "trace" and result.get("trace", {}).get("step_id") == "root":

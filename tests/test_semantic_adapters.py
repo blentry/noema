@@ -1,11 +1,16 @@
 """Value conversions are visible, budgeted Component routes."""
 
 import unittest
+from copy import deepcopy
+from tempfile import TemporaryDirectory
 
 from kernal.planner import plan
+from kernal.science.vocabularies import domain_package
 from kernal.science.transforms import transform_definitions
-from kernal.science.vocabularies import QUANTITY, TYPE
-from kernal.store import digest
+from kernal.science.vocabularies import LOCAL_QUANTITY, QUANTITY, TYPE
+from kernal.store import Store, digest
+from kernal.vocabulary import register_package, standard_package
+from kernal import semantics
 
 
 SAMPLE = "urn:project:sample:water-1"
@@ -22,7 +27,7 @@ def value_port(name, kind, direction, *, quantity=None, unit=None, role=None, su
         "fields": {"/value": {"value": "number"}},
     }
     if quantity:
-        result["quantity_kind"] = QUANTITY + quantity
+        result["quantity_kind"] = quantity if quantity.startswith("urn:") else QUANTITY + quantity
     if unit:
         result["unit"] = unit
     if role:
@@ -52,7 +57,96 @@ def target(component):
     }
 
 
+def component(identifier, inputs, outputs, post):
+    return {
+        "schema": "noema.component/2",
+        "id": "ncap://test.local/semantic/" + identifier,
+        "version": "1.0.0",
+        "title": identifier,
+        "summary": identifier,
+        "status": "published",
+        "license": "LicenseRef-Local",
+        "provenance": {"ref": digest(identifier)},
+        "vocabulary_refs": [],
+        "interface": {"inputs": inputs, "outputs": outputs},
+        "contract": {"pre": [], "post": [{"check_ref": post}]},
+        "effects": ["pure"],
+        "realizations": [
+            {
+                "kind": "bound",
+                "id": "python",
+                "binding": {"type": "python", "function": "run"},
+                "executor_digest": digest(identifier + " source"),
+                "checked_by": [digest(identifier + " publication")],
+            }
+        ],
+    }
+
+
 class SemanticAdapterPlanning(unittest.TestCase):
+    def setUp(self):
+        self.directory = TemporaryDirectory()
+        self.store = Store(self.directory.name)
+        self.standard_ref = register_package(self.store, standard_package(self.store))
+        self.domain_ref = register_package(
+            self.store, domain_package(dependencies=[self.standard_ref])
+        )
+        self.mapping_vocabulary_ref = register_package(
+            self.store,
+            {
+                "schema": "noema.package/2",
+                "id": "urn:test:vocabulary:conditional",
+                "version": "1.0.0",
+                "dependencies": [self.domain_ref],
+                "vocabulary": {
+                    "prefixes": {},
+                    "terms": [
+                        {
+                            "id": "urn:test:type:source_reading",
+                            "kind": "artifact_type",
+                            "label": "Source reading",
+                            "definition": "A locally calibrated source reading.",
+                            "encoding": "json",
+                        },
+                        {
+                            "id": "urn:test:type:qualified_reading",
+                            "kind": "artifact_type",
+                            "label": "Qualified reading",
+                            "definition": "A reading satisfying calibration qualification.",
+                            "encoding": "json",
+                        },
+                    ],
+                    "mappings": [
+                        {
+                            "source": "urn:test:type:source_reading",
+                            "target": "urn:test:type:qualified_reading",
+                            "relation": "refines",
+                            "basis": "Only after the source calibration check passes.",
+                            "requires": [{"check_ref": "urn:test:check:calibration_valid"}],
+                        }
+                    ],
+                },
+            },
+        )
+        self.vocabulary_refs = [
+            self.standard_ref,
+            self.domain_ref,
+            self.mapping_vocabulary_ref,
+        ]
+
+    def tearDown(self):
+        self.store.close()
+        self.directory.cleanup()
+
+    def solve(self, goal, catalog, materials):
+        with semantics.use(self.store, self.store.snapshot(), self.vocabulary_refs):
+            return plan(
+                goal,
+                catalog,
+                materials,
+                semantic_facts=(),
+            )
+
     def test_temperature_point_and_difference_use_distinct_affine_rules(self):
         point = BY_NAME["celsius_point_to_kelvin"]
         point_goal = target(point)
@@ -65,7 +159,7 @@ class SemanticAdapterPlanning(unittest.TestCase):
             role="point",
             subject={"instance": SAMPLE},
         )
-        point_plan = plan(
+        point_plan = self.solve(
             point_goal,
             {(component["id"], component["version"]): component for component in COMPONENTS},
             {"value": material("reading", celsius_point)},
@@ -86,7 +180,7 @@ class SemanticAdapterPlanning(unittest.TestCase):
             role="difference",
             subject={"instance": SAMPLE},
         )
-        difference_plan = plan(
+        difference_plan = self.solve(
             difference_goal,
             {(component["id"], component["version"]): component for component in COMPONENTS},
             {"value": material("reading", celsius_difference)},
@@ -105,12 +199,139 @@ class SemanticAdapterPlanning(unittest.TestCase):
             role="point",
             subject={"instance": SAMPLE},
         )
-        result = plan(
+        result = self.solve(
             target(difference),
             {(component["id"], component["version"]): component for component in COMPONENTS},
             {"value": material("reading", celsius_point)},
         )
         self.assertIn(result["gaps"][0]["kind"], {"interface_mismatch", "missing_capability"})
+
+    def test_planner_inserts_value_converter_between_material_and_consumer(self):
+        consumer = component(
+            "thermal_consumer",
+            [
+                value_port(
+                    "temperature",
+                    "temperature",
+                    "in",
+                    quantity="Temperature",
+                    unit="K",
+                    role="point",
+                    subject={"instance": SAMPLE},
+                )
+            ],
+            [{"name": "report", "type": TYPE + "water_loop_report", "direction": "out"}],
+            "urn:noema:check:thermal.accepted",
+        )
+        celsius = value_port(
+            "reading",
+            "temperature",
+            "out",
+            quantity="Temperature",
+            unit="Cel",
+            role="point",
+            subject={"instance": SAMPLE},
+        )
+        definitions = [*COMPONENTS, consumer]
+        result = self.solve(
+            target(consumer),
+            {(item["id"], item["version"]): item for item in definitions},
+            {"temperature": material("temperature", celsius)},
+        )
+        self.assertEqual("planned", result["status"], result)
+        self.assertEqual("composite", result["root"]["kind"])
+        child_ids = [item["id"] for item in result["root"]["children"]]
+        self.assertIn(BY_NAME["celsius_point_to_kelvin"]["id"], child_ids)
+        self.assertEqual(3, len(result["connections"]))
+
+    def test_two_equally_valid_converters_are_reported_as_ambiguous(self):
+        consumer = component(
+            "ambiguous_thermal_consumer",
+            [
+                value_port(
+                    "temperature", "temperature", "in", quantity="Temperature", unit="K",
+                    role="point", subject={"instance": SAMPLE},
+                )
+            ],
+            [{"name": "report", "type": TYPE + "water_loop_report", "direction": "out"}],
+            "urn:noema:check:thermal.accepted",
+        )
+        alternate = deepcopy(BY_NAME["celsius_point_to_kelvin"])
+        alternate["id"] = "ncap://test.local/conversion/alternate_celsius_point"
+        alternate["title"] = "Alternate Celsius point conversion"
+        source = value_port(
+            "reading", "temperature", "out", quantity="Temperature", unit="Cel",
+            role="point", subject={"instance": SAMPLE},
+        )
+        catalog = [*COMPONENTS, alternate, consumer]
+        result = self.solve(
+            target(consumer),
+            {(item["id"], item["version"]): item for item in catalog},
+            {"temperature": material("temperature", source)},
+        )
+        self.assertEqual("ambiguity", result["gaps"][0]["kind"], result)
+
+    def test_conversion_search_reports_budget_exhaustion(self):
+        consumer = component(
+            "bounded_thermal_consumer",
+            [
+                value_port(
+                    "temperature", "temperature", "in", quantity="Temperature", unit="K",
+                    role="point", subject={"instance": SAMPLE},
+                )
+            ],
+            [{"name": "report", "type": TYPE + "water_loop_report", "direction": "out"}],
+            "urn:noema:check:thermal.accepted",
+        )
+        source = value_port(
+            "reading", "temperature", "out", quantity="Temperature", unit="Cel",
+            role="point", subject={"instance": SAMPLE},
+        )
+        with semantics.use(self.store, self.store.snapshot(), self.vocabulary_refs):
+            result = plan(
+                target(consumer),
+                {
+                    **{(item["id"], item["version"]): item for item in COMPONENTS},
+                    (consumer["id"], consumer["version"]): consumer,
+                },
+                {"temperature": material("temperature", source)},
+                budget={"expansions": 1, "wall_ms": 10000},
+            )
+        self.assertEqual("unknown", result["status"], result)
+        self.assertEqual("budget_shortfall", result["gaps"][0]["kind"])
+
+    def test_conditional_type_mapping_needs_a_selected_producer_guarantee(self):
+        source = component(
+            "conditional_source",
+            [],
+            [{"name": "reading", "type": "urn:test:type:source_reading", "direction": "out"}],
+            "urn:test:check:unqualified",
+        )
+        target_component = component(
+            "conditional_sink",
+            [{"name": "reading", "type": "urn:test:type:qualified_reading", "direction": "in"}],
+            [{"name": "report", "type": TYPE + "water_loop_report", "direction": "out"}],
+            "urn:test:check:customer_accepted",
+        )
+        target_component["contract"]["post"].append(
+            {"check_ref": "urn:test:check:calibration_valid"}
+        )
+        request = target(target_component)
+        request["constraints"] = [{"check_ref": "urn:test:check:calibration_valid"}]
+        catalog = {
+            (item["id"], item["version"]): item
+            for item in (source, target_component)
+        }
+        pending = self.solve(request, catalog, {})
+        self.assertNotEqual("planned", pending["status"], pending)
+
+        source["contract"]["post"].append(
+            {"check_ref": "urn:test:check:calibration_valid"}
+        )
+        ready = self.solve(request, catalog, {})
+        self.assertEqual("planned", ready["status"], ready)
+        witness = ready["connections"][0]["witness"]["relations"]["type"]["path"]
+        self.assertEqual("refines", witness[0]["relation"], witness)
 
     def test_mass_basis_conversion_hands_off_missing_solution_mass(self):
         converter = BY_NAME["molality_to_solution_basis"]
@@ -121,7 +342,7 @@ class SemanticAdapterPlanning(unittest.TestCase):
                     "molality",
                     "calcium_molality",
                     "out",
-                    quantity="AmountOfSubstancePerMass",
+                    quantity=LOCAL_QUANTITY + "molality",
                     unit="mmol.kg-1",
                     subject={"instance": SAMPLE},
                 ),
@@ -134,7 +355,7 @@ class SemanticAdapterPlanning(unittest.TestCase):
                 ),
             ),
         }
-        result = plan(
+        result = self.solve(
             target(converter),
             {(item["id"], item["version"]): item for item in COMPONENTS},
             materials,
