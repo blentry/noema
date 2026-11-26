@@ -135,20 +135,27 @@ def discover(store, mode, payload, page_size):
         available.append(material["port"])
     visible = {r["ref"]: r for r in rows}
     query = "SELECT i.* FROM component_index AS i"
-    params = []
-    if "output_type" in payload:
-        query += " JOIN output_index AS o ON o.ref=i.ref WHERE o.type=?"
-        params.append(payload["output_type"])
     ranked = []
-    for indexed in store.db.execute(query, params):
+    from . import semantics
+
+    for indexed in store.db.execute(query):
         ref = indexed["ref"]
         if ref not in visible:
+            continue
+        component = store.get(ref)
+        semantics.pin_ports(
+            [*component["interface"]["inputs"], *component["interface"]["outputs"]],
+            component.get("vocabulary_refs"),
+        )
+        if "output_type" in payload and not any(
+            semantics.type_accepts(port["type"], payload["output_type"])
+            for port in component["interface"]["outputs"]
+        ):
             continue
         category = indexed["category"]
         if "category" in payload and category != payload["category"]:
             continue
-        if payload.get("category_hints") and category not in payload["category_hints"]:
-            continue
+        category_rank = 0 if category in payload.get("category_hints", []) else 1
         # Rank in the pinned result set. Scores from an evolving FTS corpus would move
         # existing hits between pages when an unrelated document is published.
         rank = 1 if ref in lexical else None
@@ -166,7 +173,7 @@ def discover(store, mode, payload, page_size):
             continue
         name = visible[ref]["id"]
         version = tuple(-int(v) for v in indexed["version"].split("."))
-        ranked.append(((-matched, -indexed["composite"], rank or float("inf"), name, version), ref))
+        ranked.append(((-matched, -indexed["composite"], category_rank, rank or float("inf"), name, version), ref))
     ranked.sort()
     result["cards"] = []
     for _, ref in paged(ranked):

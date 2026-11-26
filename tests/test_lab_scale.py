@@ -4,9 +4,12 @@ import importlib.util
 import json
 import shutil
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 from kernal.planner import compatible
+from kernal.science.vocabularies import TYPE
+from tests.vocabulary_fixtures import register
 from workbench import environment
 from workbench.components import scale
 
@@ -27,6 +30,9 @@ class CantileverScaleTests(unittest.TestCase):
         missing += [x for x in ("cadquery", "gmsh") if importlib.util.find_spec(x) is None]
         if missing:
             raise unittest.SkipTest("Lab dependencies absent: " + ", ".join(missing))
+        cls.vocabulary_directory = TemporaryDirectory()
+        cls.addClassCleanup(cls.vocabulary_directory.cleanup)
+        register(Path(cls.vocabulary_directory.name) / "workspace", artifacts=("load",))
         cls.geometry = scale.geometry({"beam": BEAM}, {})
         cls.meshes = scale.mesh({"beam": BEAM, **cls.geometry}, {})
         cls.bending = scale.deformation({"beam": BEAM, "loads": LOADS, **cls.meshes}, {})
@@ -114,8 +120,20 @@ class CantileverScaleTests(unittest.TestCase):
     def test_cross_domain_units_do_not_connect_by_name(self):
         self.assertFalse(
             compatible(
-                {"name": "load", "type": "load", "direction": "out", "unit": "m"},
-                {"name": "load", "type": "load", "direction": "in", "unit": "kg"},
+                {
+                    "name": "load",
+                    "type": TYPE + "load",
+                    "direction": "out",
+                    "unit": "m",
+                    "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+                },
+                {
+                    "name": "load",
+                    "type": TYPE + "load",
+                    "direction": "in",
+                    "unit": "kg",
+                    "quantity_kind": "http://qudt.org/vocab/quantitykind/Mass",
+                },
             )
         )
 

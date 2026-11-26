@@ -3,9 +3,9 @@
   "outputs": [
     {
       "name": "report",
-      "type": "cartpole_report",
+      "type": "urn:noema:type:cartpole_report",
       "direction": "out",
-      "subject_ref": "cartpole"
+      "subject": {"type": "urn:noema:subject:cartpole"}
     }
   ],
   "acceptance": [

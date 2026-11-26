@@ -1,19 +1,45 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://noema.local/schemas/noema.package/1",
-  "title": "Pinned package with integration test",
+  "$id": "https://noema.local/schemas/noema.package/2",
+  "title": "Version-pinned component and vocabulary package",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "schema",
-    "pins",
-    "set_test",
-    "created_at"
-  ],
+  "required": ["schema"],
   "properties": {
-    "schema": {
-      "const": "noema.package/1"
+    "schema": {"const": "noema.package/2"},
+    "id": {"type": "string", "minLength": 1},
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
     },
+    "dependencies": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/ref"}
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["iri", "revision", "blob_ref"],
+      "properties": {
+        "iri": {"$ref": "#/$defs/iri"},
+        "revision": {"type": "string", "minLength": 1},
+        "blob_ref": {"$ref": "#/$defs/ref"},
+        "license": {"type": "string", "minLength": 1},
+        "terms": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/iri"},
+          "uniqueItems": true
+        },
+        "files": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "uniqueItems": true
+        }
+      }
+    },
+    "vocabulary": {"$ref": "https://noema.local/schemas/noema.vocabulary/1"},
     "pins": {
       "type": "array",
       "minItems": 1,
@@ -21,40 +47,45 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "id",
-          "version",
-          "digest"
-        ],
+        "required": ["id", "version", "digest"],
         "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^ncap://[^\\s]+$"
-          },
+          "id": {"type": "string", "pattern": "^ncap://[^\\s]+$"},
           "version": {
             "type": "string",
             "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
           },
-          "digest": {
-            "type": "string",
-            "pattern": "^sha256:[0-9a-f]{64}$"
-          }
+          "digest": {"$ref": "#/$defs/ref"}
         }
       }
     },
-    "set_test": {
-      "$ref": "https://noema.local/schemas/goal.schema.json#/$defs/criterion"
-    },
-    "created_at": {
-      "type": "string",
-      "format": "date-time"
-    },
+    "set_test": {"$ref": "https://noema.local/schemas/goal.schema.json#/$defs/criterion"},
+    "created_at": {"type": "string", "format": "date-time"},
     "methods": {
       "type": "array",
       "uniqueItems": true,
-      "items": {
-        "$ref": "https://noema.local/schemas/method.schema.json"
-      }
+      "items": {"$ref": "https://noema.local/schemas/method.schema.json"}
+    }
+  },
+  "allOf": [
+    {
+      "if": {"required": ["vocabulary"]},
+      "then": {"required": ["id", "version"]}
+    }
+  ],
+  "anyOf": [
+    {"required": ["vocabulary"]},
+    {"required": ["pins"]},
+    {"required": ["methods"]}
+  ],
+  "$defs": {
+    "ref": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "iri": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s]+$"
     }
   }
 }

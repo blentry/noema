@@ -3,45 +3,349 @@
   "$id": "https://noema.local/schemas/port.schema.json",
   "title": "Typed artifact or engineering port",
   "type": "object",
-  "required": ["name", "direction", "type"],
+  "required": [
+    "name",
+    "direction",
+    "type"
+  ],
   "additionalProperties": false,
   "properties": {
-    "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
-    "direction": {"enum": ["in", "out"]},
-    "type": {"$ref": "#/$defs/key"},
-    "resource": {"enum": ["information", "consumable", "exclusive"]},
-    "subject_ref": {"$ref": "#/$defs/key"},
-    "property_ref": {"$ref": "#/$defs/key"},
-    "quantity_kind": {"$ref": "#/$defs/key"},
-    "unit": {"type": "string", "minLength": 1},
-    "role": {"enum": ["point", "difference", "rate", "level"]},
-    "frame_ref": {"$ref": "#/$defs/key"},
-    "positive_direction": {"$ref": "#/$defs/key"},
-    "possible_output": {"$ref": "#/$defs/interval"},
-    "tolerated_input": {"$ref": "#/$defs/interval"},
-    "sampling_period_s": {"$ref": "#/$defs/exact"},
-    "environment_ref": {"$ref": "#/$defs/key"},
-    "protocol_ref": {"$ref": "#/$defs/key"},
-    "geometry_ref": {"$ref": "#/$defs/key"},
-    "tolerance_ref": {"$ref": "#/$defs/key"}
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "direction": {
+      "enum": [
+        "in",
+        "out"
+      ]
+    },
+    "type": {
+      "$ref": "#/$defs/key"
+    },
+    "resource": {
+      "enum": [
+        "information",
+        "consumable",
+        "exclusive"
+      ]
+    },
+    "property_ref": {
+      "$ref": "#/$defs/key"
+    },
+    "quantity_kind": {
+      "$ref": "#/$defs/key"
+    },
+    "unit": {
+      "type": "string",
+      "minLength": 1
+    },
+    "role": {
+      "enum": [
+        "point",
+        "difference",
+        "rate",
+        "level"
+      ]
+    },
+    "frame_ref": {
+      "$ref": "#/$defs/key"
+    },
+    "positive_direction": {
+      "$ref": "#/$defs/key"
+    },
+    "possible_output": {
+      "$ref": "#/$defs/interval"
+    },
+    "tolerated_input": {
+      "$ref": "#/$defs/interval"
+    },
+    "sampling_period_s": {
+      "$ref": "#/$defs/exact"
+    },
+    "environment_ref": {
+      "$ref": "#/$defs/key"
+    },
+    "protocol_ref": {
+      "$ref": "#/$defs/key"
+    },
+    "geometry_ref": {
+      "$ref": "#/$defs/key"
+    },
+    "tolerance_ref": {
+      "$ref": "#/$defs/key"
+    },
+    "subject": {
+      "$ref": "#/$defs/subject"
+    },
+    "fields": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^(?:/(?:[^~/]|~[01])*)+$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/field"
+      }
+    }
   },
   "allOf": [
-    {"if": {"properties": {"direction": {"const": "in"}}}, "then": {"not": {"required": ["possible_output"]}}},
-    {"if": {"properties": {"direction": {"const": "out"}}}, "then": {"not": {"required": ["tolerated_input"]}}}
+    {
+      "if": {
+        "properties": {
+          "direction": {
+            "const": "in"
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "possible_output"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "direction": {
+            "const": "out"
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "tolerated_input"
+          ]
+        }
+      }
+    }
   ],
   "dependentRequired": {
-    "possible_output": ["unit", "quantity_kind"],
-    "tolerated_input": ["unit", "quantity_kind"],
-    "positive_direction": ["frame_ref"]
+    "possible_output": [
+      "unit",
+      "quantity_kind"
+    ],
+    "tolerated_input": [
+      "unit",
+      "quantity_kind"
+    ],
+    "positive_direction": [
+      "frame_ref"
+    ]
   },
   "$defs": {
-    "key": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_./:@#-]*$"},
-    "exact": {"type": "string", "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+|/[1-9][0-9]*)?$"},
-    "interval": {
-      "type": "object", "required": ["min", "max"], "additionalProperties": false,
-      "properties": {"min": {"$ref": "#/$defs/exact"}, "max": {"$ref": "#/$defs/exact"}}
+    "key": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s]+$"
     },
-    "input": {"allOf": [{"$ref": "#"}, {"properties": {"direction": {"const": "in"}}}]},
-    "output": {"allOf": [{"$ref": "#"}, {"properties": {"direction": {"const": "out"}}}]}
+    "exact": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+|/[1-9][0-9]*)?$"
+    },
+    "interval": {
+      "type": "object",
+      "required": [
+        "min",
+        "max"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "min": {
+          "$ref": "#/$defs/exact"
+        },
+        "max": {
+          "$ref": "#/$defs/exact"
+        }
+      }
+    },
+    "input": {
+      "allOf": [
+        {
+          "$ref": "#"
+        },
+        {
+          "properties": {
+            "direction": {
+              "const": "in"
+            }
+          }
+        }
+      ]
+    },
+    "output": {
+      "allOf": [
+        {
+          "$ref": "#"
+        },
+        {
+          "properties": {
+            "direction": {
+              "const": "out"
+            }
+          }
+        }
+      ]
+    },
+    "subject": {
+      "type": "object",
+      "properties": {
+        "instance": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s]+$"
+        },
+        "resource": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s]+$"
+        },
+        "bind": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "type": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s]+$"
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "instance"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "resource"
+                ]
+              },
+              {
+                "required": [
+                  "bind"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "resource"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "instance"
+                ]
+              },
+              {
+                "required": [
+                  "bind"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "bind"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "instance"
+                ]
+              },
+              {
+                "required": [
+                  "resource"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "type"
+          ],
+          "maxProperties": 1
+        }
+      ]
+    },
+    "field": {
+      "type": "object",
+      "properties": {
+        "quantity_kind": {
+          "$ref": "#/$defs/key"
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "enum": [
+            "point",
+            "difference",
+            "rate",
+            "level"
+          ]
+        },
+        "property_ref": {
+          "$ref": "#/$defs/key"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "frame_ref": {
+          "$ref": "#/$defs/key"
+        },
+        "positive_direction": {
+          "$ref": "#/$defs/key"
+        },
+        "possible_output": {
+          "$ref": "#/$defs/interval"
+        },
+        "tolerated_input": {
+          "$ref": "#/$defs/interval"
+        },
+        "value": {
+          "enum": [
+            "number",
+            "integer",
+            "string",
+            "boolean",
+            "object",
+            "array"
+          ]
+        },
+        "bind": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "type": {
+          "$ref": "#/$defs/key"
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "minProperties": 1,
+      "dependentRequired": {
+        "possible_output": [
+          "unit",
+          "quantity_kind"
+        ],
+        "tolerated_input": [
+          "unit",
+          "quantity_kind"
+        ],
+        "positive_direction": [
+          "frame_ref"
+        ]
+      }
+    }
   }
 }

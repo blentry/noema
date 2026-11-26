@@ -33,7 +33,10 @@ async def prepare(directory, actor, model, calibrate):
         # Bootstrap and grading are operator work, outside the participant's call log.
         async with connect("mcp", site, ROOT / ".venv/bin") as client:
             submitted = await client.request(
-                "submit", {"file": str(env_file), "port": port("env", "tool_versions", "out")}
+                "submit", {
+                    "file": str(env_file),
+                    "port": port("env", "urn:noema:type:tool_versions", "out"),
+                }
             )
             registry, systems = {}, {}
             for system in ("water", "scale"):

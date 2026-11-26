@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://noema.local/schemas/noema.term/1",
+  "title": "Versioned semantic term",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "kind", "label", "definition"],
+  "properties": {
+    "id": {"$ref": "#/$defs/iri"},
+    "kind": {
+      "enum": [
+        "artifact_type", "resource", "quantity_kind", "unit", "concept",
+        "subject_type", "property", "frame", "direction", "environment",
+        "protocol", "geometry", "tolerance"
+      ]
+    },
+    "label": {"type": "string", "minLength": 1},
+    "definition": {"type": "string", "minLength": 1},
+    "example": {"type": "string", "minLength": 1},
+    "aliases": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$"
+      },
+      "additionalProperties": {
+        "type": "array",
+        "items": {"type": "string", "minLength": 1},
+        "uniqueItems": true
+      }
+    },
+    "source": {"$ref": "#/$defs/iri"},
+    "code": {"type": "string", "minLength": 1},
+    "codes": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "uniqueItems": true
+    },
+    "encoding": {"enum": ["json", "bytes"]},
+    "quantity_kinds": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/iri"}
+    },
+    "dimension": {"type": "string", "minLength": 1},
+    "scale": {"$ref": "#/$defs/exact"},
+    "offset": {"$ref": "#/$defs/exact"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"kind": {"const": "unit"}}, "required": ["kind"]},
+      "then": {
+        "required": ["code", "codes", "dimension", "scale", "offset", "quantity_kinds"],
+        "properties": {"quantity_kinds": {"minItems": 1}}
+      }
+    },
+    {
+      "if": {"properties": {"kind": {"const": "artifact_type"}}, "required": ["kind"]},
+      "then": {"required": ["encoding"]}
+    },
+    {
+      "if": {"properties": {"kind": {"const": "quantity_kind"}}, "required": ["kind"]},
+      "then": {"required": ["dimension"]}
+    }
+  ],
+  "$defs": {
+    "iri": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s]+$"
+    },
+    "exact": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]*)(?:\\.[0-9]+|/[1-9][0-9]*)?$"
+    }
+  }
+}

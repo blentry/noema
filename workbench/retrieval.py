@@ -39,7 +39,7 @@ async def _search(client, query, output_type=None):
 
 def _decoy(root, scenario, label, script_ref, inputs, outputs):
     return {
-        "schema": "noema.component/1",
+        "schema": "noema.component/2",
         "id": f"ncap://bench.local/probes/{scenario}_{label}",
         "status": "draft",
         "version": "1.0.0",
@@ -88,10 +88,13 @@ async def probe(client, scenario_id, root_definition, goal, material_refs):
     query = PARAPHRASES[scenario_id]
     root_ref = digest(root_definition)
     (output,) = goal["outputs"]
-    if not output.get("subject_ref"):
+    if not output.get("subject"):
         raise ValueError("The probe requires an explicit physical subject on the Goal")
-    original_unit = next(p for p in root_definition["interface"]["inputs"] if "unit" in p)
-    altered_unit = "m" if original_unit["unit"] != "m" else "mm"
+    original_port = next(
+        p for p in root_definition["interface"]["inputs"] if p.get("fields")
+    )
+    field_name, original_facet = next(iter(original_port["fields"].items()))
+    altered_unit = "m" if original_facet["unit"] != "m" else "mm"
     records = {}
     start = client.calls
 
@@ -110,7 +113,11 @@ async def probe(client, scenario_id, root_definition, goal, material_refs):
         "submit",
         {
             "file": str(script),
-            "port": {"direction": "out", "type": "python_source", "name": "source"},
+            "port": {
+                "direction": "out",
+                "type": "urn:noema:type:python_source",
+                "name": "source",
+            },
         },
     )
     ref = source["blob_ref"]
@@ -122,14 +129,22 @@ async def probe(client, scenario_id, root_definition, goal, material_refs):
             "wrong_subject",
             ref,
             [],
-            [dict(output, subject_ref="workbench.unrelated_system")],
+            [
+                dict(
+                    output,
+                    subject={"instance": "urn:noema:instance:unrelated-system"},
+                )
+            ],
         ),
         "wrong_unit": _decoy(
             root_definition,
             scenario_id,
             "wrong_unit",
             ref,
-            [dict(original_unit, unit=altered_unit)],
+            [dict(original_port, fields={
+                **original_port["fields"],
+                field_name: dict(original_facet, unit=altered_unit),
+            })],
             [output],
         ),
     }
@@ -182,7 +197,33 @@ async def probe(client, scenario_id, root_definition, goal, material_refs):
                     f"{scenario_id}: misleading {name} was not rejected: {plans[name]}"
                 )
         # Control query really lacks a producer; it has a different expected verdict.
-        absent = dict(goal, outputs=[dict(output, type=f"unavailable_{scenario_id}_certificate")])
+        absent_type = f"urn:noema:type:unavailable_{scenario_id}_certificate"
+        await client.request(
+            "register",
+            {
+                "package": {
+                    "schema": "noema.package/2",
+                    "id": f"urn:noema:probe-vocabulary:{scenario_id}",
+                    "version": "1.0.0",
+                    "vocabulary": {
+                        "prefixes": {},
+                        "terms": [
+                            {
+                                "id": absent_type,
+                                "kind": "artifact_type",
+                                "label": f"Unavailable {scenario_id} certificate",
+                                "definition": "A declared test output with no registered producer.",
+                                "example": "The absence control for this retrieval scenario.",
+                                "encoding": "json",
+                            }
+                        ],
+                        "mappings": [],
+                    },
+                }
+            },
+            mode="package",
+        )
+        absent = dict(goal, outputs=[dict(output, type=absent_type)])
         missing = await _plan(client, absent, material_refs)
         if (
             missing["status"] != "blocked"

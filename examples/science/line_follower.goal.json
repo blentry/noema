@@ -3,9 +3,9 @@
   "outputs": [
     {
       "name": "report",
-      "type": "line_follower_report",
+      "type": "urn:noema:type:line_follower_report",
       "direction": "out",
-      "subject_ref": "line_follower"
+      "subject": {"type": "urn:noema:subject:line_follower"}
     }
   ],
   "acceptance": [

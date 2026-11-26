@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://noema.local/schemas/noema.vocabulary/1",
+  "title": "Versioned vocabulary package payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["terms"],
+  "properties": {
+    "prefixes": {
+      "type": "object",
+      "propertyNames": {"pattern": "^[A-Za-z][A-Za-z0-9_-]*$"},
+      "additionalProperties": {
+        "type": "string",
+        "format": "uri",
+        "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s]*$"
+      }
+    },
+    "terms": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "https://noema.local/schemas/noema.term/1"}
+    },
+    "mappings": {
+      "type": "array",
+      "items": {"$ref": "https://noema.local/schemas/noema.mapping/1"},
+      "uniqueItems": true
+    }
+  }
+}

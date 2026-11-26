@@ -8,6 +8,7 @@ import unittest
 
 from kernal.api import dispatch
 from kernal.store import digest
+from tests.vocabulary_fixtures import ARTIFACTS, TYPE, register
 
 
 class LocalProtocolTests(unittest.TestCase):
@@ -16,6 +17,7 @@ class LocalProtocolTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.base = Path(self.temp.name)
         self.workspace = self.base / "workspace"
+        register(self.workspace, artifacts=ARTIFACTS)
 
     def call(self, action, payload, *, mode=None, projection=None, key=None, **extra):
         message = dict(action=action, payload=payload, **extra)
@@ -39,13 +41,13 @@ class LocalProtocolTests(unittest.TestCase):
             "submit",
             {
                 "file": source.name,
-                "port": {"name": "code", "direction": "out", "type": "python_source"},
+                "port": {"name": "code", "direction": "out", "type": TYPE + "python_source"},
             },
         )
         checked = {"check_ref": "output.present", "parameters": {"port": "width"}}
-        port = {"name": "width", "type": "measured_width", "direction": "out"}
+        port = {"name": "width", "type": TYPE + "measured_width", "direction": "out"}
         draft = {
-            "schema": "noema.component/1",
+            "schema": "noema.component/2",
             "id": "ncap://personal.lab/geometry/width",
             "version": "1.0.0",
             "title": "Measure width",
@@ -84,12 +86,12 @@ class LocalProtocolTests(unittest.TestCase):
         )
         self.assertEqual(
             self.result(
-                "discover", {"registry_key": old, "output_type": "measured_width"}, mode="search"
+                "discover", {"registry_key": old, "output_type": TYPE + "measured_width"}, mode="search"
             )["cards"],
             [],
         )
         (card,) = self.result(
-            "discover", {"query": "width", "output_type": "measured_width"}, mode="search"
+            "discover", {"query": "width", "output_type": TYPE + "measured_width"}, mode="search"
         )["cards"]
         self.assertEqual(card["ref"], first["component_ref"])
         doc = self.result("discover", {"ref": card["ref"]}, mode="describe")["component"]
@@ -127,7 +129,7 @@ class LocalProtocolTests(unittest.TestCase):
         )
         file = self.base / "direction.json"
         file.write_text('{"sign":1}')
-        source = {"name": "calibration", "direction": "out", "type": "voltmeter"}
+        source = {"name": "calibration", "direction": "out", "type": TYPE + "voltmeter"}
         upload = self.result("submit", {"file": file.name, "port": source})
         payload = {"goal": goal, "material_refs": [upload["artifact_ref"]]}
         report = self.result("check", payload, mode="plan")
@@ -161,7 +163,8 @@ class LocalProtocolTests(unittest.TestCase):
         self.assertEqual(strict["status"], "blocked")
         self.assertNotIn("alternative_rejections", strict)
         fixed = self.result(
-            "submit", {"file": file.name, "port": dict(source, type="sensor_calibration")}
+            "submit",
+            {"file": file.name, "port": dict(source, type="urn:noema:type:sensor_calibration")},
         )
         resolved = self.result(
             "check", {"goal": goal, "material_refs": [fixed["artifact_ref"]]}, mode="plan"
@@ -185,7 +188,9 @@ class LocalProtocolTests(unittest.TestCase):
     def test_unknown_material_and_semantic_goal_scope(self):
         goal = {
             "target": "Obtain a result",
-            "outputs": [{"name": "result", "type": "unavailable", "direction": "out"}],
+            "outputs": [
+                {"name": "result", "type": TYPE + "unavailable_result", "direction": "out"}
+            ],
             "acceptance": [
                 {"check_ref": "output.present", "min_grade": 1, "evidence_kind": "test"}
             ],
@@ -315,9 +320,13 @@ class LocalProtocolTests(unittest.TestCase):
         self.assertNotEqual(self.result("inspect", run, projection="status")["status"], "succeeded")
 
     def test_unrelated_invalid_draft_leaves_the_published_index_intact(self):
-        report = self.result("discover", {"output_type": "square_area"}, mode="search")
+        report = self.result(
+            "discover", {"output_type": TYPE + "square_area"}, mode="search"
+        )
         self.assertEqual(report["cards"], [])
-        roots = self.result("discover", {"output_type": "cartpole_report"}, mode="search")["cards"]
+        roots = self.result(
+            "discover", {"output_type": "urn:noema:type:cartpole_report"}, mode="search"
+        )["cards"]
         ref = roots[0]["ref"]
         component = self.result("discover", {"ref": ref}, mode="describe")["component"]
         draft = dict(
@@ -329,7 +338,9 @@ class LocalProtocolTests(unittest.TestCase):
         err = self.call("check", {"component": draft}, mode="validate")
         self.assertEqual(err["error"]["code"], "reference_unavailable")
         self.assertEqual(
-            self.result("discover", {"output_type": "cartpole_report"}, mode="search")["cards"],
+            self.result(
+                "discover", {"output_type": "urn:noema:type:cartpole_report"}, mode="search"
+            )["cards"],
             roots,
         )
 
@@ -337,7 +348,7 @@ class LocalProtocolTests(unittest.TestCase):
         path = self.base / "reading.txt"
         payload = {
             "file": path.name,
-            "port": {"name": "sample", "type": "text", "direction": "out"},
+            "port": {"name": "sample", "type": TYPE + "text", "direction": "out"},
         }
         path.write_text("first")
         first = self.result("submit", payload, key="same capture")

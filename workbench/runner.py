@@ -307,7 +307,7 @@ async def run(directory, transports, binaries, scenarios=("water", "scale")):
                 "submit",
                 {
                     "file": str(directory / "environment.json"),
-                    "port": port("environment", "tool_versions", "out"),
+                    "port": port("environment", "urn:noema:type:tool_versions", "out"),
                 },
             )
             result[transport] = await exercise(client, transport, local_env["blob_ref"], scenarios)

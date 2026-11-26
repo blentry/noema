@@ -7,7 +7,7 @@ import math
 
 from .. import affine_estimation, empirical, equation, int_function, quantity_math
 from ..store import encode
-from . import control, statistics
+from . import control, statistics, transforms
 
 
 def affine_fit(rows, weights=None, acquisition_id=None):
@@ -46,8 +46,19 @@ CALCULATIONS = {
     "evaluate_observations": empirical.evaluate_model,
 }
 
+TRANSFORMS = {
+    "transform.celsius_point_to_kelvin": transforms.celsius_point_to_kelvin,
+    "transform.celsius_difference_to_kelvin": transforms.celsius_difference_to_kelvin,
+    "transform.molality_to_solution_basis": transforms.molality_to_solution_basis,
+    "transform.device_ticks_to_utc": transforms.device_ticks_to_utc,
+}
+
 
 def execute(op_id: str, inputs: dict[str, bytes], parameters: dict) -> dict[str, bytes]:
+    if op_id in TRANSFORMS:
+        values = {name: json.loads(raw) for name, raw in inputs.items()}
+        result = TRANSFORMS[op_id](values, parameters)
+        return {"result": encode(result)}
     if op_id == "calibrate_sensor":
         sign = json.loads(inputs["calibration"])["sign"]
         if type(sign) is not int or sign not in (-1, 1):
@@ -81,6 +92,10 @@ def _assess(check_ref, outputs):
         trace = json.loads(outputs["trace"])
         control.summarize(trace["subject"], trace)
         return True
+    if check_ref.startswith("urn:noema:check:"):
+        operation = "transform." + check_ref.removeprefix("urn:noema:check:")
+        if operation in TRANSFORMS:
+            return transforms.check(outputs, {"operation": operation})
     report = json.loads(outputs["report"])
     if check_ref in {"control.cartpole", "control.line_follower"}:
         subject = check_ref.removeprefix("control.")

@@ -24,7 +24,10 @@ class RetrievalProbeTests(unittest.IsolatedAsyncioTestCase):
             env = path / "environment.json"
             env.write_text(json.dumps({"test": "retrieval only"}))
             source = await client.request(
-                "submit", {"file": str(env), "port": port("environment", "tool_versions", "out")}
+                "submit", {
+                    "file": str(env),
+                    "port": port("environment", "urn:noema:type:tool_versions", "out"),
+                }
             )
             rows = read_scenario("water")
             root, goal = await publish_scenario(client, "water", rows, {}, source["blob_ref"])

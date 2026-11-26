@@ -7,7 +7,7 @@
 | Goal | 目标、产物、验收、约束和父目标引用。 | goal 命名空间 |
 | Component | 统一的可组合对象，包含 interface、contract、effects、realization 和发布状态。 | `noema.component/1` |
 | Method | Goal 模式到子目标的搜索规则。 | methods 命名空间 |
-| Package | 固定 Component 摘要、词表、检查器和集成测试。 | package 命名空间 |
+| Package | 固定词汇依赖、组件引用和对应验收。词汇 Package 可独立登记。 | package 命名空间 |
 | Snapshot | 某一时刻的 Component 版本、摘要及生命周期集合。 | 库快照 |
 | Execution | 一次 Component 调用的实际输入、子调用、输出、资源和状态。 | 追加账本 |
 | Judgment | 对某条 Claim 的检查结论，引用 Execution、证据、检查器和范围。 | 追加账本 |
@@ -15,7 +15,7 @@
 
 ## Component 结构
 
-一个组件有一个概念 ID 和版本。对外接口说明需要什么、产生什么；契约给出前置条件和输出承诺。每个实现使用自己的局部 ID。组合图中的每次调用也有独立的 `call_id`，同一个子组件可以出现多次。[正式 Schema](../../src/kernal/schemas/component.schema.json)
+一个组件有一个概念 ID 和版本。对外接口说明需要什么、产生什么；契约给出前置条件和输出承诺。端口概念按绝对 IRI 引用，组件固定解释其引用所需的词汇包摘要。每个实现使用自己的局部 ID。组合图中的每次调用也有独立的 `call_id`，同一个子组件可以出现多次。[正式 Schema](../../src/kernal/schemas/component.schema.json)
 
 `data` realization 只能提供有类型资料和来源字节。`bound` realization 绑定工具、代码或查询。`composite` realization 固定子 Component 引用、边、参数和局部约束。一个 Component 版本可以有多个 realization。
 

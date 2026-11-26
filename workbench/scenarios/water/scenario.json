@@ -1,15 +1,106 @@
 {
   "title": "Thermostatic circulating water and mineral saturation",
   "inputs": {
-    "settings": "water_loop_settings",
-    "initial_temperature": {
-      "type": "temperature",
-      "unit": "Cel",
-      "quantity_kind": "temperature",
-      "role": "point",
-      "subject_ref": "workbench.loop_water"
+    "settings": {
+      "type": "urn:noema:type:water_loop_settings",
+      "fields": {
+        "/water_mass_kg": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Mass",
+          "unit": "kg",
+          "value": "number"
+        },
+        "/pressure_pa": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Pressure",
+          "unit": "Pa",
+          "value": "integer"
+        },
+        "/ambient_c": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Temperature",
+          "unit": "Cel",
+          "value": "number",
+          "role": "point"
+        },
+        "/target_c": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Temperature",
+          "unit": "Cel",
+          "value": "number",
+          "role": "point"
+        },
+        "/deadband_k": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/TemperatureDifference",
+          "unit": "K",
+          "value": "number",
+          "role": "difference"
+        },
+        "/heater_w": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Power",
+          "unit": "W",
+          "value": "number"
+        },
+        "/duration_s": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Time",
+          "unit": "s",
+          "value": "number"
+        },
+        "/period_s": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Time",
+          "unit": "s",
+          "value": "number"
+        },
+        "/settle_after_s": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Time",
+          "unit": "s",
+          "value": "number"
+        },
+        "/resistance_ohm": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Resistance",
+          "unit": "Ohm",
+          "value": "number"
+        },
+        "/capacitance_f": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Capacitance",
+          "unit": "F",
+          "value": "number"
+        }
+      }
     },
-    "composition": "water_composition"
+    "initial_temperature": {
+      "type": "urn:noema:type:temperature",
+      "unit": "Cel",
+      "quantity_kind": "http://qudt.org/vocab/quantitykind/Temperature",
+      "role": "point",
+      "subject": {
+        "instance": "urn:noema:instance:loop-water-sample"
+      }
+    },
+    "composition": {
+      "type": "urn:noema:type:water_composition",
+      "fields": {
+        "/calcium_mmol_per_kg": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/AmountOfSubstancePerMass",
+          "unit": "mmol.kg-1",
+          "value": "number"
+        },
+        "/sulfate_mmol_per_kg": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/AmountOfSubstancePerMass",
+          "unit": "mmol.kg-1",
+          "value": "number"
+        },
+        "/sodium_mmol_per_kg": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/AmountOfSubstancePerMass",
+          "unit": "mmol.kg-1",
+          "value": "number"
+        },
+        "/chloride_mmol_per_kg": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/AmountOfSubstancePerMass",
+          "unit": "mmol.kg-1",
+          "value": "number"
+        },
+        "/ph": {
+          "value": "number"
+        }
+      }
+    }
   },
   "materials": {
     "settings": "settings.json",
@@ -22,18 +113,82 @@
       "call": "thermal",
       "function": "thermal",
       "inputs": {
-        "settings": "water_loop_settings",
+        "settings": {
+          "type": "urn:noema:type:water_loop_settings",
+          "fields": {
+            "/water_mass_kg": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Mass",
+              "unit": "kg",
+              "value": "number"
+            },
+            "/pressure_pa": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Pressure",
+              "unit": "Pa",
+              "value": "integer"
+            },
+            "/ambient_c": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Temperature",
+              "unit": "Cel",
+              "value": "number",
+              "role": "point"
+            },
+            "/target_c": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Temperature",
+              "unit": "Cel",
+              "value": "number",
+              "role": "point"
+            },
+            "/deadband_k": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/TemperatureDifference",
+              "unit": "K",
+              "value": "number",
+              "role": "difference"
+            },
+            "/heater_w": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Power",
+              "unit": "W",
+              "value": "number"
+            },
+            "/duration_s": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Time",
+              "unit": "s",
+              "value": "number"
+            },
+            "/period_s": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Time",
+              "unit": "s",
+              "value": "number"
+            },
+            "/settle_after_s": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Time",
+              "unit": "s",
+              "value": "number"
+            },
+            "/resistance_ohm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Resistance",
+              "unit": "Ohm",
+              "value": "number"
+            },
+            "/capacitance_f": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Capacitance",
+              "unit": "F",
+              "value": "number"
+            }
+          }
+        },
         "initial_temperature": {
-          "type": "temperature",
+          "type": "urn:noema:type:temperature",
           "unit": "Cel",
-          "quantity_kind": "temperature",
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Temperature",
           "role": "point",
-          "subject_ref": "workbench.loop_water"
+          "subject": {
+            "instance": "urn:noema:instance:loop-water-sample"
+          }
         }
       },
       "outputs": {
-        "signal": "voltage_series",
-        "thermal": "water_thermal_trajectory"
+        "signal": "urn:noema:type:voltage_series",
+        "thermal": "urn:noema:type:water_thermal_trajectory"
       }
     },
     {
@@ -44,23 +199,50 @@
       "call": "speciation",
       "function": "chemistry",
       "inputs": {
-        "thermal": "water_thermal_trajectory",
-        "composition": "water_composition"
+        "thermal": "urn:noema:type:water_thermal_trajectory",
+        "composition": {
+          "type": "urn:noema:type:water_composition",
+          "fields": {
+            "/calcium_mmol_per_kg": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/AmountOfSubstancePerMass",
+              "unit": "mmol.kg-1",
+              "value": "number"
+            },
+            "/sulfate_mmol_per_kg": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/AmountOfSubstancePerMass",
+              "unit": "mmol.kg-1",
+              "value": "number"
+            },
+            "/sodium_mmol_per_kg": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/AmountOfSubstancePerMass",
+              "unit": "mmol.kg-1",
+              "value": "number"
+            },
+            "/chloride_mmol_per_kg": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/AmountOfSubstancePerMass",
+              "unit": "mmol.kg-1",
+              "value": "number"
+            },
+            "/ph": {
+              "value": "number"
+            }
+          }
+        }
       },
       "outputs": {
-        "ions": "water_speciation"
+        "ions": "urn:noema:type:water_speciation"
       }
     },
     {
       "call": "evaluate",
       "function": "assess",
       "inputs": {
-        "measurement": "adc_measurement",
-        "thermal": "water_thermal_trajectory",
-        "ions": "water_speciation"
+        "measurement": "urn:noema:type:adc_measurement",
+        "thermal": "urn:noema:type:water_thermal_trajectory",
+        "ions": "urn:noema:type:water_speciation"
       },
       "outputs": {
-        "water_report": "water_loop_report"
+        "water_report": "urn:noema:type:water_loop_report"
       }
     }
   ],

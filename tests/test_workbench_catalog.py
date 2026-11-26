@@ -24,7 +24,7 @@ class WorkbenchCatalogTests(unittest.TestCase):
                 "submit",
                 {
                     "file": str(file),
-                    "port": {"name": "env", "type": "manifest", "direction": "out"},
+                    "port": {"name": "env", "type": "urn:noema:type:tool_versions", "direction": "out"},
                 },
             )
             registry, refs = {}, []

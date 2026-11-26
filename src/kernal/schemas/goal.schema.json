@@ -37,6 +37,14 @@
     "parent_goal_ref": {
       "type": "string",
       "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "vocabulary_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$"
+      },
+      "uniqueItems": true
     }
   },
   "$defs": {

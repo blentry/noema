@@ -3,19 +3,22 @@
 from pathlib import Path
 
 from kernal.planner import pin
+from kernal.science.vocabularies import SUBJECT
 from kernal.store import digest
 
 COMPONENTS = Path(__file__).resolve().parent / "components"
 INSTRUMENT = {
     "function": "run",
     "title": "Sample and calibrate voltage using a simulated RC filter and Cortex-M ADC",
-    "inputs": {"signal": "voltage_series"},
-    "outputs": {"measurement": "adc_measurement"},
+    "inputs": {"signal": "urn:noema:type:voltage_series"},
+    "outputs": {"measurement": "urn:noema:type:adc_measurement"},
 }
 
 
 def port(name, spec, direction):
-    return dict({"type": spec} if isinstance(spec, str) else spec, name=name, direction=direction)
+    descriptor = {"type": spec} if isinstance(spec, str) else dict(spec)
+    descriptor.update(name=name, direction=direction)
+    return descriptor
 
 
 def ports(definitions, direction):
@@ -24,7 +27,7 @@ def ports(definitions, direction):
 
 def draft(identifier, title, inputs, outputs, post, implementation, provenance):
     return {
-        "schema": "noema.component/1",
+        "schema": "noema.component/2",
         "id": identifier,
         "version": "1.0.0",
         "title": title,
@@ -68,9 +71,10 @@ async def publish_scenario(client, name, scenario, registry, environment_ref):
             source = sources[group]
             outputs = ports(stage["outputs"], "out")
             if call == exporter:
-                next(p for p in outputs if p["name"] == export_port)["subject_ref"] = (
-                    f"workbench.system.{name}"
-                )
+                system_type = "water_loop_system" if name == "water" else "electronic_scale_system"
+                next(p for p in outputs if p["name"] == export_port)["subject"] = {
+                    "type": SUBJECT + system_type
+                }
             predicate = {"check_ref": source, "parameters": {"stage": function}}
             impl = {
                 "kind": "bound",
@@ -118,7 +122,10 @@ async def publish_scenario(client, name, scenario, registry, environment_ref):
     }
     members = {c["id"]: c for c in [*children.values(), root]}
     package = {
-        "schema": "noema.package/1",
+        "schema": "noema.package/2",
+        "dependencies": sorted(
+            {ref for component in members.values() for ref in component["vocabulary_refs"]}
+        ),
         "pins": [
             {"id": c["id"], "version": c["version"], "digest": digest(c)} for c in members.values()
         ],

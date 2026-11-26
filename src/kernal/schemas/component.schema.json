@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://noema.local/schemas/noema.component/1",
+  "$id": "https://noema.local/schemas/noema.component/2",
   "title": "Noema Component",
   "type": "object",
   "additionalProperties": false,
@@ -20,7 +20,7 @@
   ],
   "properties": {
     "schema": {
-      "const": "noema.component/1"
+      "const": "noema.component/2"
     },
     "id": {
       "type": "string",
@@ -163,6 +163,17 @@
         "type": "string",
         "minLength": 1
       }
+    },
+    "vocabulary_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$"
+      },
+      "uniqueItems": true
+    },
+    "conversion": {
+      "type": "boolean"
     }
   },
   "allOf": [

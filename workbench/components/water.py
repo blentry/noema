@@ -88,7 +88,7 @@ def _plant(settings, initial_c):
         "signal": {
             "time_s": times,
             "voltage_v": samples,
-            "unit": "degC",
+            "unit": "Cel",
             "zero_uv": 0,
             "gain_milli_per_v": gain,
             "resistance_ohm": settings["resistance_ohm"],
@@ -229,7 +229,7 @@ def assess(inputs, parameters):
     cfg = plant["settings"]
     measured = [v / 1000 for v in measurement["milli_units"]]
     if (
-        measurement["unit"] != "degC"
+        measurement["unit"] != "Cel"
         or measurement["time_s"] != plant["time_s"]
         or len(measured) != len(plant["time_s"])
     ):

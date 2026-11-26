@@ -3,9 +3,9 @@
   "outputs": [
     {
       "name": "report",
-      "type": "nonlinear_fit_report",
+      "type": "urn:noema:type:nonlinear_fit_report",
       "direction": "out",
-      "subject_ref": "nist.Misra1a"
+      "subject": {"resource": "urn:noema:resource:nist-misra1a"}
     }
   ],
   "acceptance": [

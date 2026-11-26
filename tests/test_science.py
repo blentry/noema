@@ -12,7 +12,7 @@ from kernal.science.catalog import definitions
 class BundledScienceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.components, cls.blobs = definitions()
+        cls.components, cls.blobs = definitions([])
         cls.catalog = {}
         for component in cls.components:
             validate_component(component, cls.catalog)

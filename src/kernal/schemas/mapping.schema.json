@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://noema.local/schemas/noema.mapping/1",
+  "title": "Scoped semantic relationship",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["source", "target", "relation", "basis"],
+  "properties": {
+    "source": {"$ref": "https://noema.local/schemas/noema.term/1#/$defs/iri"},
+    "target": {"$ref": "https://noema.local/schemas/noema.term/1#/$defs/iri"},
+    "relation": {
+      "enum": ["same", "refines", "related", "disjoint"]
+    },
+    "basis": {"type": "string", "minLength": 1},
+    "predicate": {"$ref": "https://noema.local/schemas/noema.term/1#/$defs/iri"},
+    "requires": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["check_ref"],
+        "properties": {
+          "check_ref": {"type": "string", "minLength": 1},
+          "parameters": {"type": "object"}
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {"required": ["requires"]},
+      "then": {"properties": {"requires": {"minItems": 1}}}
+    }
+  ]
+}

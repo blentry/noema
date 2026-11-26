@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS component_index(
   inputs TEXT NOT NULL, outputs TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS output_index(type TEXT NOT NULL, ref TEXT NOT NULL, PRIMARY KEY(type, ref));
 CREATE TABLE IF NOT EXISTS packages(ref TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS vocabularies(ref TEXT PRIMARY KEY, vocabulary_id TEXT NOT NULL, version TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS methods(id TEXT PRIMARY KEY, ref TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS planning(ref TEXT PRIMARY KEY, request TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS receipts(key TEXT PRIMARY KEY, request TEXT NOT NULL, result TEXT NOT NULL);
@@ -125,20 +126,26 @@ class Store:
     def get(self, ref):
         return json.loads(self.read(ref))
 
-    def material(self, blob_ref, port, media_type):
+    def material(self, blob_ref, port, media_type, vocabulary_refs=None):
+        from . import semantics
         from .contracts import validate
 
         validate("port", port)
         if port["direction"] != "out":
             raise ValueError("Material must describe a source port")
-        data = self.read(blob_ref)
+        raw = self.read(blob_ref)
+        if semantics.current() is None:
+            raise ValueError("A fixed semantic scope is required to create a material")
+        refs = semantics.pin_ports([port], vocabulary_refs, material=True)
+        semantics.validate_bytes(raw, port, semantics.current().author(refs).encoding(port["type"]))
         return self.put(
             {
                 "kind": "material",
                 "blob_ref": blob_ref,
                 "port": port,
                 "media_type": media_type,
-                "size": len(data),
+                "vocabulary_refs": refs,
+                "size": len(raw),
             }
         )
 
@@ -155,6 +162,9 @@ class Store:
                     r[0] for r in self.db.execute("SELECT ref FROM packages ORDER BY ref")
                 ],
                 "methods": [r[0] for r in self.db.execute("SELECT ref FROM methods ORDER BY id")],
+                "vocabularies": [
+                    r[0] for r in self.db.execute("SELECT ref FROM vocabularies ORDER BY ref")
+                ],
             }
         return self.put(manifest)
 

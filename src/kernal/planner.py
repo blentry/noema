@@ -46,47 +46,16 @@ def _interval(port):
     return Fraction(bounds["min"]), Fraction(bounds["max"])
 
 
-def _mismatch(source: dict, target: dict) -> str | None:
-    """Return the first requested facet the source cannot supply."""
-    for key in (
-        "type",
-        "subject_ref",
-        "property_ref",
-        "quantity_kind",
-        "unit",
-        "role",
-        "frame_ref",
-        "positive_direction",
-        "environment_ref",
-        "protocol_ref",
-        "geometry_ref",
-        "tolerance_ref",
-    ):
-        if key in target and source.get(key) != target[key]:
-            return f"{key} requires {target[key]!r}, supplied {source.get(key)!r}"
-    resource = source.get("resource", "information")
-    required = target.get("resource", "information")
-    if resource != required:
-        return f"resource requires {required!r}, supplied {resource!r}"
-    if "sampling_period_s" in target:
-        supplied = source.get("sampling_period_s")
-        if supplied is None or Fraction(supplied) != Fraction(target["sampling_period_s"]):
-            return (
-                f"sampling_period_s requires {target['sampling_period_s']!r}, supplied {supplied!r}"
-            )
-    allowed = _interval(target)
-    if allowed is not None:
-        produced = _interval(source)
-        if produced is None:
-            return "required interval has no supplied bounds"
-        if not allowed[0] <= produced[0] <= produced[1] <= allowed[1]:
-            return f"range [{produced[0]}, {produced[1]}] exceeds [{allowed[0]}, {allowed[1]}]"
-    return None
+def _mismatch(source: dict, target: dict, *, facts=()) -> str | None:
+    """Return the first requested facet the scoped semantic rules cannot prove."""
+    from .semantics import facet_mismatch
+
+    return facet_mismatch(source, target, facts=facts)
 
 
-def compatible(source: dict, target: dict) -> bool:
+def compatible(source: dict, target: dict, *, facts=()) -> bool:
     """A producer must satisfy every requested facet. Edges determine direction."""
-    return _mismatch(source, target) is None
+    return _mismatch(source, target, facts=facts) is None
 
 
 def check_resource_bindings(ports, refs):
@@ -134,6 +103,10 @@ def _claim_key(predicate):
     )
 
 
+def _claim_facts(facts):
+    return {_claim_key(fact) for fact in facts if isinstance(fact, dict) and "check_ref" in fact}
+
+
 def _transport(predicates, mapping, complete=True):
     """Rebind named port arguments when transporting an atomic claim over an edge."""
     for pred in predicates:
@@ -175,7 +148,7 @@ def _resolve(ref, catalog, allow_drafts=False):
     return child
 
 
-def _wiring(component, realization, catalog, allow_drafts=False):
+def _wiring(component, realization, catalog, allow_drafts=False, *, facts=()):
     refs = _by_name(realization["children"], "call_id")
     children = {name: _resolve(ref, catalog, allow_drafts) for name, ref in refs.items()}
     sources = {"$in." + p["name"]: p for p in component["interface"]["inputs"]}
@@ -195,12 +168,15 @@ def _wiring(component, realization, catalog, allow_drafts=False):
     bound = set()
     fanout = Counter()
     port_maps = {}
+    subject_pairs = []
     for edge in realization["edges"]:
         src, dst = edge["from"], edge["to"]
         if src not in sources or dst not in targets:
             raise PlanError("interface_mismatch", f"Unknown or backwards edge {src} -> {dst}")
-        if not compatible(sources[src], targets[dst]):
-            raise PlanError("interface_mismatch", f"Incompatible ports {src} -> {dst}")
+        mismatch = _mismatch(sources[src], targets[dst], facts=facts)
+        if mismatch:
+            raise PlanError("interface_mismatch", f"{src} -> {dst}: {mismatch}")
+        subject_pairs.append((sources[src], targets[dst]))
         if dst in bound:
             raise PlanError("ambiguity", f"Multiple producers for {dst}")
         bound.add(dst)
@@ -212,6 +188,9 @@ def _wiring(component, realization, catalog, allow_drafts=False):
             predecessors[consumer].add(owner)
         mapping = port_maps.setdefault((owner, consumer), {})
         mapping[src.split(".")[1]] = dst.split(".")[1]
+    from .semantics import bind_subjects
+
+    bind_subjects(subject_pairs, {})
     if missing := targets.keys() - bound:
         raise PlanError("missing_material", "Unbound ports: " + ", ".join(sorted(missing)))
     try:
@@ -244,7 +223,9 @@ def _wiring(component, realization, catalog, allow_drafts=False):
     return order, refs, children
 
 
-def _expand(component, catalog, call_id, chosen=None, stack=(), *, tick=None, allow_drafts=False):
+def _expand(
+    component, catalog, call_id, chosen=None, stack=(), *, tick=None, allow_drafts=False, facts=()
+):
     if tick is not None:
         tick()
     key = component["id"], component["version"]
@@ -274,7 +255,14 @@ def _expand(component, catalog, call_id, chosen=None, stack=(), *, tick=None, al
             if kind == "data" and component["interface"]["inputs"]:
                 raise PlanError("interface_mismatch", "Static data cannot consume inputs")
             if kind == "composite":
-                order, refs, children = _wiring(component, item, catalog, allow_drafts)
+                local_facts = (
+                    *facts,
+                    *component["contract"]["pre"],
+                    *item.get("constraints", []),
+                )
+                order, refs, children = _wiring(
+                    component, item, catalog, allow_drafts, facts=local_facts
+                )
                 bound["children"] = [
                     _expand(
                         children[n],
@@ -284,6 +272,7 @@ def _expand(component, catalog, call_id, chosen=None, stack=(), *, tick=None, al
                         (*stack, key),
                         tick=tick,
                         allow_drafts=allow_drafts,
+                        facts=local_facts,
                     )
                     for n in order
                 ]
@@ -297,6 +286,13 @@ def _expand(component, catalog, call_id, chosen=None, stack=(), *, tick=None, al
 def validate_component(component, catalog) -> None:
     """Publication checks all realizations, including ones not used by the first plan."""
     validate("component", component)
+    from . import semantics
+
+    if semantics.current():
+        semantics.pin_ports(
+            [*component["interface"]["inputs"], *component["interface"]["outputs"]],
+            component.get("vocabulary_refs"),
+        )
     for key, body in (("interface_digest", "interface"), ("contract_digest", "contract")):
         if key in component and component[key] != digest(component[body]):
             raise PlanError("interface_mismatch", "Stale " + key)
@@ -308,14 +304,16 @@ def validate_component(component, catalog) -> None:
         _expand(component, catalog, "root", item["id"])
 
 
-def _supports(component, goal):
+def _supports(component, goal, *, facts=()):
     outputs = component["interface"]["outputs"]
     needed = goal["outputs"]
     # A name can disambiguate two outputs of the same type, but cannot
     # override a change of role, object, or range.
     used = set()
     for need in needed:
-        choices = [p for p in outputs if p["name"] not in used and compatible(p, need)]
+        choices = [
+            p for p in outputs if p["name"] not in used and compatible(p, need, facts=facts)
+        ]
         if not choices:
             raise PlanError("interface_mismatch", f"No compatible output for {need['name']}")
         named = [p for p in choices if p["name"] == need["name"]]
@@ -349,31 +347,120 @@ class _Budget:
         self.used += 1
 
 
-def _candidates(port, catalog):
+def _port_state(port):
+    return digest({k: v for k, v in port.items() if k not in {"name", "direction"}})
+
+
+def _conversion_paths(source, target, catalog, search, *, facts=()):
+    """Find shortest, published directed conversion paths between two port contracts."""
+    queue = [(source, ())]
+    visited = {( _port_state(source), frozenset())}
+    solutions = []
+    shortest = None
+    while queue:
+        current, path = queue.pop(0)
+        if shortest is not None and len(path) >= shortest:
+            continue
+        for component in catalog.values():
+            if component["status"] != "published" or not component.get("conversion", False):
+                continue
+            if any(step[0]["id"] == component["id"] for step in path):
+                continue
+            inputs = component["interface"]["inputs"]
+            outputs = component["interface"]["outputs"]
+            for input_port in inputs:
+                search.tick()
+                if not compatible(current, input_port, facts=facts):
+                    continue
+                for output_port in outputs:
+                    search.tick()
+                    next_path = path + ((component, input_port["name"], output_port["name"]),)
+                    if compatible(output_port, target, facts=facts):
+                        shortest = len(next_path)
+                        solutions.append(next_path)
+                    elif shortest is None:
+                        key = (
+                            _port_state(output_port),
+                            frozenset(step[0]["id"] for step in next_path),
+                        )
+                        if key not in visited:
+                            visited.add(key)
+                            queue.append((output_port, next_path))
+        # Layered traversal keeps path length monotonic despite the list queue.
+    unique = {}
+    for path in solutions:
+        signature = tuple((step[0]["id"], step[0]["version"], step[1], step[2]) for step in path)
+        unique[signature] = path
+    if len(unique) > 1:
+        routes = [" -> ".join(step[0]["id"] for step in path) for path in unique.values()]
+        raise PlanError("ambiguity", "Multiple conversion routes: " + "; ".join(sorted(routes)))
+    return next(iter(unique.values()), ())
+
+
+def _candidates(port, catalog, search=None, *, facts=()):
+    """Yield producers and their shortest approved conversion path to a required port."""
     for c in catalog.values():
-        if c["status"] == "published":
+        if c["status"] == "published" or (
+            c["status"] == "draft" and c["id"].startswith("ncap://local.plan/material/")
+        ):
             for p in c["interface"]["outputs"]:
-                if compatible(p, port):
-                    yield c, p
+                if search is not None:
+                    search.tick()
+                if compatible(p, port, facts=facts):
+                    yield c, p, ()
+                elif search is not None:
+                    path = _conversion_paths(p, port, catalog, search, facts=facts)
+                    if path:
+                        yield c, p, path
 
 
-def _material_for(port, materials):
+def _material_for(port, materials, *, facts=()):
     matches = {}
     for key, material in materials.items():
         if isinstance(material, str):
             if key == port["name"]:
                 matches[key] = material
         else:
-            mismatch = _mismatch(material["port"], port)
+            mismatch = _mismatch(material["port"], port, facts=facts)
             if mismatch is None:
                 matches[key] = material["artifact_ref"]
-            elif key == port["name"]:
-                raise MaterialMismatch(key, mismatch)
     if port["name"] in matches:
         return matches[port["name"]]
     if len(set(matches.values())) > 1:
         raise PlanError("ambiguity", f"Multiple materials match {port['name']}")
     return next(iter(matches.values()), None)
+
+
+def _material_source(material):
+    """Represent an explicitly typed uploaded artifact as a project-local producer."""
+    if not {"blob_ref", "media_type"} <= material.keys():
+        return None
+    reference = material["artifact_ref"]
+    topology = {"artifact_ref": reference, "port": material["port"]}
+    identifier = "ncap://local.plan/material/m_" + digest(topology)[7:]
+    return {
+        "schema": "noema.component/2",
+        "id": identifier,
+        "version": "1.0.0",
+        "title": "Uploaded material " + material["port"]["name"],
+        "summary": "Typed project material supplied for this plan.",
+        "status": "draft",
+        "license": "LicenseRef-ProjectLocal",
+        "provenance": {"ref": material["blob_ref"]},
+        "vocabulary_refs": material.get("vocabulary_refs", []),
+        "interface": {"inputs": [], "outputs": [material["port"]]},
+        "contract": {"pre": [], "post": [{"check_ref": "material.present"}]},
+        "effects": ["read"],
+        "realizations": [
+            {
+                "kind": "data",
+                "id": "data",
+                "blob_ref": material["blob_ref"],
+                "media_type": material["media_type"],
+                "source_revision": reference,
+            }
+        ],
+    }
 
 
 def _usable_definition(component):
@@ -384,38 +471,119 @@ def _usable_definition(component):
     return component
 
 
-def _supply(component, catalog, materials, search, stack):
+def _adapt_route(
+    route, output_name, path, catalog, materials, search, stack, *, facts=(), claims=()
+):
+    for adapter, input_name, adapter_output in path:
+        source = route[0]
+        route = _supply(
+            adapter,
+            catalog,
+            materials,
+            search,
+            (*stack, (source["id"], source["version"])),
+            forced_inputs={input_name: (route, output_name)},
+            facts=facts,
+            claims=claims,
+        )
+        output_name = adapter_output
+    return route, output_name
+
+
+def _supply(
+    component,
+    catalog,
+    materials,
+    search,
+    stack,
+    *,
+    forced_inputs=None,
+    facts=(),
+    claims=(),
+):
     """Choose the shallowest fully supplied route; retain open input ports for handoff."""
     key = component["id"], component["version"]
     if key in stack:
         raise PlanError("interface_mismatch", f"Cyclic producer chain at {key[0]}")
     node = _expand(
-        component, catalog, "root", tick=search.tick, allow_drafts=component["status"] == "draft"
+        component,
+        catalog,
+        "root",
+        tick=search.tick,
+        allow_drafts=component["status"] == "draft",
+        facts=facts,
     )
-    facts = {_claim_key(p) for p in component["contract"]["pre"]}
+    component_facts = _claim_facts((*claims, *component["contract"]["pre"]))
+    forced_inputs = forced_inputs or {}
     needs = []
     for p in component["interface"]["inputs"]:
-        material = _material_for(p, materials)
-        upstream = None
+        forced = forced_inputs.get(p["name"])
+        if forced:
+            previous_route, previous_output = forced
+            source_port = next(
+                item
+                for item in previous_route[0]["interface"]["outputs"]
+                if item["name"] == previous_output
+            )
+            if not compatible(source_port, p, facts=facts):
+                raise MaterialMismatch(p["name"], _mismatch(source_port, p, facts=facts))
+        material = None if forced else _material_for(p, materials, facts=facts)
+        upstream = forced
         if material is None:
             suppliers = []
-            for producer, output in _candidates(p, catalog):
-                search.tick()
+            for producer, output, conversions in _candidates(p, catalog, search, facts=facts):
                 if (producer["id"], producer["version"]) in (*stack, key):
                     continue
-                if any(_claim_key(c) not in facts for c in producer["contract"]["pre"]):
+                if any(
+                    _claim_key(c) not in component_facts for c in producer["contract"]["pre"]
+                ):
                     continue
                 try:
-                    sub = _supply(producer, catalog, materials, search, (*stack, key))
+                    sub = _supply(
+                        producer,
+                        catalog,
+                        materials,
+                        search,
+                        (*stack, key),
+                        facts=facts,
+                        claims=component_facts,
+                    )
+                    output_name = output["name"]
+                    if conversions:
+                        sub, output_name = _adapt_route(
+                            sub,
+                            output_name,
+                            conversions,
+                            catalog,
+                            materials,
+                            search,
+                            (*stack, key),
+                            facts=facts,
+                            claims=component_facts,
+                        )
                 except PlanError:
                     continue
-                if not _open_inputs(sub):
-                    suppliers.append((sub, output["name"]))
+                suppliers.append((sub, output_name, len(conversions)))
+            if not suppliers:
+                named = materials.get(p["name"])
+                if isinstance(named, dict):
+                    mismatch = _mismatch(named["port"], p, facts=facts)
+                    if mismatch:
+                        raise MaterialMismatch(p["name"], mismatch)
             if suppliers:
+                best_cost = min(
+                    (len(_open_inputs(route)), conversion_cost)
+                    for route, _, conversion_cost in suppliers
+                )
+                suppliers = [
+                    item
+                    for item in suppliers
+                    if (len(_open_inputs(item[0])), item[2]) == best_cost
+                ]
                 # Different revisions of one concept are substitutable only
                 # after their contracts pass. Retain the newest usable revision.
                 providers = {}
-                for route, output_name in suppliers:
+                for route, output_name, _ in suppliers:
                     c = route[0]
                     identifier = (c["id"], output_name)
                     previous = providers.get(identifier)
@@ -428,20 +596,76 @@ def _supply(component, catalog, materials, search, stack):
                 _, sub, output_name = next(iter(providers.values()))
                 upstream = sub, output_name
         needs.append((p, material, upstream))
+    from .semantics import bind_subjects
+
+    subject_pairs = []
+    for port, material, upstream in needs:
+        source_port = None
+        if material is not None:
+            source_port = _material_port(material, materials)
+        elif upstream:
+            source_port = next(
+                output
+                for output in upstream[0][0]["interface"]["outputs"]
+                if output["name"] == upstream[1]
+            )
+        if source_port is not None:
+            subject_pairs.append((source_port, port))
+    bind_subjects(subject_pairs, {})
     return component, node, needs
 
 
 def _open_inputs(route):
-    return [p for p, material, upstream in route[2] if material is None and upstream is None]
+    missing = []
+    for port, material, upstream in route[2]:
+        if material is not None:
+            continue
+        if upstream is None:
+            missing.append(port)
+        else:
+            missing.extend(_open_inputs(upstream[0]))
+    return missing
 
 
-def _freeze_route(route, catalog, goal):
+def _connection(source, target, source_ref, target_ref, *, facts=()):
+    from .semantics import connection_witness
+
+    return {
+        "source": source,
+        "target": target,
+        "status": "direct",
+        "witness": connection_witness(source_ref, target_ref, facts=facts),
+    }
+
+
+def _material_port(ref, materials):
+    for item in materials.values():
+        if isinstance(item, dict) and item.get("artifact_ref") == ref:
+            return item.get("port")
+    return None
+
+
+def _freeze_route(route, catalog, goal, materials, *, facts=()):
     """A discovered chain uses the same composite representation as an authored one."""
     component, root, needs = route
+    connections = []
     if not any(upstream for _, _, upstream in needs):
         root["inputs"] = {p["name"]: ref for p, ref, _ in needs if ref is not None}
         check_resource_bindings(component["interface"]["inputs"], root["inputs"])
-        return root, [component] if component["status"] == "draft" else []
+        for port, ref, _ in needs:
+            if ref is not None:
+                source = _material_port(ref, materials)
+                if source:
+                    connections.append(
+                        _connection(
+                            "material:" + ref,
+                            "root." + port["name"],
+                            source,
+                            port,
+                            facts=facts,
+                        )
+                    )
+        return root, [component] if component["status"] == "draft" else [], connections
 
     children, edges, boundary, material_refs = [], [], {}, {}
     effects = set()
@@ -456,6 +680,12 @@ def _freeze_route(route, catalog, goal):
             if upstream:
                 sub, output = upstream
                 source = visit(sub) + "." + output
+                source_port = next(
+                    p for p in sub[0]["interface"]["outputs"] if p["name"] == output
+                )
+                connections.append(
+                    _connection(source, target, source_port, port, facts=facts)
+                )
             else:
                 name = port["name"]
                 if name in boundary and (
@@ -468,6 +698,17 @@ def _freeze_route(route, catalog, goal):
                 if ref is not None:
                     material_refs[name] = ref
                 source = f"$in.{name}"
+                source_port = _material_port(ref, materials) if ref is not None else None
+                if source_port:
+                    connections.append(
+                        _connection(
+                            "material:" + ref,
+                            target,
+                            source_port,
+                            port,
+                            facts=facts,
+                        )
+                    )
             edges.append({"from": source, "to": target, "reason": "unify"})
         return call
 
@@ -495,16 +736,26 @@ def _freeze_route(route, catalog, goal):
     }
     # A submitted draft is kept project-local even when its inputs require
     # additional producers. Pass it to the checker only in this project.
-    roots = catalog
-    definitions = [wrapper]
+    roots = dict(catalog)
+    draft_definitions = {}
+
+    def collect_drafts(item):
+        current, _, requirements = item
+        if current["status"] == "draft":
+            draft_definitions[current["id"], current["version"]] = current
+            roots[current["id"], current["version"]] = current
+        for _, _, upstream in requirements:
+            if upstream:
+                collect_drafts(upstream[0])
+
+    collect_drafts(route)
     if component["status"] == "draft":
-        roots = dict(catalog)
         roots[component["id"], component["version"]] = component
-        definitions.append(component)
-    root = _expand(wrapper, roots, "root", allow_drafts=component["status"] == "draft")
+        draft_definitions[component["id"], component["version"]] = component
+    root = _expand(wrapper, roots, "root", allow_drafts=True)
     check_resource_bindings(boundary.values(), material_refs)
     root["inputs"] = material_refs
-    return root, definitions
+    return root, [wrapper, *draft_definitions.values()], connections
 
 
 def _join_choices(goal, catalog, search):
@@ -525,7 +776,10 @@ def _join_choices(goal, catalog, search):
         effects = set()
         pre = {}
         post = {}
-        for need, (child, output) in zip(goal["outputs"], selected, strict=True):
+        for need, (child, output, conversions) in zip(goal["outputs"], selected, strict=True):
+            if conversions:
+                # A joined root receives converted values through ordinary bound calls.
+                return
             key = child["id"], child["version"]
             if key not in children:
                 call_id = "produce_" + str(len(children))
@@ -584,7 +838,15 @@ def _join_choices(goal, catalog, search):
 
 
 def plan(
-    goal, catalog, materials=None, *, component=None, budget=None, methods=(), category_hints=()
+    goal,
+    catalog,
+    materials=None,
+    *,
+    component=None,
+    budget=None,
+    methods=(),
+    category_hints=(),
+    semantic_facts=(),
 ):
     """Return the best checked root and actionable gaps in a single snapshot."""
     validate("goal", goal)
@@ -606,7 +868,14 @@ def plan(
             }
     _by_name(goal["outputs"], "name")
     materials = materials or {}
+    semantic_facts = (*semantic_facts, *goal.get("constraints", []))
     search = _Budget(budget or {})
+    catalog = dict(catalog)
+    for material in materials.values():
+        if isinstance(material, dict):
+            source = _material_source(material)
+            if source:
+                catalog[source["id"], source["version"]] = source
     if component is not None and component["status"] != "draft":
         registered = catalog.get((component["id"], component["version"]))
         if registered is None or registered["status"] == "withdrawn":
@@ -627,7 +896,10 @@ def plan(
     for method in methods:
         pattern = method["goal_pattern"]
         if all(
-            any(compatible(port, need) for port in pattern["outputs"]) for need in goal["outputs"]
+            any(
+                compatible(port, need, facts=semantic_facts) for port in pattern["outputs"]
+            )
+            for need in goal["outputs"]
         ):
             if wanted <= {_claim_key(a) for a in pattern["acceptance"]}:
                 subgoals.extend(item["goal"] for item in method["subgoals"])
@@ -636,7 +908,7 @@ def plan(
         relevant = {_claim_key(p) for p in c["contract"]["post"]}
         for i, subgoal in enumerate(subgoals):
             if all(
-                any(compatible(p, need) for p in c["interface"]["outputs"])
+                any(compatible(p, need, facts=semantic_facts) for p in c["interface"]["outputs"])
                 for need in subgoal["outputs"]
             ):
                 if {_claim_key(p) for p in subgoal["acceptance"]} <= relevant:
@@ -671,15 +943,40 @@ def plan(
         for c in choices:
             search.tick()
             if component is None and not all(
-                any(p["type"] == need["type"] for p in c["interface"]["outputs"])
+                any(compatible(p, need, facts=semantic_facts) for p in c["interface"]["outputs"])
                 for need in goal["outputs"]
             ):
                 continue
             try:
-                _supports(c, goal)
-                route = _supply(c, catalog, materials, search, ())
+                _supports(c, goal, facts=semantic_facts)
+                route = _supply(
+                    c,
+                    catalog,
+                    materials,
+                    search,
+                    (),
+                    facts=semantic_facts,
+                    claims=goal.get("constraints", []),
+                )
                 missing = _open_inputs(route)
-                root, definitions = _freeze_route(route, catalog, goal)
+                root, definitions, connections = _freeze_route(
+                    route, catalog, goal, materials, facts=semantic_facts
+                )
+                for required in goal["outputs"]:
+                    output = next(
+                        p
+                        for p in c["interface"]["outputs"]
+                        if compatible(p, required, facts=semantic_facts)
+                    )
+                    connections.append(
+                        _connection(
+                            "root." + output["name"],
+                            "goal." + required["name"],
+                            output,
+                            required,
+                            facts=semantic_facts,
+                        )
+                    )
             except PlanError as e:
                 failures.append(e)
                 if (
@@ -698,7 +995,7 @@ def plan(
                     )
                 continue
             if best is None or len(missing) < len(best[2]):
-                best = root, definitions, missing
+                best = root, definitions, missing, connections
             if not missing:
                 break
     except _BudgetReached:
@@ -738,7 +1035,7 @@ def plan(
             "stop_reason": "scope_exhausted",
             "gaps": gaps,
         }
-    root, definitions, missing = best
+    root, definitions, missing, connections = best
     gaps = [
         {
             "kind": "missing_material",
@@ -755,6 +1052,7 @@ def plan(
         "stop_reason": "missing_information" if gaps else "witness_found",
         "level": "realizable" if gaps else "bindable",
         "gaps": gaps,
+        "connections": connections,
     }
     if gaps and rejections:
         result["alternative_rejections"] = rejections

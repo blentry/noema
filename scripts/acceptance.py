@@ -14,7 +14,11 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples/science"
-PORT = {"name": "calibration", "type": "sensor_calibration", "direction": "out"}
+PORT = {
+    "name": "calibration",
+    "type": "urn:noema:type:sensor_calibration",
+    "direction": "out",
+}
 ACTIONS = {"discover", "check", "freeze", "run", "submit", "inspect", "register"}
 
 
@@ -99,6 +103,32 @@ async def author_component(send, directory):
             raise RuntimeError(reply)
         return reply["result"]
 
+    await request(
+        "register",
+        {
+            "package": {
+                "schema": "noema.package/2",
+                "id": "urn:noema:acceptance-vocabulary:area",
+                "version": "1.0.0",
+                "vocabulary": {
+                    "prefixes": {},
+                    "terms": [
+                        {
+                            "id": "urn:noema:type:square_area",
+                            "kind": "artifact_type",
+                            "label": "Square area",
+                            "definition": "The area of one square.",
+                            "example": "An area computed from the side length of a square.",
+                            "encoding": "json",
+                        }
+                    ],
+                    "mappings": [],
+                },
+            }
+        },
+        mode="package",
+    )
+
     path = directory / "area.py"
     path.write_text(
         "def run(inputs, parameters):\n    return {'area': parameters['width'] ** 2}\n"
@@ -108,13 +138,17 @@ async def author_component(send, directory):
         "submit",
         {
             "file": str(path),
-            "port": {"name": "source", "type": "python_source", "direction": "out"},
+            "port": {
+                "name": "source",
+                "type": "urn:noema:type:python_source",
+                "direction": "out",
+            },
         },
     )
     check = {"check_ref": source["blob_ref"]}
-    out = {"name": "area", "type": "square_area", "direction": "out"}
+    out = {"name": "area", "type": "urn:noema:type:square_area", "direction": "out"}
     draft = {
-        "schema": "noema.component/1",
+        "schema": "noema.component/2",
         "id": "ncap://user.demo/math/area",
         "version": "1.0.0",
         "title": "Area of a square",

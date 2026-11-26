@@ -2,16 +2,59 @@
   "title": "Verify a strain-gauge cantilever weighing instrument",
   "inputs": {
     "beam": {
-      "type": "cantilever_geometry",
-      "unit": "mm",
-      "quantity_kind": "length"
+      "type": "urn:noema:type:cantilever_geometry",
+      "fields": {
+        "/length_mm": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+          "unit": "mm",
+          "value": "number"
+        },
+        "/width_mm": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+          "unit": "mm",
+          "value": "number"
+        },
+        "/height_mm": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+          "unit": "mm",
+          "value": "number"
+        },
+        "/gauge_x_mm": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+          "unit": "mm",
+          "value": "array"
+        },
+        "/mesh_sizes_mm": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+          "unit": "mm",
+          "value": "array"
+        },
+        "/young_mpa": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Pressure",
+          "unit": "MPa",
+          "value": "number"
+        },
+        "/poisson": {
+          "value": "number"
+        }
+      }
     },
     "loads": {
-      "type": "weighing_load_sweep",
-      "unit": "g",
-      "quantity_kind": "mass"
+      "type": "urn:noema:type:weighing_load_sweep",
+      "fields": {
+        "/grams": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Mass",
+          "unit": "g",
+          "value": "array"
+        },
+        "/gravity_m_s2": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Acceleration",
+          "unit": "m.s-2",
+          "value": "number"
+        }
+      }
     },
-    "wiring": "strain_gauge_bridge_config"
+    "wiring": "urn:noema:type:strain_gauge_bridge_config"
   },
   "materials": {
     "beam": "beam.json",
@@ -25,60 +68,169 @@
       "function": "geometry",
       "inputs": {
         "beam": {
-          "type": "cantilever_geometry",
-          "unit": "mm",
-          "quantity_kind": "length"
+          "type": "urn:noema:type:cantilever_geometry",
+          "fields": {
+            "/length_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "number"
+            },
+            "/width_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "number"
+            },
+            "/height_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "number"
+            },
+            "/gauge_x_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "array"
+            },
+            "/mesh_sizes_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "array"
+            },
+            "/young_mpa": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Pressure",
+              "unit": "MPa",
+              "value": "number"
+            },
+            "/poisson": {
+              "value": "number"
+            }
+          }
         }
       },
       "outputs": {
-        "step": "cantilever_step"
+        "step": "urn:noema:type:cantilever_step"
       }
     },
     {
       "call": "mesh",
       "function": "mesh",
       "inputs": {
-        "step": "cantilever_step",
+        "step": "urn:noema:type:cantilever_step",
         "beam": {
-          "type": "cantilever_geometry",
-          "unit": "mm",
-          "quantity_kind": "length"
+          "type": "urn:noema:type:cantilever_geometry",
+          "fields": {
+            "/length_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "number"
+            },
+            "/width_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "number"
+            },
+            "/height_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "number"
+            },
+            "/gauge_x_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "array"
+            },
+            "/mesh_sizes_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "array"
+            },
+            "/young_mpa": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Pressure",
+              "unit": "MPa",
+              "value": "number"
+            },
+            "/poisson": {
+              "value": "number"
+            }
+          }
         }
       },
       "outputs": {
-        "meshes": "quadratic_brick_models"
+        "meshes": "urn:noema:type:quadratic_brick_models"
       }
     },
     {
       "call": "deformation",
       "function": "deformation",
       "inputs": {
-        "meshes": "quadratic_brick_models",
+        "meshes": "urn:noema:type:quadratic_brick_models",
         "beam": {
-          "type": "cantilever_geometry",
-          "unit": "mm",
-          "quantity_kind": "length"
+          "type": "urn:noema:type:cantilever_geometry",
+          "fields": {
+            "/length_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "number"
+            },
+            "/width_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "number"
+            },
+            "/height_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "number"
+            },
+            "/gauge_x_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "array"
+            },
+            "/mesh_sizes_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "array"
+            },
+            "/young_mpa": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Pressure",
+              "unit": "MPa",
+              "value": "number"
+            },
+            "/poisson": {
+              "value": "number"
+            }
+          }
         },
         "loads": {
-          "type": "weighing_load_sweep",
-          "unit": "g",
-          "quantity_kind": "mass"
+          "type": "urn:noema:type:weighing_load_sweep",
+          "fields": {
+            "/grams": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Mass",
+              "unit": "g",
+              "value": "array"
+            },
+            "/gravity_m_s2": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Acceleration",
+              "unit": "m.s-2",
+              "value": "number"
+            }
+          }
         }
       },
       "outputs": {
-        "bending": "cantilever_response"
+        "bending": "urn:noema:type:cantilever_response"
       }
     },
     {
       "call": "bridge",
       "function": "bridge",
       "inputs": {
-        "bending": "cantilever_response",
-        "wiring": "strain_gauge_bridge_config"
+        "bending": "urn:noema:type:cantilever_response",
+        "wiring": "urn:noema:type:strain_gauge_bridge_config"
       },
       "outputs": {
-        "signal": "voltage_series",
-        "bridge_result": "strain_bridge_response"
+        "signal": "urn:noema:type:voltage_series",
+        "bridge_result": "urn:noema:type:strain_bridge_response"
       }
     },
     {
@@ -89,12 +241,12 @@
       "call": "weigh",
       "function": "weigh",
       "inputs": {
-        "measurement": "adc_measurement",
-        "bending": "cantilever_response",
-        "bridge_result": "strain_bridge_response"
+        "measurement": "urn:noema:type:adc_measurement",
+        "bending": "urn:noema:type:cantilever_response",
+        "bridge_result": "urn:noema:type:strain_bridge_response"
       },
       "outputs": {
-        "scale_report": "scale_report"
+        "scale_report": "urn:noema:type:scale_report"
       }
     }
   ],
@@ -174,7 +326,13 @@
   "type_fault": {
     "input": "beam",
     "port": {
-      "unit": "m"
+      "fields": {
+        "/length_mm": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+          "unit": "m",
+          "value": "number"
+        }
+      }
     }
   }
 }

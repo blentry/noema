@@ -65,18 +65,32 @@ def _port_map(component, direction):
 
 
 def _material(store, ref, target):
+    from . import semantics
+
     descriptor = store.get(ref)
     if not isinstance(descriptor, dict) or descriptor.get("kind") != "material":
         raise Problem("interface_mismatch", f"{target['name']}: expected a typed material")
-    if not compatible(descriptor["port"], target):
-        raise Problem(
-            "interface_mismatch", f"{target['name']}: material port does not satisfy the input"
-        )
-    store.read(descriptor["blob_ref"])
+    semantics.pin_ports([descriptor["port"]], descriptor.get("vocabulary_refs", []), material=True)
+    mismatch = semantics.facet_mismatch(descriptor["port"], target)
+    if mismatch:
+        raise Problem("interface_mismatch", f"{target['name']}: {mismatch}")
+    raw = store.read(descriptor["blob_ref"])
+    semantics.decode(raw, descriptor["port"], descriptor.get("vocabulary_refs", []))
     return descriptor
 
 
 def freeze(store, payload):
+    report = store.get(payload["report_ref"])
+    selected = store.get(payload["plan_ref"])
+    from . import semantics
+
+    with semantics.use(
+        store, report["scope"]["registry_key"], selected.get("vocabulary_refs", [])
+    ):
+        return _freeze(store, payload)
+
+
+def _freeze(store, payload):
     report = store.get(payload["report_ref"])
     if not store.db.execute(
         "SELECT 1 FROM planning WHERE ref=?", (payload["report_ref"],)
@@ -111,6 +125,7 @@ def freeze(store, payload):
         "kind": "frozen",
         "goal_ref": goal_ref,
         "registry_key": report["scope"]["registry_key"],
+        "vocabulary_refs": selected.get("vocabulary_refs", []),
         "plan_ref": payload["plan_ref"],
         "root": root,
         "budget": payload["budget"],
@@ -170,26 +185,40 @@ def _native(data):
         return data
 
 
-def _call_python(store, source_ref, name, inputs, parameters):
+def _call_python(store, source_ref, name, inputs, parameters, input_ports=None, vocabulary_refs=None):
     source = store.read(source_ref)
     namespace = {
         "__name__": "kernal_local_component",
         "__file__": str(store.objects / source_ref[7:]),
     }
+    decoded = dict(inputs)
+    if input_ports is not None:
+        from .semantics import decode
+
+        decoded = {
+            key: decode(value, input_ports[key], vocabulary_refs)
+            for key, value in inputs.items()
+        }
     # Component logs must not become JSON messages on the CLI/MCP stdout stream.
     with redirect_stdout(sys.stderr):
         exec(compile(source, namespace["__file__"], "exec"), namespace)
-        return namespace[name]({k: _native(v) for k, v in inputs.items()}, parameters)
+        return namespace[name](decoded, parameters)
 
 
-def _bound(store, realization, inputs):
+def _bound(store, realization, inputs, input_ports=None, vocabulary_refs=None):
     from . import science
 
     binding = realization["binding"]
     params = realization.get("parameters", {})
     if binding.get("type") == "python":
         result = _call_python(
-            store, realization["executor_digest"], binding.get("function", "run"), inputs, params
+            store,
+            realization["executor_digest"],
+            binding.get("function", "run"),
+            inputs,
+            params,
+            input_ports=input_ports,
+            vocabulary_refs=vocabulary_refs,
         )
         if not isinstance(result, dict):
             raise ValueError("A Python Component must return a mapping of output names to values")
@@ -366,6 +395,9 @@ class Evaluator:
         comp = _definition(store, node)
         item = next(r for r in comp["realizations"] if r["id"] == node["realization_id"])
         expected = _port_map(comp, "inputs")
+        from . import semantics
+
+        bindings = {}
         output_ports = _port_map(comp, "outputs")
         started = monotonic()
         outputs = {}
@@ -379,8 +411,15 @@ class Evaluator:
                         raise Paused("missing_material", name)
                 raise Problem("invalid_plan", f"{path}: unbound inputs {sorted(missing)}")
 
+            subject_pairs = []
             for name, ref in inputs.items():
-                _material(store, ref, expected[name])
+                descriptor = _material(store, ref, expected[name])
+                subject_pairs.append((descriptor["port"], expected[name]))
+            semantics.bind_subjects(subject_pairs, bindings)
+            output_ports = {
+                name: semantics.bound_port(port, bindings)
+                for name, port in _port_map(comp, "outputs").items()
+            }
             if missing and (item["kind"] != "composite" or comp["contract"]["pre"]):
                 wait_for_input()
             raw_inputs = _read_values(store, inputs)
@@ -423,17 +462,26 @@ class Evaluator:
             self._budget()
             if item["kind"] == "data":
                 outputs = {
-                    n: store.material(item["blob_ref"], p, item["media_type"])
+                    n: store.material(
+                        item["blob_ref"], p, item["media_type"], comp.get("vocabulary_refs", [])
+                    )
                     for n, p in output_ports.items()
                 }
             elif item["kind"] == "bound":
-                generated = _bound(store, item, raw_inputs)
+                generated = _bound(
+                    store, item, raw_inputs, expected, comp.get("vocabulary_refs", [])
+                )
                 if generated.keys() != output_ports.keys():
                     raise ValueError(
                         f"{path}: produced {sorted(generated)}; expected {sorted(output_ports)}"
                     )
                 outputs = {
-                    n: store.material(store.blob(raw), output_ports[n], media)
+                    n: store.material(
+                        store.blob(raw),
+                        output_ports[n],
+                        media,
+                        comp.get("vocabulary_refs", []),
+                    )
                     for n, (raw, media) in generated.items()
                 }
             if outputs.keys() != output_ports.keys():
@@ -489,6 +537,17 @@ class Evaluator:
 
 def run(store, payload, request_key):
     init_execution(store.db)
+    if "frozen_plan_ref" in payload:
+        frozen = store.get(payload["frozen_plan_ref"])
+    else:
+        frozen = store.get(_job(store, payload["execution_ref"])["frozen"])
+    from . import semantics
+
+    with semantics.use(store, frozen["registry_key"], frozen.get("vocabulary_refs", [])):
+        return _run(store, payload, request_key)
+
+
+def _run(store, payload, request_key):
     if "frozen_plan_ref" in payload:
         frozen_ref = payload["frozen_plan_ref"]
         frozen = store.get(frozen_ref)
@@ -578,7 +637,9 @@ def _draft_material(store, draft, target, job, step):
         for pred in draft["contract"]["post"]
     ]
     goal = {"target": f"Supply {step}", "outputs": [output], "acceptance": acceptance}
-    selected = plan(goal, store.catalog(), component=draft)
+    parent_frozen = store.get(_job(store, job)["frozen"])
+    catalog = store.catalog(parent_frozen["registry_key"])
+    selected = plan(goal, catalog, component=draft)
     if not selected.get("root") or selected["status"] != "planned":
         raise Problem(
             "invalid_plan", "The supplied component must have its required materials bound"
@@ -590,7 +651,8 @@ def _draft_material(store, draft, target, job, step):
     frozen = {
         "kind": "frozen",
         "goal_ref": store.record_goal(goal),
-        "registry_key": store.snapshot(),
+        "registry_key": parent_frozen["registry_key"],
+        "vocabulary_refs": parent_frozen.get("vocabulary_refs", []),
         "plan_ref": store.put(selected),
         "root": selected["root"],
         "handoff_steps": [],
@@ -609,6 +671,16 @@ def _draft_material(store, draft, target, job, step):
 
 
 def submit(store, payload):
+    job = payload["execution_ref"]
+    state = _job(store, job)
+    frozen = store.get(state["frozen"])
+    from . import semantics
+
+    with semantics.use(store, frozen["registry_key"], frozen.get("vocabulary_refs", [])):
+        return _submit(store, payload)
+
+
+def _submit(store, payload):
     job = payload["execution_ref"]
     state = _job(store, job)
     frozen = store.get(state["frozen"])

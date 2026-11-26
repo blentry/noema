@@ -45,7 +45,14 @@ def _upload(store, payload, base):
         or mimetypes.guess_type(path.name)[0]
         or "application/octet-stream"
     )
-    return {"artifact_ref": store.material(blob_ref, payload["port"], mime), "blob_ref": blob_ref}
+    from . import semantics
+
+    registry = payload.get("registry_key") or store.snapshot()
+    with semantics.use(store, registry, payload.get("vocabulary_refs", [])):
+        artifact_ref = store.material(
+            blob_ref, payload["port"], mime, payload.get("vocabulary_refs", [])
+        )
+    return {"artifact_ref": artifact_ref, "blob_ref": blob_ref}
 
 
 def _materials(store, refs):
@@ -57,7 +64,13 @@ def _materials(store, refs):
         name = material["port"]["name"]
         if name in result:
             raise ValueError(f"Two materials use input name {name}")
-        result[name] = {"artifact_ref": ref, "port": material["port"]}
+        result[name] = {
+            "artifact_ref": ref,
+            "port": material["port"],
+            "blob_ref": material["blob_ref"],
+            "media_type": material["media_type"],
+            "vocabulary_refs": material.get("vocabulary_refs", []),
+        }
     return result
 
 
@@ -97,6 +110,28 @@ def _replace(store, root, node_id, replacement):
 
 
 def _report(store, payload, options):
+    from . import semantics
+
+    request = payload
+    parent_ref = payload.get("report_ref")
+    if parent_ref:
+        row = store.db.execute("SELECT request FROM planning WHERE ref=?", (parent_ref,)).fetchone()
+        if not row:
+            raise Problem("reference_unavailable", "Unknown planning report")
+        request = store.get(row[0])
+        payload = dict(
+            payload,
+            registry_key=request.get("registry_key"),
+            vocabulary_refs=request.get("vocabulary_refs", []),
+            package_refs=request.get("package_refs", []),
+        )
+    snapshot = request.get("registry_key") or store.snapshot()
+    refs = request.get("vocabulary_refs", [])
+    with semantics.use(store, snapshot, refs):
+        return _report_scoped(store, payload, options)
+
+
+def _report_scoped(store, payload, options):
     from .planner import plan
 
     parent_ref = payload.get("report_ref")
@@ -134,9 +169,24 @@ def _report(store, payload, options):
             request["_locals"] = local_components
     else:
         request = dict(payload)
+        request["vocabulary_refs"] = sorted(
+            set(request.get("vocabulary_refs", []))
+            | set(request.get("package_refs", []))
+            | set(request.get("goal", {}).get("vocabulary_refs", []))
+        )
     budget = request.get("budget", DEFAULT_BUDGET)
     snapshot = request.setdefault("registry_key", store.snapshot())
-    goal = request["goal"]
+    from . import semantics
+
+    goal = dict(request["goal"])
+    with semantics.use(store, snapshot, request.get("vocabulary_refs", [])):
+        goal["vocabulary_refs"] = semantics.pin_ports(
+            goal["outputs"], goal.get("vocabulary_refs")
+        )
+    request["vocabulary_refs"] = sorted(
+        set(request.get("vocabulary_refs", [])) | set(goal["vocabulary_refs"])
+    )
+    request["goal"] = goal
     goal_ref = store.record_goal(goal)
     if not store.active_goal(goal_ref):
         raise Problem("goal_changed", "Planning is closed for the previous Goal")
@@ -148,15 +198,16 @@ def _report(store, payload, options):
     method_refs = request.get("method_refs", known_methods)
     if set(method_refs) - set(known_methods):
         raise Problem("reference_unavailable", "Method is outside the library snapshot")
-    outcome = plan(
-        goal,
-        catalog,
-        materials,
-        component=request.get("component"),
-        budget=budget,
-        methods=[store.get(ref) for ref in method_refs],
-        category_hints=request.get("category_hints", []),
-    )
+    with semantics.use(store, snapshot, request.get("vocabulary_refs", [])):
+        outcome = plan(
+            goal,
+            catalog,
+            materials,
+            component=request.get("component"),
+            budget=budget,
+            methods=[store.get(ref) for ref in method_refs],
+            category_hints=request.get("category_hints", []),
+        )
     for definition in outcome.get("definitions", []):
         store.put(definition)
     root = outcome.get("root")
@@ -166,6 +217,10 @@ def _report(store, payload, options):
         "bounds_ref": store.put(budget),
         "depth_bound": outcome.get("depth_bound", budget["expansions"]),
         "fragment": "typed_component",
+        "semantics_ref": store.put({
+            "registry_key": snapshot,
+            "vocabulary_refs": sorted(set(request.get("vocabulary_refs", []))),
+        }),
         "stop_reason": stop,
         "search_state": "complete" if stop == "scope_exhausted" else "incomplete",
     }
@@ -215,6 +270,7 @@ def _report(store, payload, options):
                 "goal_ref": goal_ref,
                 "registry_key": snapshot,
                 "definitions": outcome.get("definitions", []),
+                "vocabulary_refs": sorted(set(request.get("vocabulary_refs", []))),
             }
         )
         if store.status(root["id"], root["version"]) == "published" and options.get("max_cards", 3):
@@ -222,6 +278,8 @@ def _report(store, payload, options):
                 card(store, store.get(root["component_ref"]), "Matches the requested output")
             )
         report["next_actions"].append("freeze")
+    if outcome.get("connections"):
+        report["connections"] = outcome["connections"]
     if gaps:
         report["witness_ref"] = gaps[0]["witness_ref"]
     report_ref = store.put(report)
@@ -302,10 +360,24 @@ def _register(store, mode, payload):
             ref = payload["component_ref"]
             store.lifecycle(ref, payload["status"])
         else:
-            ref = store.publish(payload["component"])
+            from . import semantics
+
+            from copy import deepcopy
+
+            component = deepcopy(payload["component"])
+            with semantics.use(store, store.snapshot(), component.get("vocabulary_refs", [])):
+                component["vocabulary_refs"] = semantics.pin_ports(
+                    [*component["interface"]["inputs"], *component["interface"]["outputs"]],
+                    component.get("vocabulary_refs"),
+                )
+                ref = store.publish(component)
     else:
         package = payload["package"]
-        for pin in package["pins"]:
+        if "vocabulary" in package:
+            from .vocabulary import register_package
+
+            register_package(store, package)
+        for pin in package.get("pins", []):
             if store.component_ref(pin["id"], pin["version"]) != pin["digest"] or store.status(
                 pin["id"], pin["version"]
             ) not in ("published", "deprecated"):
@@ -337,18 +409,60 @@ def _handle(store, message, uploaded=None):
     action, p = message["action"], message["payload"]
     mode = message.get("mode", message.get("projection"))
     if action == "discover":
-        return discover(store, mode, p, max(1, int(os.environ.get("KERNAL_PAGE_SIZE", "3"))))
+        from . import semantics
+
+        if "cursor" in p:
+            page = store.get(p["cursor"])
+            snapshot = page["snapshot"]
+        else:
+            snapshot = p.get("registry_key") or store.snapshot()
+        with semantics.use(store, snapshot, p.get("package_refs", [])):
+            if mode == "terms":
+                from .vocabulary import terms
+
+                return terms(store, p, max(1, int(os.environ.get("KERNAL_PAGE_SIZE", "3"))))
+            return discover(store, mode, p, max(1, int(os.environ.get("KERNAL_PAGE_SIZE", "3"))))
     if action == "check":
         if mode == "plan":
             return _report(store, p, message.get("options", {}))
         if mode == "validate":
+            if "source" in p:
+                from .vocabulary import import_vocabulary, validate_package
+
+                package = import_vocabulary(store, p["source"])
+                ref = validate_package(store, package)
+                return {"package": package, "package_ref": ref}
+            if "package" in p:
+                from .vocabulary import validate_package
+
+                ref = validate_package(store, p["package"])
+                return {"package": p["package"], "package_ref": ref}
             if "component" in p:
-                component = store.prepare_publication(p["component"])
+                from . import semantics
+
+                from copy import deepcopy
+
+                draft = deepcopy(p["component"])
+                with semantics.use(store, store.snapshot(), draft.get("vocabulary_refs", [])):
+                    draft["vocabulary_refs"] = semantics.pin_ports(
+                        [*draft["interface"]["inputs"], *draft["interface"]["outputs"]],
+                        draft.get("vocabulary_refs"),
+                    )
+                    component = store.prepare_publication(draft)
                 return {"component": component, "component_ref": store.put(component)}
-            _materials(store, p.get("material_refs", []))
+            from . import semantics
+
+            materials = _materials(store, p.get("material_refs", []))
+            goal = dict(p["goal"])
+            with semantics.use(store, store.snapshot(), goal.get("vocabulary_refs", [])):
+                goal["vocabulary_refs"] = semantics.pin_ports(
+                    goal["outputs"], goal.get("vocabulary_refs")
+                )
+                for item in materials.values():
+                    semantics.pin_ports([item["port"]], item["vocabulary_refs"], material=True)
             return {
-                "goal_ref": store.record_goal(p["goal"]),
-                "normalized_goal": p["goal"],
+                "goal_ref": store.record_goal(goal),
+                "normalized_goal": goal,
                 "status": "ready",
                 "diagnostics": [],
             }
@@ -407,8 +521,25 @@ def dispatch(workspace, message, base_dir=None):
                 base = Path(base_dir or Path.cwd())
                 uploaded = None
                 if action == "submit" and "file" in message["payload"]:
-                    uploaded = _upload(store, message["payload"], base)
-                    body = dict(body, payload=dict(message["payload"], file=uploaded["blob_ref"]))
+                    upload_payload = dict(message["payload"])
+                    if "execution_ref" in upload_payload:
+                        execution_state = store.db.execute(
+                            "SELECT latest FROM executions WHERE ref=?",
+                            (upload_payload["execution_ref"],),
+                        ).fetchone()
+                        if execution_state is None:
+                            raise Problem("reference_unavailable", "Unknown execution")
+                        frozen_ref = store.get(execution_state["latest"])["frozen"]
+                        frozen = store.get(frozen_ref)
+                        upload_payload.setdefault("registry_key", frozen["registry_key"])
+                        upload_payload.setdefault(
+                            "vocabulary_refs", frozen.get("vocabulary_refs", [])
+                        )
+                    uploaded = _upload(store, upload_payload, base)
+                    body = dict(
+                        body,
+                        payload=dict(upload_payload, file=uploaded["blob_ref"]),
+                    )
                 fingerprint = digest(body)
                 if key:
                     row = store.db.execute(

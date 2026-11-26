@@ -11,16 +11,23 @@ from unittest.mock import patch
 from kernal.api import dispatch
 from kernal.science.catalog import CHECKS
 from kernal.store import Store, digest
+from tests.vocabulary_fixtures import ARTIFACTS, TYPE, register
 
 
 def port(name, kind, direction="out"):
-    return {"name": name, "type": kind, "direction": direction}
+    identifier = kind if ":" in kind else TYPE + kind
+    return {"name": name, "type": identifier, "direction": direction}
 
 
 def control_goal(subject):
     return {
         "target": f"Evaluate the {subject} model.",
-        "outputs": [dict(port("report", subject + "_report"), subject_ref=subject)],
+        "outputs": [
+            dict(
+                port("report", subject + "_report"),
+                subject={"type": "urn:noema:subject:" + subject},
+            )
+        ],
         "acceptance": [
             {"check_ref": CHECKS[subject], "evidence_kind": "simulation", "min_grade": 2}
         ],
@@ -33,6 +40,7 @@ class ComponentExecutionTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.directory = Path(self.temp.name)
         self.workspace = self.directory / "library"
+        register(self.workspace, artifacts=ARTIFACTS)
 
     def message(self, action, payload, **fields):
         req = {"action": action, "payload": payload, **fields}
@@ -84,7 +92,7 @@ class ComponentExecutionTests(unittest.TestCase):
             first = self.send("inspect", {"subject_ref": ref}, projection="trace")["trace"][
                 "children"
             ][0]
-            self.assertEqual(self.submit_calibration(ref, sign, "voltage")["verdict"], "fail")
+            self.assertEqual(self.submit_calibration(ref, sign, "voltmeter")["verdict"], "fail")
             self.assertEqual(self.submit_calibration(ref, sign)["verdict"], "pass")
             self.send("run", {"execution_ref": ref})
             trace = self.send("inspect", {"subject_ref": ref}, projection="trace")["trace"]
@@ -216,7 +224,7 @@ class ComponentExecutionTests(unittest.TestCase):
             )
             refs.append(uploaded["blob_ref"])
         component = {
-            "schema": "noema.component/1",
+            "schema": "noema.component/2",
             "id": "ncap://local.test/control/cal",
             "version": "1.0.0",
             "title": "Calibration",

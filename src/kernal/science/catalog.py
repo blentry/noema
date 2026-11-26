@@ -10,7 +10,7 @@ from importlib.metadata import version
 from ..contracts import validate
 from ..planner import pin
 from ..store import digest, encode, publication_target
-from . import control, operations, statistics
+from . import control, operations, statistics, vocabularies
 
 
 PREFIX = "ncap://local.noema/"
@@ -22,9 +22,12 @@ CHECKS = {
 
 
 def _port(name, kind, direction, subject=None):
-    port = {"type": kind, "name": name, "direction": direction}
+    port = {"type": vocabularies.TYPE + kind, "name": name, "direction": direction}
     if subject is not None:
-        port["subject_ref"] = subject
+        if subject == "nist.Misra1a":
+            port["subject"] = {"resource": vocabularies.RESOURCE + "nist-misra1a"}
+        else:
+            port["subject"] = {"type": vocabularies.SUBJECT + subject}
     return port
 
 
@@ -32,7 +35,7 @@ def _edge(source, target):
     return {"from": source, "to": target, "reason": "unify"}
 
 
-def definitions():
+def definitions(vocabulary_refs):
     """Return definitions in dependency order and the exact bytes referenced by them."""
     blobs = {}
     components = []
@@ -67,7 +70,7 @@ def definitions():
         identifier = PREFIX + domain + "/" + name
         postcondition = {"check_ref": check}
         definition = {
-            "schema": "noema.component/1",
+            "schema": "noema.component/2",
             "id": identifier,
             "version": "1.0.0",
             "title": title,
@@ -77,6 +80,7 @@ def definitions():
             "effects": effects,
             "license": license,
             "provenance": {"ref": catalog_source},
+            "vocabulary_refs": list(vocabulary_refs),
             "status": "published",
         }
         # This record concerns the installed source and definition; use-specific
@@ -270,12 +274,21 @@ def definitions():
             modules,
             packages,
         )
+    from .transforms import transform_definitions
+
+    components.extend(transform_definitions(blob, vocabulary_refs))
     return components, blobs
 
 
 def seed(store):
     """Install the bundled packages into a newly initialized workspace."""
-    components, blobs = definitions()
+    from ..vocabulary import register_package, standard_package
+
+    standards = register_package(store, standard_package(store))
+    science_terms = vocabularies.domain_package(dependencies=[standards])
+    science_vocabulary = register_package(store, science_terms)
+    vocabulary_refs = [standards, science_vocabulary]
+    components, blobs = definitions(vocabulary_refs)
     for raw in blobs.values():
         store.blob(raw)
     catalog = store.catalog()
@@ -324,7 +337,8 @@ def seed(store):
     for domain, members in by_domain.items():
         check = members[-1]["contract"]["post"][0]["check_ref"]
         package = {
-            "schema": "noema.package/1",
+            "schema": "noema.package/2",
+            "dependencies": vocabulary_refs,
             "pins": [
                 {"id": c["id"], "version": c["version"], "digest": digest(c)} for c in members
             ],
