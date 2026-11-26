@@ -1,3 +1,0 @@
-id: Noema/goals
-content-base: http://noema.local/goals
-dependencies: Noema/core,MMT/urtheories

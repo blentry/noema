@@ -1,3 +1,0 @@
-id: Noema/knowledge
-content-base: http://noema.local/measurement-models
-dependencies: Noema/core,Noema/quantity-target,MMT/urtheories

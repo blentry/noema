@@ -1,0 +1,180 @@
+{
+  "title": "Verify a strain-gauge cantilever weighing instrument",
+  "inputs": {
+    "beam": {
+      "type": "cantilever_geometry",
+      "unit": "mm",
+      "quantity_kind": "length"
+    },
+    "loads": {
+      "type": "weighing_load_sweep",
+      "unit": "g",
+      "quantity_kind": "mass"
+    },
+    "wiring": "strain_gauge_bridge_config"
+  },
+  "materials": {
+    "beam": "beam.json",
+    "loads": "loads.json",
+    "wiring": "wiring.json"
+  },
+  "handoff": "wiring",
+  "stages": [
+    {
+      "call": "geometry",
+      "function": "geometry",
+      "inputs": {
+        "beam": {
+          "type": "cantilever_geometry",
+          "unit": "mm",
+          "quantity_kind": "length"
+        }
+      },
+      "outputs": {
+        "step": "cantilever_step"
+      }
+    },
+    {
+      "call": "mesh",
+      "function": "mesh",
+      "inputs": {
+        "step": "cantilever_step",
+        "beam": {
+          "type": "cantilever_geometry",
+          "unit": "mm",
+          "quantity_kind": "length"
+        }
+      },
+      "outputs": {
+        "meshes": "quadratic_brick_models"
+      }
+    },
+    {
+      "call": "deformation",
+      "function": "deformation",
+      "inputs": {
+        "meshes": "quadratic_brick_models",
+        "beam": {
+          "type": "cantilever_geometry",
+          "unit": "mm",
+          "quantity_kind": "length"
+        },
+        "loads": {
+          "type": "weighing_load_sweep",
+          "unit": "g",
+          "quantity_kind": "mass"
+        }
+      },
+      "outputs": {
+        "bending": "cantilever_response"
+      }
+    },
+    {
+      "call": "bridge",
+      "function": "bridge",
+      "inputs": {
+        "bending": "cantilever_response",
+        "wiring": "strain_gauge_bridge_config"
+      },
+      "outputs": {
+        "signal": "voltage_series",
+        "bridge_result": "strain_bridge_response"
+      }
+    },
+    {
+      "call": "instrument",
+      "shared": true
+    },
+    {
+      "call": "weigh",
+      "function": "weigh",
+      "inputs": {
+        "measurement": "adc_measurement",
+        "bending": "cantilever_response",
+        "bridge_result": "strain_bridge_response"
+      },
+      "outputs": {
+        "scale_report": "scale_report"
+      }
+    }
+  ],
+  "edges": [
+    [
+      "$in.beam",
+      "geometry.beam"
+    ],
+    [
+      "geometry.step",
+      "mesh.step"
+    ],
+    [
+      "$in.beam",
+      "mesh.beam"
+    ],
+    [
+      "mesh.meshes",
+      "deformation.meshes"
+    ],
+    [
+      "$in.beam",
+      "deformation.beam"
+    ],
+    [
+      "$in.loads",
+      "deformation.loads"
+    ],
+    [
+      "deformation.bending",
+      "bridge.bending"
+    ],
+    [
+      "$in.wiring",
+      "bridge.wiring"
+    ],
+    [
+      "bridge.signal",
+      "instrument.signal"
+    ],
+    [
+      "instrument.measurement",
+      "weigh.measurement"
+    ],
+    [
+      "bridge.bridge_result",
+      "weigh.bridge_result"
+    ],
+    [
+      "deformation.bending",
+      "weigh.bending"
+    ],
+    [
+      "weigh.scale_report",
+      "$out.scale_report"
+    ]
+  ],
+  "output": "scale_report",
+  "negatives": [
+    {
+      "name": "upward-load-sign",
+      "replace": {
+        "loads": "upward-load.json"
+      },
+      "expect": "failed",
+      "failed_step": "root/deformation"
+    },
+    {
+      "name": "reversed-bridge-leads",
+      "replace": {
+        "wiring": "reversed-bridge.json"
+      },
+      "expect": "failed",
+      "failed_step": "root/bridge"
+    }
+  ],
+  "type_fault": {
+    "input": "beam",
+    "port": {
+      "unit": "m"
+    }
+  }
+}

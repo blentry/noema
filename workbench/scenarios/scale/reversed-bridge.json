@@ -1,0 +1,16 @@
+{
+  "resistance_ohm": 350.0,
+  "gauge_factor": 2.0,
+  "excitation_v": 5.0,
+  "amplifier_gain": 12000.0,
+  "offset_v": 1.5,
+  "bridge_polarity": -1,
+  "filter_r_ohm": 1000.0,
+  "filter_c_f": 1e-05,
+  "dwell_s": 0.2,
+  "load_tolerance_g": 1.5,
+  "calibration_g": [
+    0.0,
+    1000.0
+  ]
+}

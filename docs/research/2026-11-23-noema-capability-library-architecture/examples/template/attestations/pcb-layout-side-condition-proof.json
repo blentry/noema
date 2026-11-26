@@ -1,1 +1,0 @@
-{"checker":"kicad.geometry","schema":"noema.side_condition_proof/1","side_condition":{"checker":"kicad.geometry","expr":"outline contains all components"},"source_derivation":"sha256:ffa35c37f8950cd3406bf9bca067063f47c2519343a87971de84fbf223be52e6","subject":{"id":"ncap://local.noema/electronics/template/pcb_layout","version":"1.0.0"},"verdict":"pass"}

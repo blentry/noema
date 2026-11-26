@@ -1,0 +1,18 @@
+{
+  "target": "Check cartpole against its published numerical criteria.",
+  "outputs": [
+    {
+      "name": "report",
+      "type": "cartpole_report",
+      "direction": "out",
+      "subject_ref": "cartpole"
+    }
+  ],
+  "acceptance": [
+    {
+      "check_ref": "control.cartpole",
+      "evidence_kind": "simulation",
+      "min_grade": 2
+    }
+  ]
+}

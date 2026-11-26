@@ -36,8 +36,8 @@ def timings(operation, samples, warmups):
 def benchmark():
     db = sqlite3.connect(":memory:")
     db.executescript("""
-        CREATE TABLE entry(id INTEGER PRIMARY KEY, output TEXT, subject TEXT);
-        CREATE INDEX producer ON entry(output, subject, id);
+        CREATE TABLE component(id INTEGER PRIMARY KEY, output TEXT, subject TEXT);
+        CREATE INDEX producer ON component(output, subject, id);
         CREATE VIRTUAL TABLE card USING fts5(title, aliases, description,
             tokenize='porter unicode61');
     """)
@@ -46,7 +46,7 @@ def benchmark():
     for row_id in range(1, COUNT + 1):
         domain = rng.choice(DOMAINS)
         series, family = rng.randrange(1003), rng.randrange(211)
-        db.execute("INSERT INTO entry VALUES (?, ?, ?)", (row_id, domain, f"subject{family % 8}"))
+        db.execute("INSERT INTO component VALUES (?, ?, ?)", (row_id, domain, f"subject{family % 8}"))
         db.execute("INSERT INTO card(rowid,title,aliases,description) VALUES (?,?,?,?)",
                    (row_id, f"{domain} series{series}", f"family{family}",
                     f"Generate a checked {domain} artifact."))
@@ -58,7 +58,7 @@ def benchmark():
                           ('"motion controller" AND series200',)),
         "common_fts": ('SELECT rowid FROM card WHERE card MATCH ? ORDER BY rank LIMIT 10',
                        ('"motion controller"',)),
-        "output_index": ("SELECT id FROM entry WHERE output=? AND subject=? ORDER BY id LIMIT 10",
+        "output_index": ("SELECT id FROM component WHERE output=? AND subject=? ORDER BY id LIMIT 10",
                          ("motion controller", "subject3")),
     }
     measurements = {}
@@ -72,18 +72,18 @@ def benchmark():
     db.execute("CREATE TABLE consumes(id INTEGER PRIMARY KEY, required TEXT)")
     for index in range(11):
         row_id = COUNT + 1 + index
-        db.execute("INSERT INTO entry VALUES (?, ?, ?)", (row_id, "wheel command", "rover"))
+        db.execute("INSERT INTO component VALUES (?, ?, ?)", (row_id, "wheel command", "rover"))
         required = "unavailable signal" if index < 10 else "lateral error"
         db.execute("INSERT INTO consumes VALUES (?, ?)", (row_id, required))
-    db.execute("INSERT INTO entry VALUES (?, ?, ?)", (COUNT + 12, "lateral error", "rover"))
+    db.execute("INSERT INTO component VALUES (?, ?, ?)", (COUNT + 12, "lateral error", "rover"))
     db.execute("INSERT INTO consumes VALUES (?, ?)", (COUNT + 12, "sensor array"))
 
     def witness(output, limit):
         if output == "sensor array":
             return []
         rows = db.execute(
-            "SELECT entry.id, required FROM entry JOIN consumes USING(id) "
-            "WHERE output=? AND subject='rover' ORDER BY entry.id LIMIT ?", (output, limit))
+            "SELECT component.id, required FROM component JOIN consumes USING(id) "
+            "WHERE output=? AND subject='rover' ORDER BY component.id LIMIT ?", (output, limit))
         for row_id, required in rows:
             upstream = witness(required, limit)
             if upstream is not None:
@@ -110,7 +110,7 @@ def benchmark():
                 break
     return {"cpu": cpu, "python": platform.python_version(), "sqlite": sqlite3.sqlite_version,
             "numpy": np.__version__, "platform": platform.machine(), "seed": SEED,
-            "entries": COUNT, "index_build_seconds": build_s,
+            "components": COUNT, "index_build_seconds": build_s,
             "measurements": measurements, "vector_bytes": vectors.nbytes,
             "top_ten_witness": limited, "finite_fixture_witness": complete}
 

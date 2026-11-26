@@ -1,3 +1,0 @@
-id: Noema/core
-dependencies: MMT/urtheories
-content-base: http://noema.local/arith

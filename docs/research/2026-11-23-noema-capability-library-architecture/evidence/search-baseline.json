@@ -5,7 +5,7 @@
   "numpy": "2.5.5",
   "platform": "x86_64",
   "seed": 20261123,
-  "entries": 100000,
+  "components": 100000,
   "index_build_seconds": 0.443,
   "measurements": {
     "selective_fts": {

@@ -1,9 +1,0 @@
-namespace http://noema.local/measurement-models❚
-import q http://noema.local/quantities❚
-import m http://noema.local/measurement❚
-theory Models : http://cds.omdoc.org/urtheories?LF =
- include q?Core ❙
- include m?Types ❙
- sensor_response : AffineModel ❘ = affine celsius_point celsius_point sensor_A laboratory (rat 1 1) (rat 1 10) (rat 0 1) (rat 100 1) ❙
- difference_response : AffineModel ❘ = affine celsius_difference celsius_difference sensor_A laboratory (rat 1 1) (rat 0 1) (rat -100 1) (rat 100 1) ❙
-❚

@@ -1,9 +1,4 @@
-"""Exact finite-data estimation; no distributional or physical guarantee.
-
-The two least-squares paths deliberately use different sufficient statistics.
-See the stage-seven contract for the positive-quadratic certificate and for the
-distinction between a residual design tolerance and a physical noise bound.
-"""
+"""Exact finite-data affine estimation and independent residual checks."""
 
 from fractions import Fraction
 import time

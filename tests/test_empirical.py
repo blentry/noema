@@ -20,7 +20,8 @@ def model():
             "input": port(), "output": port(),
             "subject": "http://example?Objects?sensor_A",
             "environment": "http://example?Conditions?laboratory",
-            "slope": "1", "intercept": "0", "domain": ["0", "100"]}
+            "slope": "1", "intercept": "0", "domain": ["0", "100"],
+            "training_acquisition_ids": ["bench.session_1"]}
 
 
 def metadata(origin="measured"):
@@ -28,7 +29,7 @@ def metadata(origin="measured"):
         "input_port": port(), "output_port": port(),
         "subject": "http://example?Objects?sensor_A",
         "environment": "http://example?Conditions?laboratory",
-        "origin": origin, "purpose": "validation",
+        "origin": origin, "purpose": "validation", "acquisition_id": "bench.session_2",
         "source": "Explicit test fixture; no real sensor was measured.",
         "used_for_model_building": False, "training_observation_ids": [],
         "reference_uncertainty": "negligible",
@@ -164,6 +165,16 @@ class EmpiricalEvaluationTests(unittest.TestCase):
         meta = metadata()
         meta.update(used_for_model_building=True, purpose="calibration")
         self.assertEqual(self.evaluate(meta=meta)["assessment"], "supported")
+
+    def test_relabelling_observations_preserves_acquisition_lineage(self):
+        renamed = [dict(row, id=f"new_{i}") for i, row in enumerate(reversed(self.rows))]
+        used = metadata()
+        used["acquisition_id"] = "bench.session_1"
+        report = self.evaluate(rows=renamed, meta=used, require_holdout=True)
+        self.assertEqual(report["assessment"], "unknown")
+        self.assertIn("training_acquisition_reused", [v["code"] for v in report["obligations"]])
+        used.pop("acquisition_id")
+        self.assertEqual(self.evaluate(meta=used, require_holdout=True)["assessment"], "unknown")
 
     def test_inputs_are_not_mutated(self):
         candidate, meta = model(), metadata()

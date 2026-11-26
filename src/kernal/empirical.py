@@ -2,8 +2,6 @@
 
 The arithmetic describes the supplied rows. It does not infer a population error
 bound, statistical independence, or validity outside the recorded circumstances.
-Scientific responsibilities follow the stage-six contract and its GUM-6/NIST
-source record; Core owns the original material and persistent judgments.
 """
 
 from __future__ import annotations
@@ -164,6 +162,18 @@ def evaluate_model(
                 "The model's declared domain does not cover the requested evaluation domain.")
 
     if require_holdout:
+        # Use acquisition identity across row renumbering, sorting and re-export.
+        # An evaluation from the same acquisition can describe its rows but
+        # cannot support this independent-acquisition claim.
+        acquisition = metadata.get("acquisition_id")
+        building = model.get("training_acquisition_ids")
+        if not _text(acquisition) or not _identities(building):
+            missing("acquisition_lineage_missing",
+                    "Both the evaluation acquisition and known model-building acquisitions are required.")
+        elif acquisition in building:
+            missing("training_acquisition_reused",
+                    "The same acquisition supplied observations to model building.", acquisition=acquisition)
+        scope["acquisition_id"] = acquisition
         if metadata.get("purpose") != "validation":
             missing("validation_data_required", "Holdout evaluation requires validation material.")
         if metadata.get("used_for_model_building") is not False:

@@ -1,0 +1,122 @@
+{
+  "title": "Thermostatic circulating water and mineral saturation",
+  "inputs": {
+    "settings": "water_loop_settings",
+    "initial_temperature": {
+      "type": "temperature",
+      "unit": "Cel",
+      "quantity_kind": "temperature",
+      "role": "point",
+      "subject_ref": "workbench.loop_water"
+    },
+    "composition": "water_composition"
+  },
+  "materials": {
+    "settings": "settings.json",
+    "initial_temperature": "initial.json",
+    "composition": "composition.json"
+  },
+  "handoff": "composition",
+  "stages": [
+    {
+      "call": "thermal",
+      "function": "thermal",
+      "inputs": {
+        "settings": "water_loop_settings",
+        "initial_temperature": {
+          "type": "temperature",
+          "unit": "Cel",
+          "quantity_kind": "temperature",
+          "role": "point",
+          "subject_ref": "workbench.loop_water"
+        }
+      },
+      "outputs": {
+        "signal": "voltage_series",
+        "thermal": "water_thermal_trajectory"
+      }
+    },
+    {
+      "call": "instrument",
+      "shared": true
+    },
+    {
+      "call": "speciation",
+      "function": "chemistry",
+      "inputs": {
+        "thermal": "water_thermal_trajectory",
+        "composition": "water_composition"
+      },
+      "outputs": {
+        "ions": "water_speciation"
+      }
+    },
+    {
+      "call": "evaluate",
+      "function": "assess",
+      "inputs": {
+        "measurement": "adc_measurement",
+        "thermal": "water_thermal_trajectory",
+        "ions": "water_speciation"
+      },
+      "outputs": {
+        "water_report": "water_loop_report"
+      }
+    }
+  ],
+  "edges": [
+    [
+      "$in.settings",
+      "thermal.settings"
+    ],
+    [
+      "$in.initial_temperature",
+      "thermal.initial_temperature"
+    ],
+    [
+      "thermal.signal",
+      "instrument.signal"
+    ],
+    [
+      "thermal.thermal",
+      "speciation.thermal"
+    ],
+    [
+      "$in.composition",
+      "speciation.composition"
+    ],
+    [
+      "thermal.thermal",
+      "evaluate.thermal"
+    ],
+    [
+      "speciation.ions",
+      "evaluate.ions"
+    ],
+    [
+      "instrument.measurement",
+      "evaluate.measurement"
+    ],
+    [
+      "evaluate.water_report",
+      "$out.water_report"
+    ]
+  ],
+  "output": "water_report",
+  "negatives": [
+    {
+      "name": "late_controller_sample",
+      "replace": {
+        "settings": "slow-sampling.json"
+      },
+      "expect": "failed",
+      "failed_step": "root/evaluate"
+    }
+  ],
+  "type_fault": {
+    "input": "initial_temperature",
+    "port": {
+      "role": "difference"
+    }
+  }
+}

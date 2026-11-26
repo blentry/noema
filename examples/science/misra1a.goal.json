@@ -1,0 +1,18 @@
+{
+  "target": "Check nist.Misra1a against its published numerical criteria.",
+  "outputs": [
+    {
+      "name": "report",
+      "type": "nonlinear_fit_report",
+      "direction": "out",
+      "subject_ref": "nist.Misra1a"
+    }
+  ],
+  "acceptance": [
+    {
+      "check_ref": "statistics.misra1a_reference",
+      "evidence_kind": "test",
+      "min_grade": 2
+    }
+  ]
+}

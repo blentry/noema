@@ -1,3 +1,0 @@
-id: Noema/examples
-dependencies: Noema/core
-narration-base: http://noema.local/examples

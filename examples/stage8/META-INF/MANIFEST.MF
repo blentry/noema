@@ -1,3 +1,0 @@
-id: Noema/stage8
-content-base: http://noema.local/stage8
-dependencies: Noema/core,MMT/urtheories

@@ -1,0 +1,5 @@
+include AGENTS.md uv.lock scripts/acceptance.py scripts/setup-workbench.py
+recursive-include docs *.md *.py *.json
+recursive-include examples/science *.json
+recursive-include tests *.py *.dat *.md
+recursive-include workbench *.py *.json *.md

@@ -1,0 +1,18 @@
+{
+  "target": "Check line_follower against its published numerical criteria.",
+  "outputs": [
+    {
+      "name": "report",
+      "type": "line_follower_report",
+      "direction": "out",
+      "subject_ref": "line_follower"
+    }
+  ],
+  "acceptance": [
+    {
+      "check_ref": "control.line_follower",
+      "evidence_kind": "simulation",
+      "min_grade": 2
+    }
+  ]
+}

@@ -1,5 +1,0 @@
-{
-  "target": "Simulate straight-line tracking with a differential drive.",
-  "outputs": [{"name": "trace", "direction": "in", "type": "trajectory_trace"}],
-  "acceptance": [{"check_ref": "mechatronics.track_error", "evidence_kind": "simulation", "min_grade": 2}]
-}

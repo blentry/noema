@@ -1,0 +1,88 @@
+{
+  "spec": {
+    "name": "clamp",
+    "parameters": [
+      "x",
+      "lo",
+      "hi"
+    ],
+    "precondition": {
+      "op": "le",
+      "args": [
+        {
+          "op": "var",
+          "name": "lo"
+        },
+        {
+          "op": "var",
+          "name": "hi"
+        }
+      ]
+    },
+    "postcondition": {
+      "op": "eq",
+      "args": [
+        {
+          "op": "var",
+          "name": "result"
+        },
+        {
+          "op": "ite",
+          "args": [
+            {
+              "op": "lt",
+              "args": [
+                {
+                  "op": "var",
+                  "name": "x"
+                },
+                {
+                  "op": "var",
+                  "name": "lo"
+                }
+              ]
+            },
+            {
+              "op": "var",
+              "name": "lo"
+            },
+            {
+              "op": "ite",
+              "args": [
+                {
+                  "op": "gt",
+                  "args": [
+                    {
+                      "op": "var",
+                      "name": "x"
+                    },
+                    {
+                      "op": "var",
+                      "name": "hi"
+                    }
+                  ]
+                },
+                {
+                  "op": "var",
+                  "name": "hi"
+                },
+                {
+                  "op": "var",
+                  "name": "x"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "grammar": {
+    "operators": [
+      "ite",
+      "lt",
+      "gt"
+    ],
+    "integer_constants": []
+  }
+}

@@ -4,28 +4,31 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kernal"
-version = "0.1.0"
-description = "Local research state core"
+version = "0.2.0"
+description = "Noema local Component library and execution engine"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "cvc5==1.4.2",
+    "jsonschema>=4.23,<5",
+    "mcp>=1.12,<2",
     "scipy==1.18.1",
     "sympy==1.14.0",
 ]
 
 [project.scripts]
 kernal = "kernal.cli:main"
+kernal-mcp = "kernal.mcp_server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["kernal*"]
 
 [tool.setuptools.package-data]
-kernal = [
-    "datasets/*.csv",
-    "datasets/*.dat",
-    "archives/**/*.mmt",
-    "archives/**/MANIFEST.MF",
-    "worker/build.sbt",
-    "worker/project/build.properties",
-    "worker/src/main/scala/**/*.scala",
+kernal = ["schemas/*.json", "datasets/*.dat"]
+
+[dependency-groups]
+lab = [
+    "cadquery==2.8.0",
+    "coolprop==8.1.0",
+    "gmsh==4.15.2",
 ]

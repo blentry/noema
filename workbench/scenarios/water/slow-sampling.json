@@ -1,0 +1,15 @@
+{
+  "water_mass_kg": 1.0,
+  "pressure_pa": 101325,
+  "ambient_c": 22,
+  "target_c": 30,
+  "deadband_k": 0.18,
+  "heater_w": 600,
+  "loss_w_per_k": 6,
+  "duration_s": 200,
+  "period_s": 20,
+  "settle_after_s": 85,
+  "volts_per_deg_c": 0.05,
+  "resistance_ohm": 1000,
+  "capacitance_f": 0.0003
+}
