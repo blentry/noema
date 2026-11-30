@@ -9,10 +9,10 @@ from pathlib import Path
 import unittest
 
 from workbench import environment
-from workbench.components import instrument
+from kernal_library.voltage_sampling import simulate as instrument
 
 if importlib.util.find_spec("CoolProp"):
-    from workbench.components import water
+    from kernal_library.thermostatic_loop import simulate as water
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIO = ROOT / "workbench/scenarios/water"

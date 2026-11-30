@@ -1,0 +1,8 @@
+{
+  "component_id": "ncap://workbench.local/mechatronics/measurement",
+  "category": "urn:noema:category:mechatronics",
+  "function": "run",
+  "title": "Sample and calibrate voltage using a simulated RC filter and Cortex-M ADC",
+  "inputs": {"signal": "urn:noema:type:voltage_series"},
+  "outputs": {"measurement": "urn:noema:type:adc_measurement"}
+}

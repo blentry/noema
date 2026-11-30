@@ -1,5 +1,8 @@
-include AGENTS.md uv.lock scripts/acceptance.py scripts/setup-workbench.py
+include AGENTS.md uv.lock scripts/acceptance.py scripts/accept_semantic_transforms.py scripts/setup-workbench.py
 recursive-include docs *.md *.py *.json
 recursive-include examples/science *.json
 recursive-include tests *.py *.dat *.md
 recursive-include workbench *.py *.json *.md
+include scripts/test.py scripts/verify_distribution.py
+graft library
+global-exclude *.py[cod]

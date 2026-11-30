@@ -1,0 +1,220 @@
+{
+  "materials": {
+    "beam": {
+      "file": "beam.json",
+      "media_type": "application/json",
+      "port": {
+        "direction": "out",
+        "fields": {
+          "/gauge_x_mm": {
+            "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+            "unit": "mm",
+            "value": "array"
+          },
+          "/height_mm": {
+            "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+            "unit": "mm",
+            "value": "number"
+          },
+          "/length_mm": {
+            "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+            "unit": "mm",
+            "value": "number"
+          },
+          "/mesh_sizes_mm": {
+            "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+            "unit": "mm",
+            "value": "array"
+          },
+          "/poisson": {
+            "value": "number"
+          },
+          "/width_mm": {
+            "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+            "unit": "mm",
+            "value": "number"
+          },
+          "/young_mpa": {
+            "quantity_kind": "http://qudt.org/vocab/quantitykind/Pressure",
+            "unit": "MPa",
+            "value": "number"
+          }
+        },
+        "name": "beam",
+        "type": "urn:noema:type:cantilever_geometry"
+      }
+    },
+    "step": {
+      "file": "step.step",
+      "media_type": "application/octet-stream",
+      "port": {
+        "direction": "out",
+        "name": "step",
+        "type": "urn:noema:type:cantilever_step"
+      },
+      "producer_call": "geometry"
+    },
+    "loads": {
+      "file": "loads.json",
+      "media_type": "application/json",
+      "port": {
+        "direction": "out",
+        "fields": {
+          "/grams": {
+            "quantity_kind": "http://qudt.org/vocab/quantitykind/Mass",
+            "unit": "g",
+            "value": "array"
+          },
+          "/gravity_m_s2": {
+            "quantity_kind": "http://qudt.org/vocab/quantitykind/Acceleration",
+            "unit": "m.s-2",
+            "value": "number"
+          }
+        },
+        "name": "loads",
+        "type": "urn:noema:type:weighing_load_sweep"
+      }
+    },
+    "meshes": {
+      "file": "meshes.json",
+      "media_type": "application/json",
+      "port": {
+        "direction": "out",
+        "name": "meshes",
+        "type": "urn:noema:type:quadratic_brick_models"
+      },
+      "producer_call": "mesh"
+    },
+    "bending": {
+      "file": "bending.json",
+      "media_type": "application/json",
+      "port": {
+        "direction": "out",
+        "name": "bending",
+        "type": "urn:noema:type:cantilever_response"
+      },
+      "producer_call": "deformation"
+    },
+    "wiring": {
+      "file": "wiring.json",
+      "media_type": "application/json",
+      "port": {
+        "direction": "out",
+        "name": "wiring",
+        "type": "urn:noema:type:strain_gauge_bridge_config"
+      }
+    },
+    "signal": {
+      "file": "signal.json",
+      "media_type": "application/json",
+      "port": {
+        "direction": "out",
+        "name": "signal",
+        "type": "urn:noema:type:voltage_series"
+      },
+      "producer_call": "bridge"
+    },
+    "bridge_result": {
+      "file": "bridge_result.json",
+      "media_type": "application/json",
+      "port": {
+        "direction": "out",
+        "name": "bridge_result",
+        "type": "urn:noema:type:strain_bridge_response"
+      },
+      "producer_call": "bridge"
+    },
+    "measurement": {
+      "file": "measurement.json",
+      "media_type": "application/json",
+      "port": {
+        "direction": "out",
+        "name": "measurement",
+        "type": "urn:noema:type:adc_measurement"
+      },
+      "producer_call": "instrument"
+    }
+  },
+  "cases": [
+    {
+      "call": "geometry",
+      "id": "geometry",
+      "reference": {
+        "stage": "geometry"
+      }
+    },
+    {
+      "call": "mesh",
+      "id": "mesh",
+      "reference": {
+        "stage": "mesh"
+      }
+    },
+    {
+      "call": "deformation",
+      "id": "deformation",
+      "reference": {
+        "stage": "deformation",
+        "beam_rel_tol": 0.05
+      }
+    },
+    {
+      "call": "bridge",
+      "id": "bridge",
+      "reference": {
+        "stage": "bridge"
+      }
+    },
+    {
+      "call": "instrument",
+      "id": "measurement",
+      "reference": {
+        "stage": "measurement",
+        "full_scale_v": 3.3,
+        "adc_bits": 12
+      }
+    },
+    {
+      "call": "weigh",
+      "id": "weigh",
+      "reference": {
+        "stage": "weigh",
+        "test_masses_g": [
+          0.0,
+          1000.0,
+          370.0,
+          650.0,
+          150.0
+        ],
+        "mass_error_g": 1.5
+      }
+    },
+    {
+      "call": "root",
+      "id": "scale",
+      "reference": {
+        "stage": "scale",
+        "test_masses_g": [
+          0.0,
+          1000.0,
+          370.0,
+          650.0,
+          150.0
+        ],
+        "mass_error_g": 1.5
+      }
+    }
+  ],
+  "rejection": {
+    "input": "beam",
+    "port": {
+      "fields": {
+        "/length_mm": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+          "unit": "m",
+          "value": "number"
+        }
+      }
+    }
+  }
+}

@@ -8,7 +8,7 @@ import numpy as np
 from scipy.optimize import least_squares
 
 
-DEFAULT_DATA = Path(__file__).resolve().parents[5] / "src/kernal/datasets/Misra1a.dat"
+DEFAULT_DATA = Path(__file__).resolve().parents[5] / "library/kernal_library/misra/Misra1a.dat"
 
 
 def check_misra(source=DEFAULT_DATA):

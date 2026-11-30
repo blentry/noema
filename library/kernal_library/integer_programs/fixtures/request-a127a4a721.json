@@ -1,0 +1,1 @@
+{"source":"def identity(x):\n    return x\n","spec":{"name":"identity","parameters":["x"],"postcondition":{"args":[{"name":"result","op":"var"},{"name":"x","op":"var"}],"op":"eq"},"precondition":{"op":"bool","value":true}}}

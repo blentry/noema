@@ -5,18 +5,19 @@ from copy import deepcopy
 from tempfile import TemporaryDirectory
 
 from kernal.planner import plan
-from kernal.science.vocabularies import domain_package
-from kernal.science.transforms import transform_definitions
-from kernal.science.vocabularies import LOCAL_QUANTITY, QUANTITY, TYPE
+from kernal_library.vocabularies import domain_package
+from kernal_library.authoring import Author
+from kernal_library.value_conversion import definitions
+from kernal_library.vocabularies import LOCAL_QUANTITY, QUANTITY, TYPE
 from kernal.store import Store, digest
-from kernal.vocabulary import register_package, standard_package
+from kernal.registration import register_package
+from kernal.vocabulary import standard_package
 from kernal import semantics
 
 
 SAMPLE = "urn:project:sample:water-1"
 CLOCK = "urn:project:clock:adc-1"
-COMPONENTS = transform_definitions(lambda raw: digest(raw.hex()), [digest("vocabulary")])
-BY_NAME = {item["id"].rsplit("/", 1)[1]: item for item in COMPONENTS}
+
 
 
 def value_port(name, kind, direction, *, quantity=None, unit=None, role=None, subject=None):
@@ -59,7 +60,7 @@ def target(component):
 
 def component(identifier, inputs, outputs, post):
     return {
-        "schema": "noema.component/2",
+        "schema": "noema.component/3",
         "id": "ncap://test.local/semantic/" + identifier,
         "version": "1.0.0",
         "title": identifier,
@@ -91,10 +92,14 @@ class SemanticAdapterPlanning(unittest.TestCase):
         self.domain_ref = register_package(
             self.store, domain_package(dependencies=[self.standard_ref])
         )
+        author = Author(self.store, definitions.__package__, [self.standard_ref, self.domain_ref])
+        definitions.define(author)
+        self.components = author.members
+        self.by_name = {c["id"].rsplit("/", 1)[-1]: c for c in self.components}
         self.mapping_vocabulary_ref = register_package(
             self.store,
             {
-                "schema": "noema.package/2",
+                "schema": "noema.package/3",
                 "id": "urn:test:vocabulary:conditional",
                 "version": "1.0.0",
                 "dependencies": [self.domain_ref],
@@ -148,7 +153,7 @@ class SemanticAdapterPlanning(unittest.TestCase):
             )
 
     def test_temperature_point_and_difference_use_distinct_affine_rules(self):
-        point = BY_NAME["celsius_point_to_kelvin"]
+        point = self.by_name["celsius_point_to_kelvin"]
         point_goal = target(point)
         celsius_point = value_port(
             "reading",
@@ -161,7 +166,7 @@ class SemanticAdapterPlanning(unittest.TestCase):
         )
         point_plan = self.solve(
             point_goal,
-            {(component["id"], component["version"]): component for component in COMPONENTS},
+            {(component["id"], component["version"]): component for component in self.components},
             {"value": material("reading", celsius_point)},
         )
         self.assertEqual("planned", point_plan["status"])
@@ -169,7 +174,7 @@ class SemanticAdapterPlanning(unittest.TestCase):
         self.assertTrue(point_plan["connections"])
         self.assertTrue(all(connection["status"] == "direct" for connection in point_plan["connections"]))
 
-        difference = BY_NAME["celsius_difference_to_kelvin"]
+        difference = self.by_name["celsius_difference_to_kelvin"]
         difference_goal = target(difference)
         celsius_difference = value_port(
             "reading",
@@ -182,14 +187,14 @@ class SemanticAdapterPlanning(unittest.TestCase):
         )
         difference_plan = self.solve(
             difference_goal,
-            {(component["id"], component["version"]): component for component in COMPONENTS},
+            {(component["id"], component["version"]): component for component in self.components},
             {"value": material("reading", celsius_difference)},
         )
         self.assertEqual("planned", difference_plan["status"])
         self.assertEqual(difference["id"], difference_plan["root"]["id"])
 
     def test_a_temperature_point_does_not_satisfy_a_temperature_difference(self):
-        difference = BY_NAME["celsius_difference_to_kelvin"]
+        difference = self.by_name["celsius_difference_to_kelvin"]
         celsius_point = value_port(
             "reading",
             "temperature",
@@ -201,7 +206,7 @@ class SemanticAdapterPlanning(unittest.TestCase):
         )
         result = self.solve(
             target(difference),
-            {(component["id"], component["version"]): component for component in COMPONENTS},
+            {(component["id"], component["version"]): component for component in self.components},
             {"value": material("reading", celsius_point)},
         )
         self.assertIn(result["gaps"][0]["kind"], {"interface_mismatch", "missing_capability"})
@@ -232,7 +237,7 @@ class SemanticAdapterPlanning(unittest.TestCase):
             role="point",
             subject={"instance": SAMPLE},
         )
-        definitions = [*COMPONENTS, consumer]
+        definitions = [*self.components, consumer]
         result = self.solve(
             target(consumer),
             {(item["id"], item["version"]): item for item in definitions},
@@ -241,7 +246,7 @@ class SemanticAdapterPlanning(unittest.TestCase):
         self.assertEqual("planned", result["status"], result)
         self.assertEqual("composite", result["root"]["kind"])
         child_ids = [item["id"] for item in result["root"]["children"]]
-        self.assertIn(BY_NAME["celsius_point_to_kelvin"]["id"], child_ids)
+        self.assertIn(self.by_name["celsius_point_to_kelvin"]["id"], child_ids)
         self.assertEqual(3, len(result["connections"]))
 
     def test_two_equally_valid_converters_are_reported_as_ambiguous(self):
@@ -256,14 +261,14 @@ class SemanticAdapterPlanning(unittest.TestCase):
             [{"name": "report", "type": TYPE + "water_loop_report", "direction": "out"}],
             "urn:noema:check:thermal.accepted",
         )
-        alternate = deepcopy(BY_NAME["celsius_point_to_kelvin"])
+        alternate = deepcopy(self.by_name["celsius_point_to_kelvin"])
         alternate["id"] = "ncap://test.local/conversion/alternate_celsius_point"
         alternate["title"] = "Alternate Celsius point conversion"
         source = value_port(
             "reading", "temperature", "out", quantity="Temperature", unit="Cel",
             role="point", subject={"instance": SAMPLE},
         )
-        catalog = [*COMPONENTS, alternate, consumer]
+        catalog = [*self.components, alternate, consumer]
         result = self.solve(
             target(consumer),
             {(item["id"], item["version"]): item for item in catalog},
@@ -291,7 +296,7 @@ class SemanticAdapterPlanning(unittest.TestCase):
             result = plan(
                 target(consumer),
                 {
-                    **{(item["id"], item["version"]): item for item in COMPONENTS},
+                    **{(item["id"], item["version"]): item for item in self.components},
                     (consumer["id"], consumer["version"]): consumer,
                 },
                 {"temperature": material("temperature", source)},
@@ -334,7 +339,7 @@ class SemanticAdapterPlanning(unittest.TestCase):
         self.assertEqual("refines", witness[0]["relation"], witness)
 
     def test_mass_basis_conversion_hands_off_missing_solution_mass(self):
-        converter = BY_NAME["molality_to_solution_basis"]
+        converter = self.by_name["molality_to_solution_basis"]
         materials = {
             "molality": material(
                 "molality",
@@ -357,14 +362,14 @@ class SemanticAdapterPlanning(unittest.TestCase):
         }
         result = self.solve(
             target(converter),
-            {(item["id"], item["version"]): item for item in COMPONENTS},
+            {(item["id"], item["version"]): item for item in self.components},
             materials,
         )
         self.assertEqual("partial", result["status"])
         self.assertEqual(["solution_mass"], [item["port"] for item in result["gaps"]])
 
     def test_clock_ticks_and_anchor_must_refer_to_the_same_clock(self):
-        converter = BY_NAME["device_ticks_to_utc"]
+        converter = self.by_name["device_ticks_to_utc"]
         anchor = {
             "name": "clock_anchor",
             "type": TYPE + "clock_anchor",
@@ -382,7 +387,7 @@ class SemanticAdapterPlanning(unittest.TestCase):
         wrong_anchor = dict(anchor, subject={"instance": "urn:project:clock:other"})
         result = plan(
             target(converter),
-            {(item["id"], item["version"]): item for item in COMPONENTS},
+            {(item["id"], item["version"]): item for item in self.components},
             {
                 "ticks": material("ticks", ticks),
                 "clock_anchor": material("clock_anchor", wrong_anchor),

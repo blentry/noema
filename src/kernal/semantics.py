@@ -78,7 +78,7 @@ def rules_ref(store):
         "semantics.py",
         "vocabulary.py",
         "planner.py",
-        "quantity_math.py",
+        "composition.py",
         "schemas/port.schema.json",
         "schemas/term.schema.json",
         "schemas/vocabulary.schema.json",
@@ -127,12 +127,16 @@ def pin_ports(ports, refs=None, *, material=False):
                     and quantity not in allowed
                     and not quantity_is_unit_specialization
                 ):
-                    raise Problem("interface_mismatch", f"{facet['unit']} does not measure {quantity}")
+                    raise Problem(
+                        "interface_mismatch", f"{facet['unit']} does not measure {quantity}"
+                    )
             for identifier, kind in ids:
                 owner.term(identifier, kind)
                 pins.update(owner.refs_for(identifier))
         if port.get("fields") and owner.encoding(port["type"]) != "json":
-            raise Problem("interface_mismatch", f"{port['name']}: JSON fields require JSON encoding")
+            raise Problem(
+                "interface_mismatch", f"{port['name']}: JSON fields require JSON encoding"
+            )
     return sorted(set(refs or []) | pins)
 
 
@@ -181,10 +185,7 @@ def _subject_mismatch(source, target):
         if provided_type is None:
             return "subject.type: no object type supplied"
         if provided_type != subject["type"] and not (
-            scope
-            and scope.context.relation(
-                provided_type, subject["type"], "subject_type"
-            )
+            scope and scope.context.relation(provided_type, subject["type"], "subject_type")
         ):
             return f"subject.type requires {subject['type']}, supplied {provided_type}"
     if "bind" in subject and not any(k in offered for k in ("instance", "resource", "bind")):
@@ -242,7 +243,12 @@ def facet_mismatch(source, target, *, facts=()):
         supplied = source.get("possible_output", source.get("tolerated_input"))
         if not supplied:
             return "required interval has no supplied bounds"
-        if not (Fraction(allowed["min"]) <= Fraction(supplied["min"]) <= Fraction(supplied["max"]) <= Fraction(allowed["max"])):
+        if not (
+            Fraction(allowed["min"])
+            <= Fraction(supplied["min"])
+            <= Fraction(supplied["max"])
+            <= Fraction(allowed["max"])
+        ):
             return f"range {supplied} exceeds {allowed}"
     for pointer, required in target.get("fields", {}).items():
         provided = source.get("fields", {}).get(pointer)
@@ -264,7 +270,8 @@ def connection_witness(source, target, *, facts=()):
                     "source_meaning": scope.owner(source).meaning(source[key]),
                     "target_meaning": scope.owner(target).meaning(target[key]),
                     "path": scope.context.witness(source[key], target[key], kind, facts=facts)
-                    if source[key] != target[key] else [],
+                    if source[key] != target[key]
+                    else [],
                 }
     return {"producer": source, "consumer": target, "relations": relations}
 
@@ -288,8 +295,14 @@ def validate_bytes(raw, port, encoding):
         for pointer, facet in port.get("fields", {}).items():
             field = _pointer(value, pointer)
             typ = facet.get("value")
-            classes = {"number": (int, float), "integer": (int,), "boolean": (bool,),
-                       "string": (str,), "object": (dict,), "array": (list,)}
+            classes = {
+                "number": (int, float),
+                "integer": (int,),
+                "boolean": (bool,),
+                "string": (str,),
+                "object": (dict,),
+                "array": (list,),
+            }
             if typ and type(field) not in classes[typ]:
                 raise ValueError(f"{pointer} requires {typ}")
             _check_range(field, facet, pointer)
@@ -310,7 +323,6 @@ def _check_range(value, facet, path):
 
 def decode(raw, port, refs=None):
     """Decode exactly the representation declared by the artifact type."""
-    from .vocabulary import Context
 
     scope = current()
     if scope is None:

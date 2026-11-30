@@ -1,0 +1,454 @@
+[
+  {
+    "id": "celsius_point_to_kelvin",
+    "target": "realization",
+    "component_id": "ncap://local.noema/transforms/celsius_point_to_kelvin",
+    "realization_id": "python",
+    "axis": "verification",
+    "evidence_kind": "test",
+    "inputs": [
+      {
+        "path": "fixtures/value-a9c584f4ba.json",
+        "port": {
+          "direction": "out",
+          "fields": {
+            "/value": {
+              "value": "number"
+            }
+          },
+          "name": "value",
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Temperature",
+          "role": "point",
+          "subject": {
+            "instance": "urn:noema:qualification:sample"
+          },
+          "type": "urn:noema:type:temperature",
+          "unit": "Cel"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": true
+      }
+    ],
+    "reference": {
+      "expected": {
+        "result": {
+          "value": 283.15
+        }
+      },
+      "name": "celsius_point_to_kelvin"
+    }
+  },
+  {
+    "id": "celsius_point_to_kelvin_boundary",
+    "target": "realization",
+    "component_id": "ncap://local.noema/transforms/celsius_point_to_kelvin",
+    "realization_id": "python",
+    "axis": "verification",
+    "evidence_kind": "test",
+    "inputs": [
+      {
+        "path": "fixtures/value-a9c584f4ba.json",
+        "port": {
+          "direction": "out",
+          "fields": {
+            "/value": {
+              "value": "number"
+            }
+          },
+          "name": "value",
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Temperature",
+          "role": "difference",
+          "subject": {
+            "instance": "urn:noema:qualification:sample"
+          },
+          "type": "urn:noema:type:temperature",
+          "unit": "Cel"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": true
+      }
+    ],
+    "reference": {
+      "expected": {
+        "result": {
+          "value": 283.15
+        }
+      },
+      "name": "celsius_point_to_kelvin"
+    },
+    "expect": "reject",
+    "rejection": {
+      "code": "interface_mismatch",
+      "stage": "plan"
+    }
+  },
+  {
+    "id": "celsius_difference_to_kelvin",
+    "target": "realization",
+    "component_id": "ncap://local.noema/transforms/celsius_difference_to_kelvin",
+    "realization_id": "python",
+    "axis": "verification",
+    "evidence_kind": "test",
+    "inputs": [
+      {
+        "path": "fixtures/value-a9c584f4ba.json",
+        "port": {
+          "direction": "out",
+          "fields": {
+            "/value": {
+              "value": "number"
+            }
+          },
+          "name": "value",
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/TemperatureDifference",
+          "role": "difference",
+          "subject": {
+            "instance": "urn:noema:qualification:sample"
+          },
+          "type": "urn:noema:type:temperature",
+          "unit": "Cel"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": true
+      }
+    ],
+    "reference": {
+      "expected": {
+        "result": {
+          "value": 10
+        }
+      },
+      "name": "celsius_difference_to_kelvin"
+    }
+  },
+  {
+    "id": "celsius_difference_to_kelvin_boundary",
+    "target": "realization",
+    "component_id": "ncap://local.noema/transforms/celsius_difference_to_kelvin",
+    "realization_id": "python",
+    "axis": "verification",
+    "evidence_kind": "test",
+    "inputs": [
+      {
+        "path": "fixtures/value-a9c584f4ba.json",
+        "port": {
+          "direction": "out",
+          "fields": {
+            "/value": {
+              "value": "number"
+            }
+          },
+          "name": "value",
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/TemperatureDifference",
+          "role": "point",
+          "subject": {
+            "instance": "urn:noema:qualification:sample"
+          },
+          "type": "urn:noema:type:temperature",
+          "unit": "Cel"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": true
+      }
+    ],
+    "reference": {
+      "expected": {
+        "result": {
+          "value": 10
+        }
+      },
+      "name": "celsius_difference_to_kelvin"
+    },
+    "expect": "reject",
+    "rejection": {
+      "code": "interface_mismatch",
+      "stage": "plan"
+    }
+  },
+  {
+    "id": "molality_to_solution_basis",
+    "target": "realization",
+    "component_id": "ncap://local.noema/transforms/molality_to_solution_basis",
+    "realization_id": "python",
+    "axis": "verification",
+    "evidence_kind": "test",
+    "inputs": [
+      {
+        "path": "fixtures/molality-49c987621f.json",
+        "port": {
+          "direction": "out",
+          "fields": {
+            "/value": {
+              "value": "number"
+            }
+          },
+          "name": "molality",
+          "quantity_kind": "urn:noema:quantity:molality",
+          "subject": {
+            "instance": "urn:noema:qualification:sample"
+          },
+          "type": "urn:noema:type:calcium_molality",
+          "unit": "mmol.kg-1"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": true
+      },
+      {
+        "path": "fixtures/water_mass-2eaf4c4832.json",
+        "port": {
+          "direction": "out",
+          "fields": {
+            "/value": {
+              "value": "number"
+            }
+          },
+          "name": "water_mass",
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Mass",
+          "subject": {
+            "instance": "urn:noema:qualification:sample"
+          },
+          "type": "urn:noema:type:water_mass",
+          "unit": "kg"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": true
+      },
+      {
+        "path": "fixtures/solution_mass-48208f9428.json",
+        "port": {
+          "direction": "out",
+          "fields": {
+            "/value": {
+              "value": "number"
+            }
+          },
+          "name": "solution_mass",
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Mass",
+          "subject": {
+            "instance": "urn:noema:qualification:sample"
+          },
+          "type": "urn:noema:type:solution_mass",
+          "unit": "kg"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": true
+      }
+    ],
+    "reference": {
+      "expected": {
+        "result": {
+          "value": 1.8
+        }
+      },
+      "name": "molality_to_solution_basis"
+    }
+  },
+  {
+    "id": "molality_to_solution_basis_boundary",
+    "target": "realization",
+    "component_id": "ncap://local.noema/transforms/molality_to_solution_basis",
+    "realization_id": "python",
+    "axis": "verification",
+    "evidence_kind": "test",
+    "inputs": [
+      {
+        "path": "fixtures/molality-49c987621f.json",
+        "port": {
+          "direction": "out",
+          "fields": {
+            "/value": {
+              "value": "number"
+            }
+          },
+          "name": "molality",
+          "quantity_kind": "urn:noema:quantity:molality",
+          "subject": {
+            "instance": "urn:noema:qualification:sample"
+          },
+          "type": "urn:noema:type:calcium_molality",
+          "unit": "mmol.kg-1"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": true
+      },
+      {
+        "path": "fixtures/water_mass-2eaf4c4832.json",
+        "port": {
+          "direction": "out",
+          "fields": {
+            "/value": {
+              "value": "number"
+            }
+          },
+          "name": "water_mass",
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Mass",
+          "subject": {
+            "instance": "urn:noema:qualification:sample"
+          },
+          "type": "urn:noema:type:water_mass",
+          "unit": "kg"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": true
+      },
+      {
+        "path": "fixtures/solution_mass-0ec6c66353.json",
+        "port": {
+          "direction": "out",
+          "fields": {
+            "/value": {
+              "value": "number"
+            }
+          },
+          "name": "solution_mass",
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Mass",
+          "subject": {
+            "instance": "urn:noema:qualification:sample"
+          },
+          "type": "urn:noema:type:solution_mass",
+          "unit": "kg"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": true
+      }
+    ],
+    "reference": {
+      "expected": {
+        "result": {
+          "value": 1.8
+        }
+      },
+      "name": "molality_to_solution_basis"
+    },
+    "expect": "reject",
+    "rejection": {
+      "code": "ValueError",
+      "stage": "run"
+    }
+  },
+  {
+    "id": "device_ticks_to_utc",
+    "target": "realization",
+    "component_id": "ncap://local.noema/transforms/device_ticks_to_utc",
+    "realization_id": "python",
+    "axis": "verification",
+    "evidence_kind": "test",
+    "inputs": [
+      {
+        "path": "fixtures/ticks-4ebbc0febc.json",
+        "port": {
+          "direction": "out",
+          "fields": {
+            "/value": {
+              "value": "number"
+            }
+          },
+          "name": "ticks",
+          "subject": {
+            "instance": "urn:noema:qualification:sample"
+          },
+          "type": "urn:noema:type:device_ticks"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": false
+      },
+      {
+        "path": "fixtures/clock_anchor-5d77f86c46.json",
+        "port": {
+          "direction": "out",
+          "fields": {
+            "/base_ticks": {
+              "value": "integer"
+            },
+            "/seconds_per_tick": {
+              "value": "number"
+            },
+            "/utc_seconds": {
+              "value": "number"
+            }
+          },
+          "name": "clock_anchor",
+          "subject": {
+            "instance": "urn:noema:qualification:sample"
+          },
+          "type": "urn:noema:type:clock_anchor"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": false
+      }
+    ],
+    "reference": {
+      "expected": {
+        "result": {
+          "value": 102.5
+        }
+      },
+      "name": "device_ticks_to_utc"
+    }
+  },
+  {
+    "id": "device_ticks_to_utc_boundary",
+    "target": "realization",
+    "component_id": "ncap://local.noema/transforms/device_ticks_to_utc",
+    "realization_id": "python",
+    "axis": "verification",
+    "evidence_kind": "test",
+    "inputs": [
+      {
+        "path": "fixtures/ticks-4ebbc0febc.json",
+        "port": {
+          "direction": "out",
+          "fields": {
+            "/value": {
+              "value": "number"
+            }
+          },
+          "name": "ticks",
+          "subject": {
+            "instance": "urn:noema:qualification:sample"
+          },
+          "type": "urn:noema:type:device_ticks"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": false
+      },
+      {
+        "path": "fixtures/clock_anchor-259d0b483e.json",
+        "port": {
+          "direction": "out",
+          "fields": {
+            "/base_ticks": {
+              "value": "integer"
+            },
+            "/seconds_per_tick": {
+              "value": "number"
+            },
+            "/utc_seconds": {
+              "value": "number"
+            }
+          },
+          "name": "clock_anchor",
+          "subject": {
+            "instance": "urn:noema:qualification:sample"
+          },
+          "type": "urn:noema:type:clock_anchor"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": true
+      }
+    ],
+    "reference": {
+      "expected": {
+        "result": {
+          "value": 102.5
+        }
+      },
+      "name": "device_ticks_to_utc"
+    },
+    "expect": "reject",
+    "rejection": {
+      "code": "ValueError",
+      "stage": "run"
+    }
+  }
+]

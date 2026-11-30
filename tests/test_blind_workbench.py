@@ -1,16 +1,12 @@
 """Check the blind evaluator's provenance and trace attribution without running a solver."""
 
-import importlib.util
 import json
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-SCORE = Path(__file__).resolve().parents[1] / "workbench/blind/v1/score.py"
-spec = importlib.util.spec_from_file_location("kernal_blind_score", SCORE)
-scorer = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(scorer)
+from workbench.blind.v1 import score as scorer
 
 
 def event(action, payload, response, **fields):

@@ -11,8 +11,9 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator, ValidationError
 
-from kernal import affine_estimation, int_function
-from kernal.science.statistics import fit_misra
+from kernal_library.affine_calibration import affine_estimation
+from kernal_library.integer_programs import functions as int_function
+from kernal_library.misra.fit import fit_misra
 from workbench import environment
 
 ROOT = environment.ROOT
@@ -228,7 +229,7 @@ def _phreeqc(records, cache):
         or _sha(example.read_bytes()) != members["example"]["sha256"]
     ):
         raise ValueError("Installed PHREEQC database/example differ from the pinned distribution")
-    from workbench.components.water import _phree
+    from kernal_library.thermostatic_loop.simulate import _phree
 
     rows, _ = _phree(example.read_text(), "ex2.sel")
     reacting = [row for row in rows if row["state"] == "react"]

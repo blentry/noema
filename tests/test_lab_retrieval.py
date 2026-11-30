@@ -1,15 +1,13 @@
 """Check planning and retrieval labels using the same public requests as the lab."""
 
-import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
 from kernal.api import dispatch
-from workbench.catalog import port, publish_scenario
 from workbench.environment import WORKBENCH_ROOT
 from workbench.retrieval import probe
-from workbench.runner import Client, read_scenario
+from workbench.runner import Client, discover_system, read_scenario
 
 
 class RetrievalProbeTests(unittest.IsolatedAsyncioTestCase):
@@ -21,20 +19,13 @@ class RetrievalProbeTests(unittest.IsolatedAsyncioTestCase):
                 return dispatch(path / "library", message, path)
 
             client = Client(send, path)
-            env = path / "environment.json"
-            env.write_text(json.dumps({"test": "retrieval only"}))
-            source = await client.request(
-                "submit", {
-                    "file": str(env),
-                    "port": port("environment", "urn:noema:type:tool_versions", "out"),
-                }
-            )
             rows = read_scenario("water")
-            root, goal = await publish_scenario(client, "water", rows, {}, source["blob_ref"])
+            root, goal, _ = await discover_system(client, rows)
+            inputs = {p["name"]: dict(p, direction="out") for p in root["interface"]["inputs"]}
             refs = [
                 await client.upload(
                     WORKBENCH_ROOT / "scenarios" / "water" / filename,
-                    port(name, rows["inputs"][name], "out"),
+                    inputs[name],
                 )
                 for name, filename in rows["materials"].items()
             ]

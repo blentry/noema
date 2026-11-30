@@ -1,17 +1,18 @@
 """The weighing-scale Component stages use the real local CAD, FEA and SPICE tools."""
 
 import importlib.util
+from importlib.resources import files
 import json
 import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from kernal.planner import compatible
-from kernal.science.vocabularies import TYPE
+from kernal.composition import compatible
+from kernal_library.vocabularies import TYPE
 from tests.vocabulary_fixtures import register
 from workbench import environment
-from workbench.components import scale
+from kernal_library.beam_scale import simulate as scale
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,7 +64,7 @@ class CantileverScaleTests(unittest.TestCase):
         span = WIRING["excitation_v"] * WIRING["amplifier_gain"] * dr / (4 + 2 * dr)
         self.assertAlmostEqual(levels[1] - levels[0], span, delta=0.05 * span)
         self.assertEqual(self.bridge["signal"]["unit"], "g")
-        from workbench.components import instrument
+        from kernal_library.voltage_sampling import simulate as instrument
 
         measurement = instrument.run({"signal": self.bridge["signal"]}, {})
         report = scale.weigh(
@@ -99,7 +100,7 @@ class CantileverScaleTests(unittest.TestCase):
         reversed_wiring = dict(WIRING, bridge_polarity=-1)
         result = scale.bridge({"bending": self.bending["bending"], "wiring": reversed_wiring}, {})
         self.assertFalse(scale.check(result, {"stage": "bridge"}))
-        from workbench.components import instrument
+        from kernal_library.voltage_sampling import simulate as instrument
 
         measurement = instrument.run({"signal": result["signal"]}, {})
         weigh = scale.weigh(
@@ -139,10 +140,14 @@ class CantileverScaleTests(unittest.TestCase):
 
     def test_scenario_descriptor_has_one_typed_handoff_and_closed_edges(self):
         self.assertEqual(SCENARIO["handoff"], "wiring")
-        calls = {stage["call"] for stage in SCENARIO["stages"]}
-        self.assertEqual(len(calls), len(SCENARIO["stages"]))
-        for source, target in SCENARIO["edges"]:
+        assembly = json.loads(
+            files("kernal_library.beam_scale").joinpath("assembly.json").read_bytes()
+        )
+        self.assertEqual(SCENARIO["root"], assembly["id"])
+        calls = {stage["call"] for stage in assembly["stages"]}
+        self.assertEqual(len(calls), len(assembly["stages"]))
+        for source, target in assembly["edges"]:
             self.assertTrue(source.startswith("$in.") or source.split(".")[0] in calls)
             self.assertTrue(target.startswith("$out.") or target.split(".")[0] in calls)
-        self.assertEqual(SCENARIO["inputs"]["beam"]["fields"]["/length_mm"]["unit"], "mm")
-        self.assertEqual(SCENARIO["inputs"]["loads"]["fields"]["/grams"]["unit"], "g")
+        self.assertEqual(assembly["inputs"]["beam"]["fields"]["/length_mm"]["unit"], "mm")
+        self.assertEqual(assembly["inputs"]["loads"]["fields"]["/grams"]["unit"], "g")

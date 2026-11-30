@@ -5,12 +5,14 @@
       "name": "report",
       "type": "urn:noema:type:nonlinear_fit_report",
       "direction": "out",
-      "subject": {"resource": "urn:noema:resource:nist-misra1a"}
+      "subject": {
+        "resource": "urn:noema:resource:nist-misra1a"
+      }
     }
   ],
   "acceptance": [
     {
-      "check_ref": "urn:noema:check:statistics.misra1a_reference",
+      "check_ref": "urn:noema:check:sha256:a18c6b574e01f129cea2968ce7d9c8e138818afbc6d6edf0dc727dfdd4bd2363",
       "evidence_kind": "test",
       "min_grade": 2
     }

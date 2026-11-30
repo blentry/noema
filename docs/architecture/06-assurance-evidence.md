@@ -2,6 +2,8 @@
 
 Component 定义声明可复用契约。Execution 绑定一次输入、子 Component 版本、realization、参数和输出。Judgment 对这次用途的 Claim 作判断，带 evidence、checker、scope、epoch 和失效条件。
 
+工程包可固定同一组材料、参考值和独立检查器，重跑某个实现的承诺。由一次运行上升为范围结论时，检查器须明确核验该范围。普通工程执行仍会为本次输入输出产生自己的判断。[资格与适用域](10-library-governance.md)
+
 ## 判断轴
 
 | axis | 问题 | 证据 |

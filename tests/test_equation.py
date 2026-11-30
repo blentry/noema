@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import sympy as sp
 
-from kernal.equation import _solve_exact, solve
+from kernal_library.integer_solver.equation import _solve_exact, solve
 
 
 def integer(value):
@@ -35,7 +35,7 @@ class EquationTests(unittest.TestCase):
 
     def test_rechecks_proposed_values(self):
         for wrong in (sp.Integer(4), sp.Rational(1, 2)):
-            with patch("kernal.equation.sp.solveset", return_value=sp.FiniteSet(wrong)):
+            with patch("kernal_library.integer_solver.equation.sp.solveset", return_value=sp.FiniteSet(wrong)):
                 self.assertEqual(_solve_exact(equation(X, integer(3)))["reason"], "substitution_failed")
 
     def test_unsupported_conditions_and_malformed_expressions(self):

@@ -5,12 +5,14 @@
       "name": "report",
       "type": "urn:noema:type:cartpole_report",
       "direction": "out",
-      "subject": {"type": "urn:noema:subject:cartpole"}
+      "subject": {
+        "type": "urn:noema:subject:cartpole"
+      }
     }
   ],
   "acceptance": [
     {
-      "check_ref": "urn:noema:check:control.cartpole",
+      "check_ref": "urn:noema:check:sha256:e7c875babba3ed81bf23b9acabbafa515550d562b662f78814e801c234284f2f",
       "evidence_kind": "simulation",
       "min_grade": 2
     }

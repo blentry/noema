@@ -15,7 +15,8 @@ from tempfile import TemporaryDirectory
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from kernal.science.vocabularies import QUANTITY, TYPE
+from kernal_library.vocabularies import QUANTITY, TYPE
+from kernal.store import digest
 
 SAMPLE = "urn:project:water:sample:1"
 CLOCK = "urn:project:device:adc-clock:1"
@@ -30,7 +31,7 @@ async def exercise(send, work):
         nonlocal sequence
         sequence += 1
         message = {"action": action, "payload": payload, **fields}
-        if action in {"submit", "freeze", "run", "register"}:
+        if action in {"submit", "freeze", "run", "register"} or fields.get("mode") == "qualify":
             message["request_key"] = "sha256:" + sha256(f"semantic-{sequence}".encode()).hexdigest()
         response = await send(message)
         if "error" in response:
@@ -38,6 +39,7 @@ async def exercise(send, work):
         return response["result"]
 
     async def find_component(title, output_type):
+        nonlocal registry
         page = await request(
             "discover",
             {"query": title, "output_type": output_type, "registry_key": registry},
@@ -45,6 +47,11 @@ async def exercise(send, work):
         )
         cards = [card for card in page["cards"] if card["title"] == title]
         assert len(cards) == 1, page
+        if cards[0]["qualification"]["status"] != "qualified":
+            package_ref, = cards[0]["qualification"]["package_refs"]
+            result = await request("check", {"package_ref": package_ref}, mode="qualify")
+            assert result["status"] == "passed", result
+            registry = (await request("discover", {}, mode="describe"))["registry_key"]
         described = await request(
             "discover", {"ref": cards[0]["ref"], "registry_key": registry}, mode="describe"
         )
@@ -63,7 +70,7 @@ async def exercise(send, work):
         )
         return response["artifact_ref"]
 
-    async def run_conversion(component, refs, label):
+    async def run_conversion(component, refs, label, *, exploratory=False):
         goal = {
             "target": component["title"],
             "outputs": deepcopy(component["interface"]["outputs"]),
@@ -71,12 +78,14 @@ async def exercise(send, work):
                 dict(component["contract"]["post"][0], evidence_kind="test", min_grade=2)
             ],
         }
-        report = await request(
-            "check",
-            {"goal": goal, "material_refs": refs, "registry_key": registry},
-            mode="plan",
-            options={"default_report_budget": 32768},
-        )
+        payload = {"goal": goal, "material_refs": refs, "registry_key": registry}
+        options = {"default_report_budget": 32768}
+        report = await request("check", payload, mode="plan", options=options)
+        if exploratory:
+            assert any(g["kind"] == "guarantee_shortfall" for g in report["gaps"]), report
+            report = await request("check", dict(payload, exploratory=True), mode="plan", options=options)
+        else:
+            assert report["status"] == "planned" and report["purpose"] == "normal", report
         assert report["status"] in {"planned", "partial"}, report
         assert report.get("connections") and all(
             item["status"] == "direct" for item in report["connections"]
@@ -90,7 +99,7 @@ async def exercise(send, work):
             },
         )
         job = await request("run", {"frozen_plan_ref": frozen["frozen_plan_ref"]})
-        if report["status"] == "partial":
+        if any(g["kind"] == "missing_material" for g in report["gaps"]):
             status = await request("inspect", job, projection="status")
             assert status["status"] == "waiting", status
             missing_name = status["pending_step"].split("/")[-1]
@@ -120,12 +129,28 @@ async def exercise(send, work):
         )
         return json.loads(base64.b64decode(artifact["data_base64"]))["value"], job["execution_ref"]
 
+    async def replay_qualified(component, expected):
+        evidence = await request(
+            "inspect", {"component_ref": digest(component)}, projection="qualification"
+        )
+        support = evidence["realizations"][0]
+        assert support["status"] == "qualified", evidence
+        judgment = await request(
+            "inspect",
+            {"artifact_ref": support["evidence_refs"][0], "offset": 0, "length": 65536},
+            projection="artifact",
+        )
+        case = json.loads(base64.b64decode(judgment["data_base64"]))
+        value, _ = await run_conversion(component, case["material_refs"], "qualified")
+        assert isclose(value, expected, rel_tol=0, abs_tol=1e-10), value
+
     point = await find_component(
         "Convert a Celsius temperature point to kelvin", TYPE + "temperature"
     )
+    await replay_qualified(point, 283.15)
     port = dict(point["interface"]["inputs"][0], subject={"instance": SAMPLE})
     ref = await upload("temperature-point", {"value": 10}, port)
-    value, _ = await run_conversion(point, [ref], "temperature-point")
+    value, _ = await run_conversion(point, [ref], "temperature-point", exploratory=True)
     assert isclose(value, 283.15, rel_tol=0, abs_tol=1e-12), value
 
     module = work / "thermal-consumer.py"
@@ -144,7 +169,7 @@ async def exercise(send, work):
         },
     )
     consumer = {
-        "schema": "noema.component/2",
+        "schema": "noema.component/3",
         "id": "ncap://semantic.acceptance/thermal/kelvin_consumer",
         "version": "1.0.0",
         "title": "Check converted Celsius sample",
@@ -207,12 +232,13 @@ async def exercise(send, work):
                 ],
             },
             "material_refs": [ref],
+            "exploratory": True,
             "registry_key": published["registry_key"],
         },
         mode="plan",
         options={"default_report_budget": 32768},
     )
-    assert planned["status"] == "planned", planned
+    assert planned["status"] in {"planned", "partial"}, planned
     frozen = await request(
         "freeze",
         {
@@ -233,15 +259,17 @@ async def exercise(send, work):
     difference = await find_component(
         "Convert a Celsius temperature difference to kelvin", TYPE + "temperature"
     )
+    await replay_qualified(difference, 10)
     port = dict(difference["interface"]["inputs"][0], subject={"instance": SAMPLE})
     ref = await upload("temperature-difference", {"value": 10}, port)
-    value, _ = await run_conversion(difference, [ref], "difference")
+    value, _ = await run_conversion(difference, [ref], "difference", exploratory=True)
     assert isclose(value, 10, rel_tol=0, abs_tol=1e-12), value
 
     chemistry = await find_component(
         "Convert calcium molality to amount per solution mass",
         TYPE + "calcium_mass_fraction_concentration",
     )
+    await replay_qualified(chemistry, 1.8)
     molality, water_mass = chemistry["interface"]["inputs"][:2]
     molality_ref = await upload(
         "molality",
@@ -254,7 +282,7 @@ async def exercise(send, work):
         dict(water_mass, subject={"instance": SAMPLE}),
     )
     value, execution_ref = await run_conversion(
-        chemistry, [molality_ref, water_ref], "molality"
+        chemistry, [molality_ref, water_ref], "molality", exploratory=True
     )
     assert isclose(value, 1.08, rel_tol=0, abs_tol=1e-12), value
     trace = await request("inspect", {"execution_ref": execution_ref}, projection="trace")
@@ -263,6 +291,7 @@ async def exercise(send, work):
     clock = await find_component(
         "Convert device ticks using a clock-to-UTC anchor", TYPE + "utc_seconds"
     )
+    await replay_qualified(clock, 102.5)
     ticks, anchor = clock["interface"]["inputs"]
     ticks_ref = await upload(
         "device-ticks", {"value": 1050}, dict(ticks, subject={"instance": CLOCK})
@@ -272,7 +301,7 @@ async def exercise(send, work):
         {"base_ticks": 1000, "utc_seconds": 1700000000, "seconds_per_tick": 0.01},
         dict(anchor, subject={"instance": CLOCK}),
     )
-    value, _ = await run_conversion(clock, [ticks_ref, anchor_ref], "clock")
+    value, _ = await run_conversion(clock, [ticks_ref, anchor_ref], "clock", exploratory=True)
     assert isclose(value, 1700000000.5, rel_tol=0, abs_tol=1e-7), value
 
     bad_anchor_ref = await upload(
@@ -287,7 +316,7 @@ async def exercise(send, work):
     }
     rejected = await request(
         "check",
-        {"goal": bad_goal, "material_refs": [ticks_ref, bad_anchor_ref], "registry_key": registry},
+        {"goal": bad_goal, "material_refs": [ticks_ref, bad_anchor_ref], "registry_key": registry, "exploratory": True},
         mode="plan",
         options={"default_report_budget": 32768},
     )

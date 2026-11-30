@@ -1,0 +1,1066 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://noema.local/schemas/protocol/inspect.schema.json",
+  "title": "Noema inspect requests and responses",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/response"
+    }
+  ],
+  "$defs": {
+    "request": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "inspect"
+            },
+            "projection": {
+              "const": "report"
+            },
+            "payload": {
+              "$ref": "#/$defs/report_payload"
+            },
+            "request_id": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
+            }
+          },
+          "required": [
+            "action",
+            "projection",
+            "payload"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "inspect"
+            },
+            "projection": {
+              "const": "gap"
+            },
+            "payload": {
+              "$ref": "#/$defs/gap_payload"
+            },
+            "request_id": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
+            }
+          },
+          "required": [
+            "action",
+            "projection",
+            "payload"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "inspect"
+            },
+            "projection": {
+              "const": "verdict"
+            },
+            "payload": {
+              "$ref": "#/$defs/verdict_payload"
+            },
+            "request_id": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
+            }
+          },
+          "required": [
+            "action",
+            "projection",
+            "payload"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "inspect"
+            },
+            "projection": {
+              "const": "trace"
+            },
+            "payload": {
+              "$ref": "#/$defs/trace_payload"
+            },
+            "request_id": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
+            }
+          },
+          "required": [
+            "action",
+            "projection",
+            "payload"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "inspect"
+            },
+            "projection": {
+              "const": "artifact"
+            },
+            "payload": {
+              "$ref": "#/$defs/artifact_payload"
+            },
+            "request_id": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
+            }
+          },
+          "required": [
+            "action",
+            "projection",
+            "payload"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "inspect"
+            },
+            "projection": {
+              "const": "status"
+            },
+            "payload": {
+              "$ref": "#/$defs/status_payload"
+            },
+            "request_id": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
+            }
+          },
+          "required": [
+            "action",
+            "projection",
+            "payload"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "inspect"
+            },
+            "projection": {
+              "const": "qualification"
+            },
+            "payload": {
+              "$ref": "#/$defs/qualification_payload"
+            },
+            "request_id": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
+            }
+          },
+          "required": [
+            "action",
+            "projection",
+            "payload"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "inspect"
+            },
+            "projection": {
+              "const": "impact"
+            },
+            "payload": {
+              "$ref": "#/$defs/impact_payload"
+            },
+            "request_id": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
+            }
+          },
+          "required": [
+            "action",
+            "projection",
+            "payload"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "inspect"
+            },
+            "projection": {
+              "const": "usage"
+            },
+            "payload": {
+              "$ref": "#/$defs/usage_payload"
+            },
+            "request_id": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
+            }
+          },
+          "required": [
+            "action",
+            "projection",
+            "payload"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "response": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "inspect"
+            },
+            "projection": {
+              "const": "report"
+            },
+            "result": {
+              "$ref": "#/$defs/report_result"
+            }
+          },
+          "required": [
+            "action",
+            "projection",
+            "result"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "inspect"
+            },
+            "projection": {
+              "const": "gap"
+            },
+            "result": {
+              "$ref": "#/$defs/gap_result"
+            }
+          },
+          "required": [
+            "action",
+            "projection",
+            "result"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "inspect"
+            },
+            "projection": {
+              "const": "verdict"
+            },
+            "result": {
+              "$ref": "#/$defs/verdict_result"
+            }
+          },
+          "required": [
+            "action",
+            "projection",
+            "result"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "inspect"
+            },
+            "projection": {
+              "const": "trace"
+            },
+            "result": {
+              "$ref": "#/$defs/trace_result"
+            }
+          },
+          "required": [
+            "action",
+            "projection",
+            "result"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "inspect"
+            },
+            "projection": {
+              "const": "artifact"
+            },
+            "result": {
+              "$ref": "#/$defs/artifact_result"
+            }
+          },
+          "required": [
+            "action",
+            "projection",
+            "result"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "inspect"
+            },
+            "projection": {
+              "const": "status"
+            },
+            "result": {
+              "$ref": "#/$defs/status_result"
+            }
+          },
+          "required": [
+            "action",
+            "projection",
+            "result"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "inspect"
+            },
+            "projection": {
+              "const": "qualification"
+            },
+            "result": {
+              "$ref": "#/$defs/qualification_result"
+            }
+          },
+          "required": [
+            "action",
+            "projection",
+            "result"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "inspect"
+            },
+            "projection": {
+              "const": "impact"
+            },
+            "result": {
+              "$ref": "#/$defs/impact_result"
+            }
+          },
+          "required": [
+            "action",
+            "projection",
+            "result"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "inspect"
+            },
+            "projection": {
+              "const": "usage"
+            },
+            "result": {
+              "$ref": "#/$defs/usage_result"
+            }
+          },
+          "required": [
+            "action",
+            "projection",
+            "result"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "report_payload": {
+      "type": "object",
+      "properties": {
+        "report_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        }
+      },
+      "required": [
+        "report_ref"
+      ],
+      "additionalProperties": false
+    },
+    "report_result": {
+      "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/report"
+    },
+    "gap_payload": {
+      "type": "object",
+      "properties": {
+        "report_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "gap_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        }
+      },
+      "required": [
+        "report_ref",
+        "gap_ref"
+      ],
+      "additionalProperties": false
+    },
+    "gap_result": {
+      "type": "object",
+      "properties": {
+        "report_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "scope": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/scope"
+        },
+        "gap": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/gap"
+        }
+      },
+      "required": [
+        "report_ref",
+        "scope",
+        "gap"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "gap": {
+            "properties": {
+              "kind": {
+                "const": "missing_capability"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "scope": {
+            "properties": {
+              "search_state": {
+                "const": "complete"
+              },
+              "stop_reason": {
+                "const": "scope_exhausted"
+              }
+            }
+          }
+        }
+      }
+    },
+    "verdict_payload": {
+      "type": "object",
+      "properties": {
+        "execution_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "claim_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "execution_ref"
+          ]
+        },
+        {
+          "required": [
+            "claim_ref"
+          ]
+        }
+      ]
+    },
+    "verdict_result": {
+      "type": "object",
+      "properties": {
+        "assessment_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "claims": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "claim_ref": {
+                "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+              },
+              "judgment_ref": {
+                "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+              },
+              "verdict": {
+                "enum": [
+                  "pass",
+                  "fail",
+                  "conditional",
+                  "unknown"
+                ]
+              },
+              "evidence_kind": {
+                "enum": [
+                  "formal",
+                  "test",
+                  "empirical",
+                  "simulation",
+                  "human"
+                ]
+              },
+              "grade": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4
+              },
+              "scope_ref": {
+                "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+              }
+            },
+            "required": [
+              "claim_ref",
+              "judgment_ref",
+              "verdict",
+              "evidence_kind",
+              "grade",
+              "scope_ref"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "open_obligations": {
+          "type": "array",
+          "items": {
+            "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
+          },
+          "uniqueItems": true
+        },
+        "purpose": {
+          "enum": [
+            "normal",
+            "exploratory",
+            "qualification"
+          ]
+        }
+      },
+      "required": [
+        "assessment_ref",
+        "claims",
+        "open_obligations"
+      ],
+      "additionalProperties": false
+    },
+    "trace_payload": {
+      "type": "object",
+      "properties": {
+        "execution_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "step_id": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
+        }
+      },
+      "required": [
+        "execution_ref"
+      ],
+      "additionalProperties": false
+    },
+    "trace_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "execution_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "trace": {
+          "type": "object"
+        },
+        "registry_key": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "purpose": {
+          "enum": [
+            "normal",
+            "exploratory",
+            "qualification"
+          ]
+        }
+      },
+      "required": [
+        "execution_ref",
+        "trace",
+        "registry_key"
+      ]
+    },
+    "artifact_payload": {
+      "type": "object",
+      "properties": {
+        "artifact_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "length": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "artifact_ref"
+      ],
+      "additionalProperties": false,
+      "dependentRequired": {
+        "length": [
+          "offset"
+        ],
+        "offset": [
+          "length"
+        ]
+      }
+    },
+    "artifact_result": {
+      "type": "object",
+      "properties": {
+        "artifact_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "media_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "total_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "data_base64": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[a-zA-Z0-9+/]{4})*(?:[a-zA-Z0-9+/]{2}==|[a-zA-Z0-9+/]{3}=)?$"
+        },
+        "resource_uri": {
+          "type": "string",
+          "pattern": "^noema://"
+        }
+      },
+      "required": [
+        "artifact_ref",
+        "media_type",
+        "total_bytes"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "offset",
+            "data_base64"
+          ],
+          "not": {
+            "required": [
+              "resource_uri"
+            ]
+          }
+        },
+        {
+          "required": [
+            "resource_uri"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "offset"
+                ]
+              },
+              {
+                "required": [
+                  "data_base64"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "status_payload": {
+      "type": "object",
+      "properties": {
+        "execution_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        }
+      },
+      "required": [
+        "execution_ref"
+      ],
+      "additionalProperties": false
+    },
+    "status_result": {
+      "type": "object",
+      "properties": {
+        "execution_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "status": {
+          "enum": [
+            "running",
+            "waiting",
+            "succeeded",
+            "failed",
+            "aborted"
+          ]
+        },
+        "completed_steps": {
+          "type": "array",
+          "items": {
+            "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
+          },
+          "uniqueItems": true
+        },
+        "pending_step": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
+        },
+        "remaining_budget": {
+          "type": "object",
+          "properties": {
+            "wall_ms": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "expansions": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "wall_ms",
+            "expansions"
+          ],
+          "additionalProperties": false
+        },
+        "artifact_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+          }
+        },
+        "stop_reason": {
+          "type": "string"
+        },
+        "purpose": {
+          "enum": [
+            "normal",
+            "exploratory",
+            "qualification"
+          ]
+        }
+      },
+      "required": [
+        "execution_ref",
+        "status",
+        "completed_steps",
+        "remaining_budget",
+        "artifact_refs"
+      ],
+      "additionalProperties": false
+    },
+    "qualification_payload": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "component_ref": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+            },
+            "realization_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "component_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "package_ref": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+            }
+          },
+          "required": [
+            "package_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "qualification_ref": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+            }
+          },
+          "required": [
+            "qualification_ref"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "qualification_result": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "qualification_ref": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+            },
+            "package_ref": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+            },
+            "status": {
+              "type": "string",
+              "minLength": 1
+            },
+            "cases": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "registry_key": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+            },
+            "epoch_ref": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+            },
+            "environment_matches": {
+              "type": "boolean"
+            },
+            "event_seq": {
+              "type": "integer"
+            },
+            "counterexamples": {
+              "type": "array",
+              "items": {
+                "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+              }
+            },
+            "coverage": {
+              "enum": [
+                "realizations",
+                "end_to_end"
+              ]
+            }
+          },
+          "required": [
+            "package_ref",
+            "status",
+            "cases"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component_ref": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+            },
+            "realization_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "status": {
+              "type": "string",
+              "minLength": 1
+            },
+            "realizations": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "event_seq": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "component_ref",
+            "status",
+            "realizations"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "impact_payload": {
+      "type": "object",
+      "properties": {
+        "component_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "realization_id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "component_ref"
+      ],
+      "additionalProperties": false
+    },
+    "impact_result": {
+      "type": "object",
+      "properties": {
+        "component_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "realization_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "registry_key": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "event_seq": {
+          "type": "integer"
+        },
+        "parents": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "packages": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "plans": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "executions": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "reuse": {
+          "type": "object"
+        },
+        "impact_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        }
+      },
+      "required": [
+        "component_ref",
+        "registry_key",
+        "event_seq",
+        "parents",
+        "packages",
+        "plans",
+        "executions",
+        "events",
+        "reuse",
+        "impact_ref"
+      ],
+      "additionalProperties": false
+    },
+    "usage_payload": {
+      "type": "object",
+      "properties": {
+        "component_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "realization_id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "component_ref"
+      ],
+      "additionalProperties": false
+    },
+    "usage_result": {
+      "type": "object",
+      "properties": {
+        "component_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "realization_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "registry_key": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "event_seq": {
+          "type": "integer"
+        },
+        "reuse": {
+          "type": "object"
+        },
+        "impact_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        }
+      },
+      "required": [
+        "component_ref",
+        "registry_key",
+        "impact_ref",
+        "event_seq",
+        "reuse"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

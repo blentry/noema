@@ -6,7 +6,7 @@ from pathlib import Path
 import time
 import unittest
 
-from kernal.affine_estimation import least_squares, check_least_squares, residual_feasibility, check_residuals
+from kernal_library.affine_calibration.affine_estimation import least_squares, check_least_squares, residual_feasibility, check_residuals
 
 
 def rows(xs, ys):

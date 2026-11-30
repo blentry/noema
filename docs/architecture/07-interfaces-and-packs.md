@@ -29,7 +29,7 @@ When a direct connection fails, bounded planning may insert one or more publishe
 
 ## External vocabularies
 
-The built-in vocabulary package pins a selected QUDT release for quantity kinds and quantity/unit metadata, together with UCUM 2.2 unit codes. External Turtle sources are imported from local submitted bytes and projected into versioned vocabulary packages. Import records retain the source digest, revision, selected identifiers, and original predicates. SKOS labels and mappings help navigation but do not authorize execution.
+The standard vocabulary package pins a selected QUDT release for quantity kinds and quantity/unit metadata, together with UCUM 2.2 unit codes. External Turtle sources are imported from local submitted bytes and projected into versioned vocabulary packages. Import records retain the source digest, revision, selected identifiers, and original predicates. SKOS labels and mappings help navigation but do not authorize execution.
 
 SysML v2/KerML model import is a separate extension. A conforming model exchange archive may provide source definitions and ports, but any projection must report unresolved model constructs. A binding or bidirectional interface does not by itself specify a directed artifact-producing call.
 

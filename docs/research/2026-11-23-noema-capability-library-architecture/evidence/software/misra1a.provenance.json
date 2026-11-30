@@ -3,7 +3,7 @@
   "dataset": "NIST/ITL StRD Misra1a",
   "source_url": "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Misra1a.dat",
   "upstream_crlf_sha256": "9d3194d537d9a6bbf92eb819504070923a1885d0191f40b6b3aaeedd130b98e2",
-  "repository_file": "src/kernal/datasets/Misra1a.dat",
+  "repository_file": "library/kernal_library/misra/Misra1a.dat",
   "repository_file_ref": "sha256:8679e2dd54906496437605a047f5de81677ab056bdc73cfa56374a230be72974",
   "transformation": "The repository copy uses LF line endings. The published and repository files match after CRLF is converted to LF.",
   "columns": [

@@ -4,10 +4,12 @@ from copy import deepcopy
 import unittest
 from tempfile import TemporaryDirectory
 
-from kernal.planner import PlanError, compatible, pin, plan, validate_component
-from kernal.science.vocabularies import QUANTITIES, TYPE, domain_package
+from kernal.planner import plan
+from kernal.composition import PlanError, compatible, pin, validate_component
+from kernal_library.vocabularies import QUANTITIES, TYPE, domain_package
 from kernal.store import Store, digest
-from kernal.vocabulary import register_package, standard_package
+from kernal.registration import register_package
+from kernal.vocabulary import standard_package
 from kernal import semantics
 
 
@@ -33,7 +35,7 @@ def component(name, inputs, outputs, *, post="sample.result", realization=None):
         "executor_digest": digest("source"),
     }
     return {
-        "schema": "noema.component/2",
+        "schema": "noema.component/3",
         "id": "ncap://test.local/math/" + name,
         "version": "1.0.0",
         "title": name,
@@ -83,7 +85,7 @@ class ComponentPlanning(unittest.TestCase):
             "y",
         )
         package = {
-            "schema": "noema.package/2",
+            "schema": "noema.package/3",
             "id": "urn:test:vocabulary:component-planning",
             "version": "1.0.0",
             "dependencies": [domain_ref],

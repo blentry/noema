@@ -20,4 +20,4 @@ OMP_NUM_THREADS=1 python "$evidence_dir/beam.py"
 
 电路实验记录来源原理图、走线文件、模型库 SHA-256，DRC 的两处 `copper_edge_clearance` 作为违规正例。重放对照规则集和解析出的违规项。原始 KiCad JSON 含日期，固件字节可受工具链构建细节影响，验收分别采用规范化规则检查和 ELF 结构检查。NIST 来源为原件字节摘要 `9d3194d537d9a6bbf92eb819504070923a1885d0191f40b6b3aaeedd130b98e2`；统一 LF 后使用脚本验证的 `8679e2dd54906496437605a047f5de81677ab056bdc73cfa56374a230be72974`。[NIST Misra1a](https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Misra1a.dat)
 
-正式库从同一份 NIST 数据读取压力、体积观测，拟合指数模型并核对公开的两项参数和残差平方和。证据限于这份数据和数值容差。[数据原件](../../../../../src/kernal/datasets/Misra1a.dat) · [来源记录](misra1a.provenance.json) · [结果](misra1a.result.json) · [正式用途目标](../../../../../examples/science/misra1a.goal.json)
+正式库从同一份 NIST 数据读取压力、体积观测，拟合指数模型并核对公开的两项参数和残差平方和。证据限于这份数据和数值容差。[数据原件](../../../../../library/kernal_library/misra/Misra1a.dat) · [来源记录](misra1a.provenance.json) · [结果](misra1a.result.json) · [正式用途目标](../../../../../examples/science/misra1a.goal.json)

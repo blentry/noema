@@ -9,7 +9,6 @@ import unittest
 from unittest.mock import patch
 
 from kernal.api import dispatch
-from kernal.science.catalog import CHECKS
 from kernal.store import Store, digest
 from tests.vocabulary_fixtures import ARTIFACTS, TYPE, register
 
@@ -29,7 +28,7 @@ def control_goal(subject):
             )
         ],
         "acceptance": [
-            {"check_ref": CHECKS[subject], "evidence_kind": "simulation", "min_grade": 2}
+            json.loads((Path(__file__).parents[1] / "examples/science" / (subject+".goal.json")).read_text())["acceptance"][0]
         ],
     }
 
@@ -54,7 +53,7 @@ class ComponentExecutionTests(unittest.TestCase):
         return response["result"]
 
     def plan_and_freeze(self, goal, **options):
-        report = self.send("check", {"goal": goal, **options}, mode="plan")
+        report = self.send("check", {"goal": goal, "exploratory": True, **options}, mode="plan")
         result = self.send(
             "freeze",
             {
@@ -151,10 +150,11 @@ class ComponentExecutionTests(unittest.TestCase):
         self.assertEqual(self.send("inspect", job, projection="status")["status"], "succeeded")
         store = Store(self.workspace)
         try:
-            self.assertEqual(store.db.execute("SELECT COUNT(*) FROM executions").fetchone()[0], 1)
+            self.assertEqual(store.db.execute("SELECT COUNT(*) FROM executions WHERE frozen=?", (frozen,)).fetchone()[0], 1)
             self.assertEqual(
                 store.db.execute(
-                    "SELECT COUNT(*) FROM execution_events WHERE step='root/plant' AND event='finished'"
+                    "SELECT COUNT(*) FROM execution_events WHERE job=? AND step='root/plant' AND event='finished'",
+                    (job["execution_ref"],)
                 ).fetchone()[0],
                 1,
             )
@@ -168,7 +168,9 @@ class ComponentExecutionTests(unittest.TestCase):
         self.send("run", job)
         trace = self.send("inspect", {"execution_ref": job["execution_ref"]}, projection="trace")
         child = trace["trace"]["children"][1]["component_ref"]
-        self.send("register", {"component_ref": child, "status": "withdrawn"}, mode="component")
+        self.send("register", {"component_ref": child, "status": "withdrawn",
+                               "reason": "Calibration no longer supported", "scope": {}},
+                  mode="component")
         fresh = dispatch(
             self.workspace,
             {
@@ -247,7 +249,7 @@ class ComponentExecutionTests(unittest.TestCase):
         finally:
             store.close()
         component = {
-            "schema": "noema.component/2",
+            "schema": "noema.component/3",
             "id": "ncap://local.test/control/cal",
             "version": "1.0.0",
             "title": "Calibration",

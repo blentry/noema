@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict, deque
 from copy import deepcopy
 from fractions import Fraction
+from graphlib import CycleError, TopologicalSorter
 from importlib.resources import files
 import json
 import re
@@ -18,7 +19,7 @@ from .store import Problem, digest
 
 
 _DEFAULT = object()
-_SCHEMA = "noema.package/2"
+_SCHEMA = "noema.package/3"
 _PACKAGE_ID = re.compile(r"^sha256:[0-9a-f]{64}$")
 _IRIS = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:[^\s]+$")
 _CONDITION = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:[^\s]+$")
@@ -40,40 +41,20 @@ _IMPORT_RELATIONS = {
     URIRef("http://www.w3.org/2002/07/owl#equivalentClass"),
 }
 
-INDEXES = (
-    """CREATE TABLE IF NOT EXISTS vocabulary_terms(
-  package_ref TEXT NOT NULL,
-  id TEXT NOT NULL,
-  kind TEXT NOT NULL,
-  meaning_ref TEXT NOT NULL,
-  PRIMARY KEY(package_ref,id,meaning_ref))""",
-    """CREATE INDEX IF NOT EXISTS vocabulary_term_lookup
-  ON vocabulary_terms(id,kind,package_ref)""",
-    """CREATE TABLE IF NOT EXISTS vocabulary_labels(
-  package_ref TEXT NOT NULL,
-  id TEXT NOT NULL,
-  meaning_ref TEXT NOT NULL,
-  language TEXT NOT NULL,
-  label TEXT NOT NULL,
-  normalized TEXT NOT NULL,
-  PRIMARY KEY(package_ref,id,meaning_ref,language,normalized))""",
-    "CREATE INDEX IF NOT EXISTS vocabulary_label_exact ON vocabulary_labels(normalized)",
-    """CREATE UNIQUE INDEX IF NOT EXISTS vocabulary_identity
-  ON vocabularies(vocabulary_id,version)""",
-    """CREATE VIRTUAL TABLE IF NOT EXISTS vocabulary_words USING fts5(
-  package_ref UNINDEXED,id UNINDEXED,meaning_ref UNINDEXED,language UNINDEXED,words,
-  tokenize='unicode61')""",
-)
+
+def category_refs(store, categories, author_refs=None):
+    if not categories:
+        return []
+    context = Context(store, None, author_refs) if author_refs else Context(store)
+    refs = set()
+    for category in categories:
+        context.term(category, "category")
+        refs.update(context.refs_for(category))
+    return sorted(refs)
 
 
-def _ensure_index(store):
-    for statement in INDEXES:
-        store.db.execute(statement)
-
-
-def initialize(store):
-    """Create the local vocabulary indexes before serving read queries."""
-    _ensure_index(store)
+def category_matches(context, categories, requested):
+    return bool(requested and set(requested) & context.category_ancestors(categories))
 
 
 def _normal_label(value):
@@ -85,6 +66,7 @@ def _core(term):
         "id",
         "kind",
         "definition",
+        "parents",
         "encoding",
         "code",
         "codes",
@@ -127,7 +109,9 @@ def _closure(store, refs):
         try:
             package = store.get(ref)
         except (OSError, ValueError, Problem):
-            raise Problem("reference_unavailable", f"Unavailable vocabulary package {ref}") from None
+            raise Problem(
+                "reference_unavailable", f"Unavailable vocabulary package {ref}"
+            ) from None
         if not isinstance(package, dict) or package.get("schema") != _SCHEMA:
             raise Problem("reference_unavailable", f"Reference {ref} is not a vocabulary package")
         active.add(ref)
@@ -153,9 +137,7 @@ def _term_documents(packages):
         for term in vocabulary["terms"]:
             by_id[term["id"]].append((package_ref, term))
             direct_refs[term["id"]].add(package_ref)
-        mappings.extend(
-            (package_ref, mapping) for mapping in vocabulary.get("mappings", [])
-        )
+        mappings.extend((package_ref, mapping) for mapping in vocabulary.get("mappings", []))
     return by_id, mappings, direct_refs
 
 
@@ -170,9 +152,7 @@ def _resolved_meanings(by_id, identifier):
 def _validate_references(store, package, package_ref):
     validate("package", package)
     for dependency in package.get("dependencies", []):
-        row = store.db.execute(
-            "SELECT 1 FROM vocabularies WHERE ref=?", (dependency,)
-        ).fetchone()
+        row = store.db.execute("SELECT 1 FROM vocabularies WHERE ref=?", (dependency,)).fetchone()
         if not row:
             raise Problem(
                 "reference_unavailable",
@@ -196,6 +176,22 @@ def _validate_references(store, package, package_ref):
                 "version_conflict",
                 f"{identifier} has conflicting meanings within one vocabulary scope",
             )
+    taxonomy = {
+        identifier: term.get("parents", [])
+        for identifier, definitions in by_id.items()
+        for _, term in definitions
+        if term["kind"] == "category"
+    }
+    for child, parents in taxonomy.items():
+        for parent in parents:
+            if parent not in taxonomy:
+                raise Problem(
+                    "reference_unavailable", f"Unknown parent category {parent} of {child}"
+                )
+    try:
+        tuple(TopologicalSorter(taxonomy).static_order())
+    except CycleError as error:
+        raise Problem("invalid_request", f"Category cycle: {error.args[1]}") from error
     for term in local:
         for related in term.get("quantity_kinds", []):
             if related not in by_id:
@@ -203,7 +199,9 @@ def _validate_references(store, package, package_ref):
                     "reference_unavailable",
                     f"{term['id']} references unavailable quantity kind {related}",
                 )
-            if any(term_definition["kind"] != "quantity_kind" for _, term_definition in by_id[related]):
+            if any(
+                term_definition["kind"] != "quantity_kind" for _, term_definition in by_id[related]
+            ):
                 raise Problem(
                     "interface_mismatch",
                     f"{term['id']} references a non-quantity kind {related}",
@@ -256,7 +254,7 @@ def validate_package(store, package):
     return package_ref
 
 
-def register_package(store, package):
+def index_vocabulary(store, package):
     """Publish immutable package contents and rebuild their local search rows."""
     package_ref = validate_package(store, package)
     if store.put(package) != package_ref:
@@ -303,9 +301,7 @@ def register_package(store, package):
                             term["id"],
                             meaning_ref,
                             language,
-                            " ".join(
-                                [label, term["definition"], term.get("example", "")]
-                            ),
+                            " ".join([label, term["definition"], term.get("example", "")]),
                         ),
                     )
     return package_ref
@@ -327,6 +323,13 @@ class Context:
         self.snapshot = snapshot
         self.packages = _closure(store, refs)
         self.by_id, self.mappings, self._direct_refs = _term_documents(self.packages)
+        self.category_parents = {}
+        for _, package in self.packages:
+            for term in package.get("vocabulary", {}).get("terms", []):
+                if term["kind"] == "category":
+                    self.category_parents.setdefault(term["id"], set()).update(
+                        term.get("parents", [])
+                    )
         self._unit_ids = defaultdict(set)
         for identifier, definitions in self.by_id.items():
             for _, term in definitions:
@@ -340,7 +343,9 @@ class Context:
             raise Problem("reference_unavailable", f"Unknown semantic term {identifier}")
         definitions = [term for _, (_, term) in meanings]
         if len(meanings) > 1:
-            raise Problem("ambiguity", f"{identifier} has different meanings in this vocabulary scope")
+            raise Problem(
+                "ambiguity", f"{identifier} has different meanings in this vocabulary scope"
+            )
         term = definitions[0]
         if kind is not None and term["kind"] != kind:
             raise Problem(
@@ -348,6 +353,17 @@ class Context:
                 f"{identifier} is {term['kind']}, expected {kind}",
             )
         return deepcopy(term)
+
+    def category_ancestors(self, categories):
+        ancestors = set()
+        pending = list(categories)
+        while pending:
+            category = pending.pop()
+            if category in ancestors:
+                continue
+            ancestors.add(category)
+            pending.extend(self.category_parents.get(category, ()))
+        return ancestors
 
     def meaning(self, identifier):
         term = self.term(identifier)
@@ -392,7 +408,11 @@ class Context:
                 and mapping["relation"] in {"same", "refines"}
             ):
                 required.extend(mapping.get("requires", []))
-        return list({json.dumps(item, sort_keys=True, separators=(",", ":")): item for item in required}.values())
+        return list(
+            {
+                json.dumps(item, sort_keys=True, separators=(",", ":")): item for item in required
+            }.values()
+        )
 
     @classmethod
     def facts_for(cls, store, snapshot, extra_refs, source, target, kind):
@@ -487,9 +507,7 @@ class Context:
             for identifier, definitions in self.by_id.items()
             if any(term["kind"] == kind for _, term in definitions)
         }
-        return {
-            source for source in candidates if self.relation(source, target, kind)
-        }
+        return {source for source in candidates if self.relation(source, target, kind)}
 
     def candidate_sources(self, target, kind):
         """Return sources connected by any mapping before condition facts are applied."""
@@ -564,7 +582,9 @@ def _fraction(value, default="0"):
     try:
         return str(Fraction(str(value)))
     except (ValueError, ZeroDivisionError) as error:
-        raise Problem("invalid_request", f"Cannot use non-rational unit conversion {value}") from error
+        raise Problem(
+            "invalid_request", f"Cannot use non-rational unit conversion {value}"
+        ) from error
 
 
 def _term_from_rdf(graph, source_id, source):
@@ -797,8 +817,7 @@ def terms(store, payload, page_size):
     if wanted_id is not None:
         for package_ref in allowed_packages:
             rows = store.db.execute(
-                "SELECT id,kind,meaning_ref FROM vocabulary_terms "
-                "WHERE package_ref=? AND id=?",
+                "SELECT id,kind,meaning_ref FROM vocabulary_terms WHERE package_ref=? AND id=?",
                 (package_ref, wanted_id),
             )
             for row in rows:
@@ -819,16 +838,18 @@ def terms(store, payload, page_size):
                     or row["language"].split("-")[0].casefold() == language.split("-")[0].casefold()
                 ):
                     continue
-                rank = 0 if store.db.execute(
-                    "SELECT 1 FROM vocabulary_labels WHERE package_ref=? AND id=? "
-                    "AND normalized=? LIMIT 1",
-                    (row["package_ref"], row["id"], normalized),
-                ).fetchone() else 3
+                rank = (
+                    0
+                    if store.db.execute(
+                        "SELECT 1 FROM vocabulary_labels WHERE package_ref=? AND id=? "
+                        "AND normalized=? LIMIT 1",
+                        (row["package_ref"], row["id"], normalized),
+                    ).fetchone()
+                    else 3
+                )
                 matching.setdefault((row["id"], row["meaning_ref"]), {})[row["package_ref"]] = min(
                     rank,
-                    matching.get((row["id"], row["meaning_ref"]), {}).get(
-                        row["package_ref"], rank
-                    ),
+                    matching.get((row["id"], row["meaning_ref"]), {}).get(row["package_ref"], rank),
                 )
             fts_query = _query_text(query)
             if fts_query:
@@ -843,7 +864,8 @@ def terms(store, payload, page_size):
                             continue
                         if language and not (
                             row["language"].casefold() == language.casefold()
-                            or row["language"].split("-")[0].casefold() == language.split("-")[0].casefold()
+                            or row["language"].split("-")[0].casefold()
+                            == language.split("-")[0].casefold()
                         ):
                             continue
                         matching.setdefault((row["id"], row["meaning_ref"]), {}).setdefault(

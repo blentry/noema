@@ -1,0 +1,33 @@
+[
+  {
+    "id": "solve_integer",
+    "target": "realization",
+    "component_id": "ncap://local.noema/math/solve_integer",
+    "realization_id": "python",
+    "axis": "verification",
+    "evidence_kind": "test",
+    "inputs": [
+      {
+        "path": "fixtures/request-39c22f5fc1.json",
+        "port": {
+          "direction": "out",
+          "name": "request",
+          "type": "urn:noema:type:solve_integer_request"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": false
+      }
+    ],
+    "reference": {
+      "expected": {
+        "report": {
+          "status": "unique",
+          "values": [
+            "17"
+          ]
+        }
+      },
+      "name": "solve_integer"
+    }
+  }
+]

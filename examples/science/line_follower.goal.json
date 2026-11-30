@@ -5,12 +5,14 @@
       "name": "report",
       "type": "urn:noema:type:line_follower_report",
       "direction": "out",
-      "subject": {"type": "urn:noema:subject:line_follower"}
+      "subject": {
+        "type": "urn:noema:subject:line_follower"
+      }
     }
   ],
   "acceptance": [
     {
-      "check_ref": "urn:noema:check:control.line_follower",
+      "check_ref": "urn:noema:check:sha256:54fdeba68b9790465b902a818d8170e27c5e4c4be5ef4912bd5285d581df6c68",
       "evidence_kind": "simulation",
       "min_grade": 2
     }

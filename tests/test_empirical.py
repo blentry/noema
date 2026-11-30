@@ -3,7 +3,7 @@
 import unittest
 from copy import deepcopy
 
-from kernal.empirical import evaluate_model, read_observations
+from kernal_library.affine_calibration.empirical import evaluate_model, read_observations
 
 
 def port(unit="celsius", role="point", kind="temperature", dimension="temperature"):

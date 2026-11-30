@@ -3,7 +3,7 @@
 from fractions import Fraction
 import unittest
 
-from kernal.quantity_math import (
+from kernal_library.affine_calibration.quantity_math import (
     QuantityMathError, adapt_model, affine_range, affine_value, approximation_bound,
     check_affine_equivalence, check_approximation_bound, check_model_adaptation,
     compose_error_bounds, exact,

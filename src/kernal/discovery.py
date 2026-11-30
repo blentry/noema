@@ -1,14 +1,15 @@
 """Small, snapshot-bound discovery pages backed by SQLite's local FTS index."""
 
-import json
+from collections import defaultdict
 import re
 
-from .planner import compatible
+from .vocabulary import category_matches
+from .composition import compatible
 
 from .store import Problem, digest
 
 
-def card(store, component, reason):
+def card(store, component, reason, qualification=None):
     children = [
         child["digest"] for r in component["realizations"] for child in r.get("children", [])
     ]
@@ -19,6 +20,8 @@ def card(store, component, reason):
         "version": component["version"],
         "ref": store.component_ref(component["id"], component["version"]),
         "title": component["title"],
+        "categories": component.get("categories", []),
+        **({"qualification": qualification} if qualification is not None else {}),
         "reason": reason,
         "interface": {
             key: [p["type"] for p in ports]
@@ -83,14 +86,23 @@ def discover(store, mode, payload, page_size):
         return values[offset : offset + page_size]
 
     if mode == "describe":
-        categories = sorted({row["id"].split("/")[-2] for row in rows})
+        context = current().context
+        parent = payload.get("category")
+        if parent:
+            context.term(parent, "category")
+        categories = context.category_parents
+        has_children = {ancestor for ancestors in categories.values() for ancestor in ancestors}
         result.update(
-            protocol_version="2.0",
+            protocol_version="3.0",
             categories=paged(
                 [
-                    {"id": c, "title": c, "has_children": True}
-                    for c in categories
-                    if c == payload.get("category", c)
+                    {
+                        "id": c,
+                        "title": context.term(c, "category")["label"],
+                        "has_children": c in has_children,
+                    }
+                    for c in sorted(categories)
+                    if (parent in categories[c] if parent else not categories[c])
                 ]
             ),
         )
@@ -131,18 +143,41 @@ def discover(store, mode, payload, page_size):
                 "SELECT ref FROM component_words WHERE component_words MATCH ?", (match,)
             )
         }
-    available = []
+    available = {}
     for ref in payload.get("material_refs", []):
         material = store.get(ref)
         if not isinstance(material, dict) or material.get("kind") != "material":
             raise ValueError("Search expects typed material references")
-        available.append(material["port"])
+        port = material["port"]
+        available[port["name"]] = dict(material, artifact_ref=ref)
     visible = {r["ref"]: r for r in rows}
     query = "SELECT i.* FROM component_index AS i"
     ranked = []
-    from . import semantics
+    qualifications = {}
+    from . import eligibility, semantics
 
-    for indexed in store.db.execute(query):
+    # The snapshot pins both definitions and suites, including suites registered later
+    # than the target component. Only an implementation case can confer eligibility.
+    suites_by_component = defaultdict(set)
+    for package_ref in manifest["packages"]:
+        cases = store.get(package_ref).get("cases", [])
+        for case in cases:
+            if case["target"] == "realization" and case.get("expect", "pass") == "pass":
+                suites_by_component[case["component_ref"]].add(package_ref)
+
+    context = current().context
+    category_args = []
+    if "category" in payload:
+        context.term(payload["category"], "category")
+        category_args = sorted(
+            category
+            for category in context.category_parents
+            if category_matches(context, [category], [payload["category"]])
+        )
+        placeholders = ",".join("?" for _ in category_args)
+        query += f" WHERE i.ref IN (SELECT ref FROM component_categories WHERE category IN ({placeholders}))"
+
+    for indexed in store.db.execute(query, category_args):
         ref = indexed["ref"]
         if ref not in visible:
             continue
@@ -156,33 +191,70 @@ def discover(store, mode, payload, page_size):
             for port in component["interface"]["outputs"]
         ):
             continue
-        category = indexed["category"]
-        if "category" in payload and category != payload["category"]:
-            continue
-        category_rank = 0 if category in payload.get("category_hints", []) else 1
+        categories = component.get("categories", [])
+        category_rank = not category_matches(context, categories, payload.get("category_hints", []))
         # Rank in the pinned result set. Scores from an evolving FTS corpus would move
         # existing hits between pages when an unrelated document is published.
         rank = 1 if ref in lexical else None
         if words and rank is None and not payload.get("output_type") and not available:
             continue
-        matched = (
-            sum(
-                any(compatible(material, p) for material in available)
-                for p in json.loads(indexed["inputs"])
-            )
-            if available
-            else 0
-        )
+        matched = 0
+        bindings = {}
+        for port in component["interface"]["inputs"]:
+            matches = [m for m in available.values() if compatible(m["port"], port)]
+            if matches:
+                matched += 1
+                named = [m for m in matches if m["port"]["name"] == port["name"]]
+                if len(named or matches) == 1:
+                    bindings[port["name"]] = (named or matches)[0]["artifact_ref"]
         if available and not matched and not payload.get("output_type") and rank is None:
             continue
+        realizations = []
+        for item in component["realizations"]:
+            evidence = eligibility.eligibility(
+                store,
+                ref,
+                item["id"],
+                component["contract"]["post"],
+                bindings if available else None,
+                seq=manifest["governance_seq"],
+            )
+            realizations.append({"id": item["id"], "status": evidence["status"]})
+        qualified = any(r["status"] == "qualified" for r in realizations)
+        if not qualified and payload.get("qualified_only", False):
+            continue
+        statuses = {r["status"] for r in realizations}
+        status = next(
+            state
+            for state in ("qualified", "challenged", "needs_revalidation", "unqualified")
+            if state in statuses
+        )
+        qualifications[ref] = {
+            "status": status,
+            "realizations": realizations,
+            "package_refs": sorted(suites_by_component[ref]),
+        }
         name = visible[ref]["id"]
         version = tuple(-int(v) for v in indexed["version"].split("."))
-        ranked.append(((-matched, -indexed["composite"], category_rank, rank or float("inf"), name, version), ref))
+        ranked.append(
+            (
+                (
+                    not qualified,
+                    -matched,
+                    -indexed["composite"],
+                    category_rank,
+                    rank or float("inf"),
+                    name,
+                    version,
+                ),
+                ref,
+            )
+        )
     ranked.sort()
     result["cards"] = []
     for _, ref in paged(ranked):
         component = store.get(ref)
-        result["cards"].append(card(store, component, component["summary"]))
+        result["cards"].append(card(store, component, component["summary"], qualifications[ref]))
     if mode == "search":
         result["channels"] = ["structural"] + (["lexical"] if words else [])
     return result

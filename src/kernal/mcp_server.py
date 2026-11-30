@@ -42,12 +42,12 @@ async def serve(workspace):
 
 DESCRIPTIONS = {
     "discover": "Use describe with an empty payload to browse categories. Search Components by query or output_type, or use terms to resolve vocabulary identifiers in a fixed language and snapshot.",
-    "check": "Validate a Goal, Component, or vocabulary package, import a selected local RDF source, plan typed outputs, or change an existing Goal.",
+    "check": "Validate a Goal, Component, or vocabulary package, import a selected local RDF source, plan typed outputs, qualify a pinned Package suite, or change a Goal.",
     "freeze": "Pin a checked plan, snapshot and execution budget.",
     "run": "Start a frozen plan or continue an execution.",
     "submit": "Import a local file with a typed output port and its vocabulary context, or deliver material to a waiting step.",
-    "inspect": "Inspect a report, gap, execution status, trace, verdict or artifact.",
-    "register": "Publish a Component or a vocabulary/engineering Package, or change a Component's lifecycle.",
+    "inspect": "Inspect a report, gap, execution status, trace, verdict, qualification, impact, usage or artifact.",
+    "register": "Publish a Component or a vocabulary/engineering Package, or record a lifecycle event or a scoped counterexample disposition.",
 }
 
 

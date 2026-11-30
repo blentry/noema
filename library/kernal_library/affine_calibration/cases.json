@@ -1,0 +1,207 @@
+[
+  {
+    "id": "convert_units",
+    "target": "realization",
+    "component_id": "ncap://local.noema/math/convert_units",
+    "realization_id": "python",
+    "axis": "verification",
+    "evidence_kind": "test",
+    "inputs": [
+      {
+        "path": "fixtures/request-1527de7538.json",
+        "port": {
+          "direction": "out",
+          "name": "request",
+          "type": "urn:noema:type:convert_units_request"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": false
+      }
+    ],
+    "reference": {
+      "expected": {
+        "report": {
+          "intercept": "5463/20",
+          "slope": "1"
+        }
+      },
+      "name": "convert_units"
+    }
+  },
+  {
+    "id": "adapt_affine",
+    "target": "realization",
+    "component_id": "ncap://local.noema/math/adapt_affine",
+    "realization_id": "python",
+    "axis": "verification",
+    "evidence_kind": "test",
+    "inputs": [
+      {
+        "path": "fixtures/request-9ef16eca47.json",
+        "port": {
+          "direction": "out",
+          "name": "request",
+          "type": "urn:noema:type:adapt_affine_request"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": false
+      }
+    ],
+    "reference": {
+      "expected": {
+        "report": {
+          "intercept": "0",
+          "slope": "1"
+        }
+      },
+      "name": "adapt_affine"
+    }
+  },
+  {
+    "id": "bound_affine_error",
+    "target": "realization",
+    "component_id": "ncap://local.noema/math/bound_affine_error",
+    "realization_id": "python",
+    "axis": "verification",
+    "evidence_kind": "test",
+    "inputs": [
+      {
+        "path": "fixtures/request-f60d6348bc.json",
+        "port": {
+          "direction": "out",
+          "name": "request",
+          "type": "urn:noema:type:bound_affine_error_request"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": false
+      }
+    ],
+    "reference": {
+      "expected": {
+        "report": {
+          "assessment": "supported",
+          "max_error": "4/5"
+        }
+      },
+      "name": "bound_affine_error"
+    }
+  },
+  {
+    "id": "propagate_covariance",
+    "target": "realization",
+    "component_id": "ncap://local.noema/math/propagate_covariance",
+    "realization_id": "python",
+    "axis": "verification",
+    "evidence_kind": "test",
+    "inputs": [
+      {
+        "path": "fixtures/request-473d12eac5.json",
+        "port": {
+          "direction": "out",
+          "name": "request",
+          "type": "urn:noema:type:propagate_covariance_request"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": false
+      }
+    ],
+    "reference": {
+      "expected": {
+        "report": {
+          "mean": "20",
+          "standard_uncertainty": "4",
+          "variance": "16"
+        }
+      },
+      "name": "propagate_covariance"
+    }
+  },
+  {
+    "id": "fit_affine",
+    "target": "realization",
+    "component_id": "ncap://local.noema/math/fit_affine",
+    "realization_id": "python",
+    "axis": "verification",
+    "evidence_kind": "test",
+    "inputs": [
+      {
+        "path": "fixtures/request-df89ee4f4a.json",
+        "port": {
+          "direction": "out",
+          "name": "request",
+          "type": "urn:noema:type:fit_affine_request"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": false
+      }
+    ],
+    "reference": {
+      "expected": {
+        "report": {
+          "intercept": "1",
+          "slope": "2"
+        }
+      },
+      "name": "fit_affine"
+    }
+  },
+  {
+    "id": "residual_feasibility",
+    "target": "realization",
+    "component_id": "ncap://local.noema/math/residual_feasibility",
+    "realization_id": "python",
+    "axis": "verification",
+    "evidence_kind": "test",
+    "inputs": [
+      {
+        "path": "fixtures/request-786ea17af5.json",
+        "port": {
+          "direction": "out",
+          "name": "request",
+          "type": "urn:noema:type:residual_feasibility_request"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": false
+      }
+    ],
+    "reference": {
+      "expected": {
+        "report": {
+          "intercept": "1",
+          "slope": "2"
+        }
+      },
+      "name": "residual_feasibility"
+    }
+  },
+  {
+    "id": "evaluate_observations",
+    "target": "realization",
+    "component_id": "ncap://local.noema/math/evaluate_observations",
+    "realization_id": "python",
+    "axis": "verification",
+    "evidence_kind": "test",
+    "inputs": [
+      {
+        "path": "fixtures/request-088344b22e.json",
+        "port": {
+          "direction": "out",
+          "name": "request",
+          "type": "urn:noema:type:evaluate_observations_request"
+        },
+        "media_type": "application/json",
+        "author_vocabulary": false
+      }
+    ],
+    "reference": {
+      "expected": {
+        "report": {
+          "assessment": "supported",
+          "count": 3,
+          "mse": "0"
+        }
+      },
+      "name": "evaluate_observations"
+    }
+  }
+]

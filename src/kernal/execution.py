@@ -2,37 +2,14 @@
 
 from __future__ import annotations
 
-from contextlib import redirect_stdout
-import json
-from hashlib import sha256
-from importlib import metadata
 from importlib.resources import files
-import platform
-import sys
 from time import monotonic
 
+from .callgraph import walk
 from .contracts import validate
-from .planner import compatible, plan
+from .environment import runtime_environment
+from .composition import compatible
 from .store import Problem, encode
-
-
-def init_execution(db):
-    db.execute("CREATE TABLE IF NOT EXISTS frozen_plans(ref TEXT PRIMARY KEY)")
-    db.execute("""CREATE TABLE IF NOT EXISTS executions(
-        ref TEXT PRIMARY KEY, frozen TEXT NOT NULL, latest TEXT NOT NULL)""")
-    db.execute("""CREATE TABLE IF NOT EXISTS execution_events(
-        seq INTEGER PRIMARY KEY, job TEXT NOT NULL, step TEXT NOT NULL,
-        event TEXT NOT NULL, ref TEXT NOT NULL)""")
-    db.execute("""CREATE TABLE IF NOT EXISTS budget_extensions(
-        request_key TEXT PRIMARY KEY, execution_ref TEXT NOT NULL, budget_ref TEXT NOT NULL)""")
-    db.execute("""CREATE INDEX IF NOT EXISTS event_lookup
-        ON execution_events(job,step,event,seq)""")
-
-
-def _walk(node, path="root"):
-    yield path, node
-    for child in node["children"]:
-        yield from _walk(child, path + "/" + child["call_id"])
 
 
 def _definition(store, node):
@@ -43,7 +20,7 @@ def _definition(store, node):
 
 
 def _available(store, root):
-    for path, node in _walk(root):
+    for path, node in walk(root):
         component = _definition(store, node)
         state = store.status(node["id"], node["version"])
         if state == "withdrawn" or (state is None and component["status"] != "draft"):
@@ -53,6 +30,36 @@ def _available(store, root):
                 "invalid_plan",
                 f"{path}: the published definition differs from the frozen reference",
             )
+
+
+def _qualified_call(store, node, inputs, criteria=(), *, pending=()):
+    """Check current evidence for the actual inputs, even after a frozen handoff."""
+    from .eligibility import eligibility
+    from .qualification_planning import assess_call, required_claims
+
+    component = _definition(store, node)
+    if not store.status(node["id"], node["version"]):
+        if node.get("generated"):
+            return
+        raise Problem("guarantee_shortfall", f"{node['id']} is a project draft")
+    required = required_claims(component, criteria)
+    if pending:
+        support, _, _ = assess_call(
+            store,
+            node["component_ref"],
+            node["realization_id"],
+            required,
+            inputs,
+            pending=pending,
+        )
+    else:
+        support = eligibility(
+            store, node["component_ref"], node["realization_id"], required, inputs
+        )
+    if support["status"] != "qualified":
+        raise Problem(
+            "guarantee_shortfall", f"{node['id']}#{node['realization_id']}: {support['status']}"
+        )
 
 
 def _goal_current(store, goal_ref):
@@ -86,14 +93,20 @@ def _material(store, ref, target):
     return descriptor
 
 
-def freeze(store, payload):
+def _check_purpose(document, qualification):
+    if (document.get("purpose") == "qualification") != qualification:
+        raise Problem(
+            "invalid_plan", "Use check(qualify) to execute or resume a qualification case"
+        )
+
+
+def freeze(store, payload, *, qualification=False):
     report = store.get(payload["report_ref"])
+    _check_purpose(report, qualification)
     selected = store.get(payload["plan_ref"])
     from . import semantics
 
-    with semantics.use(
-        store, report["scope"]["registry_key"], selected.get("vocabulary_refs", [])
-    ):
+    with semantics.use(store, report["scope"]["registry_key"], selected.get("vocabulary_refs", [])):
         return _freeze(store, payload)
 
 
@@ -119,6 +132,8 @@ def _freeze(store, payload):
         raise Problem(
             "invalid_plan", "Plan and report refer to different goals or library snapshots"
         )
+    if selected["purpose"] != report["purpose"]:
+        raise Problem("invalid_plan", "Execution purpose differs from the checked report")
     _goal_current(store, goal_ref)
     _available(store, root)
     inputs = _port_map(_definition(store, root), "inputs")
@@ -142,6 +157,12 @@ def _freeze(store, payload):
         "budget": payload["budget"],
         "handoff_steps": handoffs,
     }
+    frozen["purpose"] = selected["purpose"]
+    frozen["project_material_refs"] = selected["project_material_refs"]
+    if selected["purpose"] == "normal":
+        _qualified_call(
+            store, root, root["inputs"], store.get(goal_ref)["acceptance"], pending=handoffs
+        )
     ref = _record_frozen(store, frozen)
     return {
         "frozen_plan_ref": ref,
@@ -185,112 +206,84 @@ def _last(store, job, step, event):
     return store.get(row[0]) if row else None
 
 
+def _recheck_finished(store, job, frozen):
+    """Revalidate the actual inputs of every reused result, including nested producer jobs."""
+    nodes = dict(walk(frozen["root"]))
+    for row in store.db.execute(
+        "SELECT event,step,ref FROM execution_events WHERE job=? ORDER BY seq", (job,)
+    ):
+        record = store.get(row["ref"])
+        if row["event"] == "delivery":
+            producer = record.get("producer_execution_ref")
+            if producer and record["verdict"] == "pass":
+                producer_plan = store.get(_job(store, producer)["frozen"])
+                if producer_plan["purpose"] != "normal":
+                    raise Problem(
+                        "guarantee_shortfall", "The supplied producer requires qualification"
+                    )
+                _available(store, producer_plan["root"])
+                _recheck_finished(store, producer, producer_plan)
+        elif row["event"] == "finished" and record["status"] == "succeeded":
+            node = nodes[row["step"]]
+            claims = store.get(frozen["goal_ref"])["acceptance"] if row["step"] == "root" else ()
+            _qualified_call(store, node, record["inputs"], claims)
+
+
 def _read_values(store, refs):
     return {name: store.read(store.get(ref)["blob_ref"]) for name, ref in refs.items()}
 
 
-def _call_python(store, source_ref, name, inputs, parameters, input_ports=None, vocabulary_refs=None):
-    source = store.read(source_ref)
-    namespace = {
-        "__name__": "kernal_local_component",
-        "__file__": str(store.objects / source_ref[7:]),
-    }
-    decoded = dict(inputs)
-    if input_ports is not None:
-        from .semantics import decode
+def _decode_values(values, ports, vocabulary_refs):
+    from .semantics import decode
 
-        decoded = {
-            key: decode(value, input_ports[key], vocabulary_refs)
-            for key, value in inputs.items()
-        }
-    # Component logs must not become JSON messages on the CLI/MCP stdout stream.
-    with redirect_stdout(sys.stderr):
-        exec(compile(source, namespace["__file__"], "exec"), namespace)
-        return namespace[name](decoded, parameters)
+    if ports is None:
+        return values
+    return {name: decode(raw, ports[name], vocabulary_refs) for name, raw in values.items()}
 
 
 def _bound(store, realization, inputs, input_ports=None, vocabulary_refs=None):
-    from . import science
+    from .python_binding import call
 
     binding = realization["binding"]
-    params = realization.get("parameters", {})
-    if binding.get("type") == "python":
-        result = _call_python(
-            store,
-            realization["executor_digest"],
-            binding.get("function", "run"),
-            inputs,
-            params,
-            input_ports=input_ports,
-            vocabulary_refs=vocabulary_refs,
-        )
-        if not isinstance(result, dict):
-            raise ValueError("A Python Component must return a mapping of output names to values")
-        return {
-            name: (value, "application/octet-stream")
-            if isinstance(value, bytes)
-            else (encode(value), "application/json")
-            for name, value in result.items()
-        }
-    if "builtin" in binding:
-        _installed_executor(store, realization["executor_digest"], binding["builtin"])
-        outputs = science.execute(binding["builtin"], inputs, params)
-        return {name: (data, "application/json") for name, data in outputs.items()}
-    raise Problem("environment", f"Unknown execution binding {binding}")
-
-
-def _installed_executor(store, ref, operation):
-    manifest = store.get(ref)
-    if not isinstance(manifest, dict) or not manifest.get("sources"):
-        raise Problem("environment", "Missing installed executor manifest")
-    if manifest.get("operation") != operation:
-        raise Problem("environment", f"Executor manifest does not identify {operation}")
-    for name, expected in manifest["sources"].items():
-        source = files("kernal").joinpath(name + ".py").read_bytes()
-        if "sha256:" + sha256(source).hexdigest() != expected:
-            raise Problem("environment", f"Installed executor source has changed: {name}")
-    for package, pinned in manifest["environment"].items():
-        if metadata.version(package) != pinned:
-            raise Problem(
-                "environment", f"Installed version of {package} differs from the frozen execution"
-            )
-    if platform.python_version() != manifest["python"]:
-        raise Problem("environment", "Python version differs from the frozen execution")
+    values = _decode_values(inputs, input_ports, vocabulary_refs)
+    result = call(
+        store,
+        realization["executor_digest"],
+        binding.get("function", "run"),
+        values,
+        realization.get("parameters", {}),
+        binding,
+    )
+    if not isinstance(result, dict):
+        raise ValueError("A Python component must return a mapping of output names to values")
+    return {
+        name: (value, "application/octet-stream")
+        if isinstance(value, bytes)
+        else (encode(value), "application/json")
+        for name, value in result.items()
+    }
 
 
 def _assess(store, predicate, values, ports=None, vocabulary_refs=None):
-    from . import science
+    from .python_binding import call, checker_entry
 
     key = predicate["check_ref"]
     params = predicate.get("parameters", {})
     if key.startswith("urn:noema:check:sha256:"):
-        blob_ref = "sha256:" + key.removeprefix("urn:noema:check:sha256:")
-        from .semantics import decode
-
-        decoded = {
-            name: decode(raw, ports[name], vocabulary_refs)
-            for name, raw in values.items()
-        } if ports else values
-        answer = _call_python(store, blob_ref, "check", decoded, params)
+        ref = key.removeprefix("urn:noema:check:")
+        src, function, evidence, binding = checker_entry(store, ref)
+        decoded = _decode_values(values, ports, vocabulary_refs)
+        answer = call(store, src, function, decoded, params, binding)
         if answer is not None and type(answer) is not bool:
-            raise ValueError("Local checker must return True, False, or None")
-        return answer, "test", blob_ref
+            raise ValueError("A contract checker must return True, False, or None")
+        return answer, evidence, ref
+    runtime_ref = store.blob(files("kernal").joinpath("execution.py").read_bytes())
     if key == "urn:noema:check:output.present":
         name = params.get("port")
-        answer = name in values if name else bool(values)
-        return answer, "test", store.blob(files("kernal").joinpath("execution.py").read_bytes())
-    answer = science.assess(key, values, params)
-    checker_name = key.removeprefix("urn:noema:check:")
-    evidence = (
-        "simulation"
-        if checker_name.startswith("control.")
-        else "test"
-    )
-    return (
-        answer,
-        evidence,
-        store.blob(files("kernal.science").joinpath("operations.py").read_bytes()),
-    )
+        return (name in values if name else bool(values)), "test", runtime_ref
+    if key == "urn:noema:check:material.present":
+        return bool(values) and all(values.values()), "test", runtime_ref
+    return None, "test", runtime_ref
 
 
 def _judge(store, job, path, predicate, values, scope, *, phase, ports=None, vocabulary_refs=None):
@@ -359,13 +352,6 @@ def _judge(store, job, path, predicate, values, scope, *, phase, ports=None, voc
     validate("assurance", bundle)
     jref = store.put(bundle)
     return {**item, "judgment_ref": jref}
-
-
-def _environment():
-    return {
-        "python": platform.python_version(),
-        "packages": {p: metadata.version(p) for p in ("cvc5", "scipy", "sympy", "numpy")},
-    }
 
 
 class Paused(Exception):
@@ -440,10 +426,14 @@ class Evaluator:
             }
             if missing and (item["kind"] != "composite" or comp["contract"]["pre"]):
                 wait_for_input()
+            if self.frozen["purpose"] == "normal":
+                claims = store.get(self.frozen["goal_ref"])["acceptance"] if path == "root" else ()
+                _qualified_call(store, node, inputs, claims, pending=missing)
             raw_inputs = _read_values(store, inputs)
             scope = store.put(
                 {
                     "execution_ref": self.job,
+                    "purpose": self.frozen["purpose"],
                     "component_ref": node["component_ref"],
                     "path": path,
                     "goal_ref": self.frozen["goal_ref"],
@@ -455,8 +445,15 @@ class Evaluator:
             )
             for pred in comp["contract"]["pre"]:
                 judged = _judge(
-                    store, self.job, path, pred, raw_inputs, scope, phase="pre",
-                    ports=expected, vocabulary_refs=comp.get("vocabulary_refs", []),
+                    store,
+                    self.job,
+                    path,
+                    pred,
+                    raw_inputs,
+                    scope,
+                    phase="pre",
+                    ports=expected,
+                    vocabulary_refs=comp.get("vocabulary_refs", []),
                 )
                 judgments.append(judged)
                 if judged["verdict"] != "pass":
@@ -511,15 +508,29 @@ class Evaluator:
             for pred in comp["contract"]["post"]:
                 judgments.append(
                     _judge(
-                        store, self.job, path, pred, raw_outputs, scope, phase="post",
-                        ports=output_ports, vocabulary_refs=comp.get("vocabulary_refs", []),
+                        store,
+                        self.job,
+                        path,
+                        pred,
+                        raw_outputs,
+                        scope,
+                        phase="post",
+                        ports=output_ports,
+                        vocabulary_refs=comp.get("vocabulary_refs", []),
                     )
                 )
             for pred in item.get("constraints", []):
                 judgments.append(
                     _judge(
-                        store, self.job, path, pred, raw_outputs, scope, phase="system",
-                        ports=output_ports, vocabulary_refs=comp.get("vocabulary_refs", []),
+                        store,
+                        self.job,
+                        path,
+                        pred,
+                        raw_outputs,
+                        scope,
+                        phase="system",
+                        ports=output_ports,
+                        vocabulary_refs=comp.get("vocabulary_refs", []),
                     )
                 )
             if path == "root":
@@ -527,8 +538,15 @@ class Evaluator:
                 for criterion in goal["acceptance"]:
                     judgments.append(
                         _judge(
-                            store, self.job, path, criterion, raw_outputs, scope, phase="goal",
-                            ports=output_ports, vocabulary_refs=comp.get("vocabulary_refs", []),
+                            store,
+                            self.job,
+                            path,
+                            criterion,
+                            raw_outputs,
+                            scope,
+                            phase="goal",
+                            ports=output_ports,
+                            vocabulary_refs=comp.get("vocabulary_refs", []),
                         )
                     )
             invalid = [j for j in judgments if j["verdict"] != "pass"]
@@ -548,6 +566,7 @@ class Evaluator:
             "component_ref": node["component_ref"],
             "realization_id": item["id"],
             "kind": item["kind"],
+            "purpose": self.frozen["purpose"],
             "inputs": inputs,
             "parameters": item.get("parameters", {}),
             "outputs": outputs,
@@ -565,12 +584,12 @@ class Evaluator:
         return outputs
 
 
-def run(store, payload, request_key):
-    init_execution(store.db)
+def run(store, payload, request_key, *, qualification=False):
     if "frozen_plan_ref" in payload:
         frozen = store.get(payload["frozen_plan_ref"])
     else:
         frozen = store.get(_job(store, payload["execution_ref"])["frozen"])
+    _check_purpose(frozen, qualification)
     from . import semantics
 
     with semantics.use(store, frozen["registry_key"], frozen.get("vocabulary_refs", [])):
@@ -586,7 +605,7 @@ def _run(store, payload, request_key):
         job = store.put(
             {"kind": "execution", "frozen_plan_ref": frozen_ref, "request_key": request_key}
         )
-        epoch = _environment()
+        epoch = runtime_environment()
         state = {
             "frozen": frozen_ref,
             "status": "running",
@@ -636,11 +655,13 @@ def _run(store, payload, request_key):
     root = frozen["root"]
     inputs = dict(root.get("inputs", {}), **state["deliveries"])
     try:
-        if store.put(_environment()) != state["epoch_ref"]:
+        if store.put(runtime_environment()) != state["epoch_ref"]:
             raise Problem(
                 "environment", "Installed scientific environment differs from this execution"
             )
         _available(store, root)
+        if frozen["purpose"] == "normal":
+            _recheck_finished(store, job, frozen)
         state["outputs"] = evaluator.node(root, "root", inputs)
         state.update(status="succeeded", reason="")
         state.pop("pending_step", None)
@@ -651,7 +672,7 @@ def _run(store, payload, request_key):
     except CheckFailed as failure:
         state.update(status="failed", reason=str(failure))
     except Problem as failure:
-        if failure.code not in {"environment", "reference_unavailable"}:
+        if failure.code not in {"environment", "reference_unavailable", "guarantee_shortfall"}:
             raise
         state.update(status="waiting", reason=f"{failure.code}: {failure}")
     evaluator.account_time()
@@ -665,59 +686,46 @@ def _draft_material(store, draft, target, job, step):
     if len(outputs) != 1:
         raise Problem("interface_mismatch", "The supplied component needs one matching output")
     output = outputs[0]
-    acceptance = [
-        dict(
-            pred,
-            evidence_kind=(
-                "simulation"
-                if pred["check_ref"].removeprefix("urn:noema:check:").startswith("control.")
-                else "test"
-            ),
-            min_grade=1,
-        )
-        for pred in draft["contract"]["post"]
-    ]
-    goal = {"target": f"Supply {step}", "outputs": [output], "acceptance": acceptance}
-    parent_frozen = store.get(_job(store, job)["frozen"])
-    catalog = store.catalog(parent_frozen["registry_key"])
-    from . import semantics
+    from .python_binding import checker_entry
 
-    active = semantics.current()
-    vocabulary_refs = sorted(
-        set(parent_frozen.get("vocabulary_refs", []))
-        | set(draft.get("vocabulary_refs", []))
-        | (set(active.extras) if active else set())
-    )
-    draft = dict(draft, vocabulary_refs=semantics.pin_ports(
-        [*draft["interface"]["inputs"], *draft["interface"]["outputs"]],
-        draft.get("vocabulary_refs"),
-    ))
-    goal["vocabulary_refs"] = sorted(
-        set(goal.get("vocabulary_refs", [])) | set(draft["vocabulary_refs"])
-    )
-    selected = plan(goal, catalog, component=draft)
-    if not selected.get("root") or selected["status"] != "planned":
-        raise Problem(
-            "invalid_plan", "The supplied component must have its required materials bound"
+    acceptance = []
+    for pred in draft["contract"]["post"]:
+        key = pred["check_ref"]
+        evidence = (
+            checker_entry(store, key.removeprefix("urn:noema:check:"))[2]
+            if (key.startswith("urn:noema:check:sha256:"))
+            else "test"
         )
-    for definition in selected.get("definitions", []):
-        store.put(definition)
-    store.put(draft)
+        acceptance.append(dict(pred, evidence_kind=evidence, min_grade=1))
+    goal = {"target": f"Supply {step}", "outputs": [output], "acceptance": acceptance}
+    from .reports import planning_report
+
     parent = _job(store, job)
-    frozen = {
-        "kind": "frozen",
-        "goal_ref": store.record_goal(goal),
-        "registry_key": parent_frozen["registry_key"],
-        "semantics_ref": parent_frozen["semantics_ref"],
-        "semantic_rules_ref": parent_frozen["semantic_rules_ref"],
-        "vocabulary_refs": vocabulary_refs,
-        "plan_ref": store.put(selected),
-        "root": selected["root"],
-        "handoff_steps": [],
-        "budget": parent["remaining_budget"].copy(),
-    }
+    parent_frozen = store.get(parent["frozen"])
+    goal["vocabulary_refs"] = draft["vocabulary_refs"]
+    report = planning_report(
+        store,
+        {
+            "goal": goal,
+            "component": draft,
+            "exploratory": parent_frozen["purpose"] == "exploratory",
+        },
+        {},
+    )
+    if report["status"] not in {"planned", "partial"} or "plan_ref" not in report:
+        raise Problem("invalid_plan", "The supplied component has no eligible plan for the handoff")
+    frozen = freeze(
+        store,
+        {
+            "report_ref": report["report_ref"],
+            "plan_ref": report["plan_ref"],
+            "budget": parent["remaining_budget"].copy(),
+        },
+    )
+    if frozen["handoff_steps"]:
+        raise Problem("invalid_plan", "The supplied component has unbound inputs")
     subjob = run(
-        store, {"frozen_plan_ref": _record_frozen(store, frozen)}, store.put([job, step, draft])
+        store, {"frozen_plan_ref": frozen["frozen_plan_ref"]}, store.put([job, step, draft])
     )
     trace_ref = subjob["execution_ref"]
     result = _job(store, trace_ref)
@@ -732,6 +740,7 @@ def submit(store, payload):
     job = payload["execution_ref"]
     state = _job(store, job)
     frozen = store.get(state["frozen"])
+    _check_purpose(frozen, False)
     from . import semantics
 
     with semantics.use(store, frozen["registry_key"], frozen.get("vocabulary_refs", [])):
@@ -796,7 +805,6 @@ def _submit(store, payload):
 
 
 def inspect(store, projection, payload):
-    init_execution(store.db)
     job = payload["execution_ref"]
     wanted = payload.get("claim_ref")
     if wanted is not None:
@@ -816,6 +824,7 @@ def inspect(store, projection, payload):
             "execution_ref": job,
             "status": state["status"],
             "remaining_budget": state["remaining_budget"],
+            "purpose": frozen["purpose"],
             "completed_steps": [k for k, v in records.items() if v["status"] == "succeeded"],
             "artifact_refs": list(state["outputs"].values()),
         }
@@ -849,6 +858,7 @@ def inspect(store, projection, payload):
 
         root = tree("root", frozen["root"])
         root["execution_status"] = state["status"]
+        root["purpose"] = frozen["purpose"]
         root["stop_reason"] = state.get("reason", "")
         root["goal_ref"] = frozen["goal_ref"]
         root["epoch_ref"] = state["epoch_ref"]
@@ -882,6 +892,7 @@ def inspect(store, projection, payload):
                 {"execution_ref": job, "claims": claims, "status": state["status"]}
             ),
             "claims": summary,
+            "purpose": frozen["purpose"],
             "open_obligations": open_items,
         }
     raise Problem("invalid_request", f"Unknown execution projection: {projection}")

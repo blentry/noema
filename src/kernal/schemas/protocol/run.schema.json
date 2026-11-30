@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://noema.local/schemas/protocol/run.schema.json",
+  "title": "Noema run requests and responses",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/response"
+    }
+  ],
+  "$defs": {
+    "request": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "run"
+            },
+            "payload": {
+              "$ref": "#/$defs/payload"
+            },
+            "request_key": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+            },
+            "request_id": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
+            }
+          },
+          "required": [
+            "action",
+            "payload",
+            "request_key"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "response": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "run"
+            },
+            "result": {
+              "$ref": "#/$defs/result"
+            }
+          },
+          "required": [
+            "action",
+            "result"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "frozen_plan_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "execution_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "additional_budget": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/budget"
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "frozen_plan_ref"
+          ]
+        },
+        {
+          "required": [
+            "execution_ref"
+          ]
+        }
+      ],
+      "dependentRequired": {
+        "additional_budget": [
+          "execution_ref"
+        ]
+      }
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "execution_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        }
+      },
+      "required": [
+        "execution_ref"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

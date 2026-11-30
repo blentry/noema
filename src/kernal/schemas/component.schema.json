@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://noema.local/schemas/noema.component/2",
+  "$id": "https://noema.local/schemas/noema.component/3",
   "title": "Noema Component",
   "type": "object",
   "additionalProperties": false,
@@ -20,7 +20,7 @@
   ],
   "properties": {
     "schema": {
-      "const": "noema.component/2"
+      "const": "noema.component/3"
     },
     "id": {
       "type": "string",
@@ -160,8 +160,7 @@
       "type": "array",
       "uniqueItems": true,
       "items": {
-        "type": "string",
-        "minLength": 1
+        "$ref": "https://noema.local/schemas/noema.term/1#/$defs/iri"
       }
     },
     "vocabulary_refs": {
@@ -308,7 +307,39 @@
           "type": "string"
         },
         "binding": {
-          "type": "object"
+          "type": "object",
+          "description": "Execute the content at executor_digest with optional pinned local modules and environment requirements.",
+          "properties": {
+            "type": {
+              "const": "python"
+            },
+            "function": {
+              "type": "string",
+              "minLength": 1,
+              "default": "run"
+            },
+            "modules": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/ref"
+              }
+            },
+            "python": {
+              "type": "string",
+              "minLength": 1
+            },
+            "packages": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
         },
         "parameters": {
           "type": "object"

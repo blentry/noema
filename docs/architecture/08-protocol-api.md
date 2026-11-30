@@ -5,12 +5,12 @@ CLI 和 MCP 共用七个动词：`discover`、`check`、`freeze`、`run`、`subm
 | 动词 | mode / projection | 作用 |
 |---|---|---|
 | discover | describe / list / search / methods / terms | 发现 Component、分类、子目标规则、术语及折叠 children 摘要 |
-| check | validate / plan / change | 校验 Goal、规划 Component、检查 Component 草案和 Goal 版本变化 |
+| check | validate / plan / change / qualify | 校验 Goal 与草案、规划或修订工程、按包运行资格验收 |
 | freeze | — | 固定 Goal、Component 版本、realization、输入和预算 |
 | run | — | 执行根 Component，返回 execution_ref |
 | submit | — | 提交 Component 草案或外部产物并运行检查 |
-| inspect | report / gap / verdict / trace / artifact / status | 读取报告、Gap、Judgment、递归 Execution、产物和状态 |
-| register | component / package | 发布 Component 或 Package |
+| inspect | report / gap / verdict / trace / artifact / status / qualification / impact / usage | 读取报告、缺口、判断、轨迹、资格、影响范围和实际用途 |
+| register | component / package / qualification | 发布定义、记录生命周期决定或处置反例 |
 
 `register(mode=component)` 是唯一 Component 发布入口。`check(mode=validate)` 检查组件草案或词汇包并返回可登记的定义。标准词汇可从本地提交的固定格式来源导入。`register(mode=package)` 可独立发布词汇包，或发布固定工程成员的 Package。响应回显 action 及 mode 或 projection。unknown action 使用 requested_action 字段，不伪造有效 action。
 
@@ -23,3 +23,5 @@ CLI 和 MCP 共用七个动词：`discover`、`check`、`freeze`、`run`、`subm
 `register(mode=component)` 使用组件引用和 `status` 更新生命周期。包的 `pins` 固定成员。查询返回的 `ref` 可交给 `discover(mode=describe)` 读取完整组件。恢复运行向 `run` 提交 `execution_ref` 和新请求键；重复投递同一请求沿用原键。[正式协议 Schema](../../src/kernal/schemas/protocol.schema.json)
 
 `inspect(projection=status)` 返回剩余预算及暂停原因。调用预算在组件边界记账。需要追加时可发 `run`，在 `execution_ref` 旁传 `additional_budget`（含 `expansions` 和 `wall_ms`）。同一请求键只追加一次。用 `inspect(projection=trace)` 的 `step_id` 可以取指定的子树，例如 `root/sensor`。
+
+资格用例按 Package 摘要运行，结果固定实现与适用范围。未取得所需资格的路线可显式指定探索用途。[组件库治理](10-library-governance.md)

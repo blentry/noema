@@ -4,7 +4,7 @@
  "findings": [
   {
    "point": "先把问题拆对：`proven/tested/empirical/heuristic/human-judged` 不是同一条保证阶梯，而是三种东西的混合——(a) 证据种类（formal proof / test / empirical / simulation / human review）；(b) 同一种类内的检查强度（E0 无、E1 有记录、E2 自检或可复算、E3 独立检查器或独立验证、E4 重放或独立复现）；(c) 作用域、时效与独立性。正确对象是 claim 上的 `AssuranceProfile`，不是 library entry 上的一个标签；一个条目是一组 claim 的容器，可以同时拥有 contract 的 E4 证明、thermal 的 E2 测试、EMC 的 E0 空白。复用是选择所需 claim 并重新推导，不是继承条目上的标签。`heuristic` 不是等级，而是没有 admissible evidence 的 claim（E0/E1）或 human judgment；`proven` 只应出现在 formal claim，经验 claim 最高是 `supported`，测试 claim 是 `passed`。",
-   "evidence": "本地实现正是反例：`/home/arm/workspace/kernal/src/kernal/autonomous_semantics.py:377-385` 把 `coverage`/`non_augmentation` 默认写成 `established`；`/home/arm/workspace/kernal/src/kernal/state.py:1025-1063` 的 judgment 只有 `assessment`+`basis_refs`，没有 scope/epoch/checker；`/home/arm/workspace/kernal/docs/research/2026-11-23-noema-architecture-handoff/07-lean-critic.md:33` 明确指出把 `checked_external` 放进 assurance 线性阶梯是范畴错误；`/home/arm/workspace/kernal/docs/research/contracts-and-evidence-semantics.md` §2 已区分形式证明/专业方法/经验证据/条件化推导，并说明它们不是一个通用强弱排序；SEPIO 也把 assertion、proposition、evidence line、data item 分开，且不提供跨领域聚合算法（https://ceur-ws.org/Vol-1747/IT605_ICBO2016.pdf）。",
+   "evidence": "本地实现正是反例：`the local repository checkout/src/kernal/autonomous_semantics.py:377-385` 把 `coverage`/`non_augmentation` 默认写成 `established`；`the local repository checkout/src/kernal/state.py:1025-1063` 的 judgment 只有 `assessment`+`basis_refs`，没有 scope/epoch/checker；`the local repository checkout/docs/research/2026-11-23-noema-architecture-handoff/07-lean-critic.md:33` 明确指出把 `checked_external` 放进 assurance 线性阶梯是范畴错误；`the local repository checkout/docs/research/contracts-and-evidence-semantics.md` §2 已区分形式证明/专业方法/经验证据/条件化推导，并说明它们不是一个通用强弱排序；SEPIO 也把 assertion、proposition、evidence line、data item 分开，且不提供跨领域聚合算法（https://ceur-ws.org/Vol-1747/IT605_ICBO2016.pdf）。",
    "confidence": "verified-local"
   },
   {
@@ -24,7 +24,7 @@
   },
   {
    "point": "保证衰减不是乘一个置信因子，而是产生 obligation：(1) scope 不覆盖（证据 20–25°C，claim 0–40°C → `scope_extension`；结论只在交集内成立，不是“80% 可信”）；(2) epoch 漂移（Lean/Mathlib/cvc5/依赖升级 → `stale_epoch`，旧 judgment 保留但不再绿，需重放或新证书）；(3) 供应链变化（toolchain/data hash、许可证 → re-attest）；(4) 反例/retraction/冲突（同一 claim 出现 proven 与 refuted → `conflict`，下游隔离，不静默取一个）；(5) 独立性不足（同一作者/同一数据/同一工具链的多次证据不是独立佐证）。每类都应产生带 owner 与 next_action 的 obligation，而不是静默降级；scope 不可判定时 fail closed，返回 `underdetermined`。",
-   "evidence": "`08-global-architecture.md` §4.1 的 `statement_id`/`epoch_id`/`certificate_id` 双层身份；`06-lean-decision-report.md:305` 的 replay 阶梯；ASME V&V 40 的 context of use；NASA 7009B 的 input pedigree/use history；PROV 的 derivation/revision 语义（https://www.w3.org/TR/prov-dm/）；SEPIO 的 evidence line 共同来源问题；本地 `/home/arm/workspace/kernal/docs/research/stage6-empirical-evidence.md` §3.2 已区分分析独立/统计独立/来源独立。",
+   "evidence": "`08-global-architecture.md` §4.1 的 `statement_id`/`epoch_id`/`certificate_id` 双层身份；`06-lean-decision-report.md:305` 的 replay 阶梯；ASME V&V 40 的 context of use；NASA 7009B 的 input pedigree/use history；PROV 的 derivation/revision 语义（https://www.w3.org/TR/prov-dm/）；SEPIO 的 evidence line 共同来源问题；本地 `the local repository checkout/docs/research/stage6-empirical-evidence.md` §3.2 已区分分析独立/统计独立/来源独立。",
    "confidence": "inference"
   },
   {
@@ -64,7 +64,7 @@
   },
   {
    "point": "倒立摆的整体主张必须拆成不同 kind，不能把控制器的 Lean 证明当成整机保证。示例 claim 树（等级为估计值）：① 控制器稳定线性化模型 M1：formal E4（kernel+axioms+replay）；② M1 在 0.5–2 Hz、20–25°C 内代表台架：simulation E3（V&V 20 `|E|≤u_val`，scope 有限）；③ 控制器稳定真实台架（模型适用范围内）：empirical，`model_application` min(E4,E3)=E3；④ 编码器角度：empirical E3（校准证书+不确定度）；⑤ 电机力矩/饱和：test E2（数据手册+台架）；⑥ 固件 1 kHz 时序：test E2（单元+HIL，WCET 未证明）；⑦ 机械结构：simulation E2（FEA verification only，无 validation）；⑧ 安全功能：test+human E2/E3（急停/看门狗+签字评审）；⑨ 整机 10 分钟稳定：empirical，`empirical_chain` min=E2。结论：对 R2（bench prototype，min E2）为 `conditional`（O1 热范围、O2 间隙/摩擦、O3 饱和、O4 机械 validation 未决）；对 R3 为 `insufficient`。形式证明只覆盖 M1；要升整机到 E3，需要热箱试验、摩擦/间隙辨识、执行器饱和特性、FEA validation 或直接台架验证。",
-   "evidence": "本地 `/home/arm/workspace/kernal/docs/research/2026-11-20-noema-target-architecture.md` 的倒立摆验收段落与 `08-global-architecture.md` §8.4；ASME V&V 20 的 validation 公式；NASA 7009B 的 verification/validation 区分；原型 `test_inverted_pendulum_is_insufficient_at_g3` 复现 grade 2/insufficient。注意：这是示例 claim 树与估计，不是对真实倒立摆的实测结论。",
+   "evidence": "本地 `the local repository checkout/docs/research/2026-11-20-noema-target-architecture.md` 的倒立摆验收段落与 `08-global-architecture.md` §8.4；ASME V&V 20 的 validation 公式；NASA 7009B 的 verification/validation 区分；原型 `test_inverted_pendulum_is_insufficient_at_g3` 复现 grade 2/insufficient。注意：这是示例 claim 树与估计，不是对真实倒立摆的实测结论。",
    "confidence": "inference"
   },
   {

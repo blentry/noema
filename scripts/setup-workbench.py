@@ -9,8 +9,6 @@ import sys
 from tempfile import mkdtemp
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-from workbench import environment
 
 
 def save(path, value):
@@ -20,6 +18,9 @@ def save(path, value):
 
 
 def main():
+    sys.path.insert(0, str(ROOT))
+    from workbench import environment
+
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("install", help="Install the full native and Python toolchain")
@@ -63,7 +64,9 @@ def main():
         save(directory / "environment.json", environment.inventory())
         if args.command == "doctor":
             from workbench.benchmarks import suite
-            from workbench.components import instrument, scale, water
+            from kernal_library.voltage_sampling import simulate as instrument
+            from kernal_library.beam_scale import simulate as scale
+            from kernal_library.thermostatic_loop import simulate as water
 
             results = {}
             for label, verify in (

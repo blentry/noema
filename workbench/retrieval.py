@@ -39,7 +39,7 @@ async def _search(client, query, output_type=None):
 
 def _decoy(root, scenario, label, script_ref, inputs, outputs):
     return {
-        "schema": "noema.component/2",
+        "schema": "noema.component/3",
         "id": f"ncap://bench.local/probes/{scenario}_{label}",
         "status": "draft",
         "version": "1.0.0",
@@ -62,7 +62,7 @@ def _decoy(root, scenario, label, script_ref, inputs, outputs):
 
 
 async def _plan(client, goal, materials, component=None):
-    payload = {"goal": goal, "material_refs": materials}
+    payload = {"goal": goal, "material_refs": materials, "exploratory": True}
     if component:
         payload["component"] = component
     report = await client.request(
@@ -93,11 +93,9 @@ async def probe(client, scenario_id, root_definition, goal, material_refs):
     if not output.get("subject"):
         raise ValueError("The probe requires an explicit physical subject on the Goal")
     original_port = next(
-        p for p in root_definition["interface"]["inputs"]
-        if any(
-            facet.get("unit") in {"Cel", "mm"}
-            for facet in p.get("fields", {}).values()
-        )
+        p
+        for p in root_definition["interface"]["inputs"]
+        if any(facet.get("unit") in {"Cel", "mm"} for facet in p.get("fields", {}).values())
     )
     field_name, original_facet = next(
         (name, facet)
@@ -194,9 +192,9 @@ async def probe(client, scenario_id, root_definition, goal, material_refs):
         )
         if (
             None in structural["rank"].values()
-            or plans["automatic"]["status"] != "planned"
+            or plans["automatic"]["status"] not in {"planned", "partial"}
             or plans["automatic"]["selected_ref"] not in positive_refs
-            or plans["renamed"]["status"] != "planned"
+            or plans["renamed"]["status"] not in {"planned", "partial"}
             or plans["renamed"]["selected_ref"] != known["renamed"]
             or false_missing
         ):
@@ -217,7 +215,7 @@ async def probe(client, scenario_id, root_definition, goal, material_refs):
             "register",
             {
                 "package": {
-                    "schema": "noema.package/2",
+                    "schema": "noema.package/3",
                     "id": f"urn:noema:probe-vocabulary:{scenario_id}",
                     "version": "1.0.0",
                     "vocabulary": {
@@ -263,7 +261,12 @@ async def probe(client, scenario_id, root_definition, goal, material_refs):
         for component in records.values():
             await client.request(
                 "register",
-                {"component_ref": digest(component), "status": "withdrawn"},
+                {
+                    "component_ref": digest(component),
+                    "status": "withdrawn",
+                    "reason": "Retrieval probe finished",
+                    "scope": {},
+                },
                 mode="component",
             )
     return dict(result, calls=client.calls - start, passed=True)

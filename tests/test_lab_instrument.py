@@ -7,7 +7,7 @@ import hashlib
 import math
 import unittest
 
-from workbench.components import instrument
+from kernal_library.voltage_sampling import simulate as instrument
 
 
 class InstrumentTests(unittest.TestCase):

@@ -10,6 +10,8 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+
+from .database import SCHEMA
 from tempfile import NamedTemporaryFile
 
 
@@ -36,26 +38,6 @@ class Problem(ValueError):
         self.path = path
 
 
-TABLES = """
-CREATE TABLE IF NOT EXISTS components(
-  id TEXT NOT NULL, version TEXT NOT NULL, ref TEXT NOT NULL UNIQUE,
-  status TEXT NOT NULL, category TEXT NOT NULL, PRIMARY KEY(id, version));
-CREATE VIRTUAL TABLE IF NOT EXISTS component_words USING fts5(ref UNINDEXED, words);
-CREATE TABLE IF NOT EXISTS component_index(
-  ref TEXT PRIMARY KEY, version TEXT NOT NULL, category TEXT NOT NULL, composite INTEGER NOT NULL,
-  inputs TEXT NOT NULL, outputs TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS output_index(type TEXT NOT NULL, ref TEXT NOT NULL, PRIMARY KEY(type, ref));
-CREATE TABLE IF NOT EXISTS packages(ref TEXT PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS vocabularies(ref TEXT PRIMARY KEY, vocabulary_id TEXT NOT NULL, version TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS methods(id TEXT PRIMARY KEY, ref TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS planning(ref TEXT PRIMARY KEY, request TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS receipts(key TEXT PRIMARY KEY, request TEXT NOT NULL, result TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS goals(ref TEXT PRIMARY KEY, successor TEXT);
-CREATE TABLE IF NOT EXISTS recent(seq INTEGER PRIMARY KEY, kind TEXT NOT NULL, ref TEXT NOT NULL UNIQUE);
-CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-"""
-
-
 class Store:
     def __init__(self, directory):
         self.directory = Path(directory).resolve()
@@ -65,13 +47,7 @@ class Store:
             self.directory / "library.sqlite3", timeout=60, isolation_level=None
         )
         self.db.row_factory = sqlite3.Row
-        self.db.executescript(TABLES)
-        from .vocabulary import initialize
-
-        initialize(self)
-        from .vocabulary import initialize
-
-        initialize(self)
+        self.db.executescript(SCHEMA)
 
     def close(self):
         self.db.close()
@@ -155,14 +131,22 @@ class Store:
             }
         )
 
+    def recent(self, kind, ref):
+        self.db.execute("INSERT OR REPLACE INTO recent(kind,ref) VALUES(?,?)", (kind, ref))
+
+    def governance_seq(self):
+        return self.db.execute("SELECT COALESCE(MAX(seq),0) FROM governance_events").fetchone()[0]
+
     def snapshot(self):
         # A single SQL read transaction fixes lifecycle, package and method rows together.
         with self.read_transaction():
             rows = self.db.execute(
                 "SELECT id,version,ref,status FROM components ORDER BY id,version"
             )
+
             manifest = {
                 "kind": "snapshot",
+                "governance_seq": self.governance_seq(),
                 "components": [dict(r) for r in rows],
                 "packages": [
                     r[0] for r in self.db.execute("SELECT ref FROM packages ORDER BY ref")
@@ -207,114 +191,6 @@ class Store:
         if not row:
             raise Problem("reference_unavailable", f"Unknown component {component_id}@{version}")
         return row[0]
-
-    def check_sources(self, component):
-        self.read(component["provenance"]["ref"])
-        for pred in (*component["contract"]["pre"], *component["contract"]["post"]):
-            check_ref = pred["check_ref"]
-            if check_ref.startswith("urn:noema:check:sha256:"):
-                self.read("sha256:" + check_ref.removeprefix("urn:noema:check:sha256:"))
-        for realization in component["realizations"]:
-            if realization["kind"] == "data":
-                self.read(realization["blob_ref"])
-            if realization["kind"] == "bound":
-                self.read(realization["executor_digest"])
-                binding = realization["binding"]
-                if binding.get("type") != "python" and "builtin" not in binding:
-                    raise Problem("environment", "Bound realization must identify a local executor")
-
-    def prepare_publication(self, draft):
-        from copy import deepcopy
-        from .planner import validate_component
-
-        if draft["status"] != "draft":
-            raise ValueError("Expected a project draft")
-        validate_component(draft, self.catalog())
-        self.check_sources(draft)
-        component = deepcopy(draft)
-        component["status"] = "published"
-        for realization in component["realizations"]:
-            realization["checked_by"] = [
-                self.put(
-                    {
-                        "kind": "publication_check",
-                        "definition_ref": publication_target(component, realization),
-                        "verdict": "pass",
-                        "scope": "typed interface, contract composition and source availability",
-                    }
-                )
-            ]
-        return component
-
-    def publish(self, component):
-        from .planner import validate_component
-
-        validate_component(component, self.catalog())
-        if component["status"] != "published":
-            raise ValueError("New library definitions must have status published")
-        ref = self.put(component)
-        component_id, version = component["id"], component["version"]
-        with self.transaction():
-            prior = self.status(component_id, version)
-            if prior:
-                if self.component_ref(component_id, version) != ref or prior != "published":
-                    raise Problem("version_conflict", f"{component_id}@{version} already exists")
-                return ref
-            self.check_sources(component)
-            for realization in component["realizations"]:
-                target = publication_target(component, realization)
-                for ref_check in realization["checked_by"]:
-                    check = self.get(ref_check)
-                    if not isinstance(check, dict) or (
-                        check.get("kind"),
-                        check.get("verdict"),
-                        check.get("definition_ref"),
-                    ) != ("publication_check", "pass", target):
-                        raise Problem(
-                            "guarantee_shortfall",
-                            "Publication record does not cover this realization",
-                        )
-            category = component_id.split("/")[-2]
-            self.db.execute(
-                "INSERT INTO components VALUES(?,?,?,?,?)",
-                (component_id, version, ref, "published", category),
-            )
-            text = " ".join(
-                [
-                    component["title"],
-                    component["summary"],
-                    component_id,
-                    category,
-                    *component.get("aliases", []),
-                    *(p["type"] for p in component["interface"]["outputs"]),
-                ]
-            )
-            self.db.execute("INSERT INTO component_words(ref,words) VALUES(?,?)", (ref, text))
-            interface = component["interface"]
-            self.db.execute(
-                "INSERT INTO component_index VALUES(?,?,?,?,?,?)",
-                (
-                    ref,
-                    version,
-                    category,
-                    any(r["kind"] == "composite" for r in component["realizations"]),
-                    encode(interface["inputs"]).decode(),
-                    encode(interface["outputs"]).decode(),
-                ),
-            )
-            self.db.executemany(
-                "INSERT INTO output_index VALUES(?,?)",
-                ((t, ref) for t in {p["type"] for p in interface["outputs"]}),
-            )
-        return ref
-
-    def lifecycle(self, ref, status):
-        row = self.db.execute("SELECT status FROM components WHERE ref=?", (ref,)).fetchone()
-        if not row:
-            raise Problem("reference_unavailable", f"Unknown component {ref}")
-        if row[0] == "withdrawn" and status != "withdrawn":
-            raise ValueError("A withdrawn version cannot be restored")
-        self.db.execute("UPDATE components SET status=? WHERE ref=?", (status, ref))
 
     def active_goal(self, goal_ref):
         row = self.db.execute("SELECT successor FROM goals WHERE ref=?", (goal_ref,)).fetchone()

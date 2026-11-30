@@ -1,8 +1,10 @@
-"""The installed schema set is shared by both transports and by authors."""
+"""Read the same installed, offline contracts for local requests and MCP tools."""
 
+from copy import deepcopy
 from functools import cache
 from importlib.resources import files
 import json
+from urllib.parse import urldefrag, urljoin
 
 from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
@@ -12,18 +14,20 @@ from .store import Problem
 
 @cache
 def schemas():
-    result = {}
-    for path in files("kernal").joinpath("schemas").iterdir():
-        if path.name.endswith(".schema.json"):
-            doc = json.loads(path.read_text(encoding="utf-8"))
-            result[path.name.split(".")[0]] = doc
-    return result
+    root = files("kernal").joinpath("schemas")
+    documents = {}
+    for directory, prefix in ((root, ""), (root.joinpath("protocol"), "protocol/")):
+        for path in directory.iterdir():
+            if path.name.endswith(".schema.json"):
+                key = prefix + path.name.removesuffix(".schema.json")
+                documents[key] = json.loads(path.read_text(encoding="utf-8"))
+    return documents
 
 
 @cache
 def registry():
     return Registry().with_resources(
-        (s["$id"], Resource.from_contents(s)) for s in schemas().values()
+        (document["$id"], Resource.from_contents(document)) for document in schemas().values()
     )
 
 
@@ -37,12 +41,19 @@ def validator(family, definition=None):
 
 def validate(family, value, definition=None):
     if family == "protocol" and definition in {"request", "response"} and isinstance(value, dict):
-        for index, branch in enumerate(schemas()[family]["$defs"][definition]["oneOf"]):
-            props = branch["properties"]
-            selectors = (k for k in ("action", "mode", "projection") if k in props)
-            if all(value.get(k) == props[k]["const"] for k in selectors):
-                definition = f"{definition}/oneOf/{index}"
-                break
+        action = "protocol/" + str(value.get("action", ""))
+        if action in schemas():
+            family = action
+            branches = schemas()[action]["$defs"][definition]["oneOf"]
+            for index, branch in enumerate(branches):
+                selectors = branch["properties"]
+                if all(
+                    value.get(key) == selectors[key]["const"]
+                    for key in ("mode", "projection")
+                    if key in selectors
+                ):
+                    definition = f"{definition}/oneOf/{index}"
+                    break
     error = next(validator(family, definition).iter_errors(value), None)
     if error:
         path = "".join("/" + str(x).replace("~", "~0").replace("/", "~1") for x in error.path)
@@ -54,12 +65,9 @@ def validate(family, value, definition=None):
 
 @cache
 def tool_schema(action):
-    """Bundle the published JSON pointers so an offline MCP client can inspect every argument."""
-    from copy import deepcopy
-    from urllib.parse import urldefrag, urljoin
-
+    """Bundle one action and all reachable JSON pointers for standalone MCP clients."""
     documents = schemas()
-    ids = {doc["$id"]: name for name, doc in documents.items()}
+    ids = {document["$id"]: family for family, document in documents.items()}
     definitions = {}
 
     def localized(value, base):
@@ -68,31 +76,30 @@ def tool_schema(action):
         if not isinstance(value, dict):
             return value
         if "$ref" in value:
-            target, fragment = urldefrag(urljoin(base, value["$ref"]))
-            family = ids[target]
-            label = family + fragment.replace("/$defs/", "_")
+            uri, fragment = urldefrag(urljoin(base, value["$ref"]))
+            family = ids[uri]
+            label = family.replace("/", "_") + fragment.replace("/$defs/", "_")
             if label not in definitions:
-                obj = documents[family]
+                target = documents[family]
                 for key in fragment.split("/")[1:]:
-                    obj = obj[key.replace("~1", "/").replace("~0", "~")]
+                    target = target[key.replace("~1", "/").replace("~0", "~")]
                 definitions[label] = {}
-                definitions[label] = localized(obj, target)
+                definitions[label] = localized(target, uri)
             return {"$ref": "#/$defs/" + label}
         return {
             k: localized(v, base) for k, v in value.items() if k not in ("$id", "$defs", "$schema")
         }
 
-    protocol = documents["protocol"]
+    document = documents["protocol/" + action]
     variants = []
-    for branch in protocol["$defs"]["request"]["oneOf"]:
-        if branch["properties"]["action"]["const"] == action:
-            body = deepcopy(branch)
-            del body["properties"]["action"]
-            body["required"].remove("action")
-            variants.append(localized(body, protocol["$id"]))
+    for branch in document["$defs"]["request"]["oneOf"]:
+        body = deepcopy(branch)
+        del body["properties"]["action"]
+        body["required"].remove("action")
+        variants.append(localized(body, document["$id"]))
     return {
         "type": "object",
-        "$schema": protocol["$schema"],
+        "$schema": document["$schema"],
         "oneOf": variants,
         "$defs": definitions,
     }

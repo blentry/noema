@@ -29,7 +29,7 @@ async def scenario(send, subject, *, reverse=False):
         nonlocal count
         count += 1
         message = {"action": action, "payload": payload, **fields}
-        if action in {"run", "submit", "freeze", "register"}:
+        if action in {"run", "submit", "freeze", "register"} or fields.get("mode") == "qualify":
             message["request_key"] = (
                 "sha256:" + sha256(f"{subject}-{reverse}-{count}".encode()).hexdigest()
             )
@@ -39,9 +39,15 @@ async def scenario(send, subject, *, reverse=False):
         return response["result"]
 
     directory = await request("discover", {}, mode="describe")
-    assert any(c["id"] == "mechatronics" for c in directory["categories"])
+    assert directory["categories"], directory
     goal = json.loads((EXAMPLES / (subject + ".goal.json")).read_text())
-    report = await request("check", {"goal": goal}, mode="plan")
+    page = await request("discover", {"output_type": goal["outputs"][0]["type"]}, mode="search")
+    root_card = next(card for card in page["cards"] if card["id"].endswith("/" + subject))
+    if root_card["qualification"]["status"] != "qualified":
+        package, = root_card["qualification"]["package_refs"]
+        checked = await request("check", {"package_ref": package}, mode="qualify")
+        assert checked["status"] == "passed", checked
+    report = await request("check", {"goal": goal, "exploratory": reverse}, mode="plan")
     frozen = await request(
         "freeze",
         {
@@ -96,7 +102,7 @@ async def author_component(send, directory):
             msg["mode"] = mode
         if projection:
             msg["projection"] = projection
-        if action in {"run", "freeze", "register", "submit"}:
+        if action in {"run", "freeze", "register", "submit"} or mode == "qualify":
             msg["request_key"] = key(msg)
         reply = await send(msg)
         if "error" in reply:
@@ -107,7 +113,7 @@ async def author_component(send, directory):
         "register",
         {
             "package": {
-                "schema": "noema.package/2",
+                "schema": "noema.package/3",
                 "id": "urn:noema:acceptance-vocabulary:area",
                 "version": "1.0.0",
                 "vocabulary": {
@@ -148,7 +154,7 @@ async def author_component(send, directory):
     check = {"check_ref": "urn:noema:check:sha256:" + source["blob_ref"][7:]}
     out = {"name": "area", "type": "urn:noema:type:square_area", "direction": "out"}
     draft = {
-        "schema": "noema.component/2",
+        "schema": "noema.component/3",
         "id": "ncap://user.demo/math/area",
         "version": "1.0.0",
         "title": "Area of a square",
@@ -171,19 +177,56 @@ async def author_component(send, directory):
     }
     checked = await request("check", {"component": draft}, mode="validate")
     registered = await request("register", {"component": checked["component"]}, mode="component")
+    goal = {
+        "target": "Find the area",
+        "outputs": [out],
+        "acceptance": [dict(check, evidence_kind="test", min_grade=2)],
+    }
+    checker = directory / "check_area.py"
+    checker.write_text(
+        "def check(outputs, parameters):\n    return outputs['area'] == parameters['reference']\n"
+    )
+    verifier = await request(
+        "submit",
+        {
+            "file": str(checker),
+            "port": {"name": "checker", "type": "urn:noema:type:python_source", "direction": "out"},
+        },
+    )
+    oracle = directory / "area-reference.json"
+    oracle.write_text("9")
+    reference = await request(
+        "submit",
+        {
+            "file": str(oracle),
+            "port": {
+                "name": "reference", "type": "urn:noema:type:qualification_reference", "direction": "out"
+            },
+        },
+    )
+    case = {
+        "id": "area",
+        "component_ref": registered["component_ref"],
+        "realization_id": "square",
+        "target": "realization",
+        "scope": {},
+        "axis": "verification",
+        "goal": goal,
+        "material_refs": [],
+        "checker_ref": "urn:noema:check:" + verifier["blob_ref"],
+        "oracle_ref": reference["artifact_ref"],
+    }
+    package = {
+        "schema": "noema.package/3",
+        "pins": [{"id": draft["id"], "version": draft["version"], "digest": registered["component_ref"]}],
+        "cases": [case, dict(case, id="area_system", target="package")],
+    }
+    package_ref = (await request("register", {"package": package}, mode="package"))["package_ref"]
+    qualified = await request("check", {"package_ref": package_ref}, mode="qualify")
+    assert qualified["status"] == "passed", qualified
     found = await request("discover", {"output_type": out["type"]}, mode="search")
     assert found["cards"][0]["ref"] == registered["component_ref"]
-    report = await request(
-        "check",
-        {
-            "goal": {
-                "target": "Find the area",
-                "outputs": [out],
-                "acceptance": [dict(check, evidence_kind="test", min_grade=2)],
-            }
-        },
-        mode="plan",
-    )
+    report = await request("check", {"goal": goal}, mode="plan")
     frozen = await request(
         "freeze",
         {

@@ -1,0 +1,11 @@
+{
+  "heading_gain": 2.5,
+  "initial": [
+    0.05,
+    0.10471975511965978
+  ],
+  "offset_gain": 6,
+  "speed_m_s": 0.4,
+  "subject": "line_follower",
+  "yaw_rate_limit": 2
+}

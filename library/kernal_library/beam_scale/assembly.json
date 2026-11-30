@@ -1,0 +1,317 @@
+{
+  "id": "ncap://workbench.local/systems/scale",
+  "category": "urn:noema:category:systems",
+  "stage_category": "urn:noema:category:scale",
+  "subject": "urn:noema:subject:electronic_scale_system",
+  "title": "Verify a strain-gauge cantilever weighing instrument",
+  "inputs": {
+    "beam": {
+      "type": "urn:noema:type:cantilever_geometry",
+      "fields": {
+        "/length_mm": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+          "unit": "mm",
+          "value": "number"
+        },
+        "/width_mm": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+          "unit": "mm",
+          "value": "number"
+        },
+        "/height_mm": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+          "unit": "mm",
+          "value": "number"
+        },
+        "/gauge_x_mm": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+          "unit": "mm",
+          "value": "array"
+        },
+        "/mesh_sizes_mm": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+          "unit": "mm",
+          "value": "array"
+        },
+        "/young_mpa": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Pressure",
+          "unit": "MPa",
+          "value": "number"
+        },
+        "/poisson": {
+          "value": "number"
+        }
+      }
+    },
+    "loads": {
+      "type": "urn:noema:type:weighing_load_sweep",
+      "fields": {
+        "/grams": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Mass",
+          "unit": "g",
+          "value": "array"
+        },
+        "/gravity_m_s2": {
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Acceleration",
+          "unit": "m.s-2",
+          "value": "number"
+        }
+      }
+    },
+    "wiring": "urn:noema:type:strain_gauge_bridge_config"
+  },
+  "output": "scale_report",
+  "stages": [
+    {
+      "call": "geometry",
+      "function": "geometry",
+      "inputs": {
+        "beam": {
+          "type": "urn:noema:type:cantilever_geometry",
+          "fields": {
+            "/length_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "number"
+            },
+            "/width_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "number"
+            },
+            "/height_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "number"
+            },
+            "/gauge_x_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "array"
+            },
+            "/mesh_sizes_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "array"
+            },
+            "/young_mpa": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Pressure",
+              "unit": "MPa",
+              "value": "number"
+            },
+            "/poisson": {
+              "value": "number"
+            }
+          }
+        }
+      },
+      "outputs": {
+        "step": "urn:noema:type:cantilever_step"
+      },
+      "component_id": "ncap://workbench.local/scale/geometry",
+      "title": "Verify a strain-gauge cantilever weighing instrument / geometry"
+    },
+    {
+      "call": "mesh",
+      "function": "mesh",
+      "inputs": {
+        "step": "urn:noema:type:cantilever_step",
+        "beam": {
+          "type": "urn:noema:type:cantilever_geometry",
+          "fields": {
+            "/length_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "number"
+            },
+            "/width_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "number"
+            },
+            "/height_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "number"
+            },
+            "/gauge_x_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "array"
+            },
+            "/mesh_sizes_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "array"
+            },
+            "/young_mpa": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Pressure",
+              "unit": "MPa",
+              "value": "number"
+            },
+            "/poisson": {
+              "value": "number"
+            }
+          }
+        }
+      },
+      "outputs": {
+        "meshes": "urn:noema:type:quadratic_brick_models"
+      },
+      "component_id": "ncap://workbench.local/scale/mesh",
+      "title": "Verify a strain-gauge cantilever weighing instrument / mesh"
+    },
+    {
+      "call": "deformation",
+      "function": "deformation",
+      "inputs": {
+        "meshes": "urn:noema:type:quadratic_brick_models",
+        "beam": {
+          "type": "urn:noema:type:cantilever_geometry",
+          "fields": {
+            "/length_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "number"
+            },
+            "/width_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "number"
+            },
+            "/height_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "number"
+            },
+            "/gauge_x_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "array"
+            },
+            "/mesh_sizes_mm": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Length",
+              "unit": "mm",
+              "value": "array"
+            },
+            "/young_mpa": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Pressure",
+              "unit": "MPa",
+              "value": "number"
+            },
+            "/poisson": {
+              "value": "number"
+            }
+          }
+        },
+        "loads": {
+          "type": "urn:noema:type:weighing_load_sweep",
+          "fields": {
+            "/grams": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Mass",
+              "unit": "g",
+              "value": "array"
+            },
+            "/gravity_m_s2": {
+              "quantity_kind": "http://qudt.org/vocab/quantitykind/Acceleration",
+              "unit": "m.s-2",
+              "value": "number"
+            }
+          }
+        }
+      },
+      "outputs": {
+        "bending": "urn:noema:type:cantilever_response"
+      },
+      "component_id": "ncap://workbench.local/scale/deformation",
+      "title": "Verify a strain-gauge cantilever weighing instrument / deformation"
+    },
+    {
+      "call": "bridge",
+      "function": "bridge",
+      "inputs": {
+        "bending": "urn:noema:type:cantilever_response",
+        "wiring": "urn:noema:type:strain_gauge_bridge_config"
+      },
+      "outputs": {
+        "signal": "urn:noema:type:voltage_series",
+        "bridge_result": "urn:noema:type:strain_bridge_response"
+      },
+      "component_id": "ncap://workbench.local/scale/bridge",
+      "title": "Verify a strain-gauge cantilever weighing instrument / bridge"
+    },
+    {
+      "call": "instrument",
+      "component_id": "ncap://workbench.local/mechatronics/measurement"
+    },
+    {
+      "call": "weigh",
+      "function": "weigh",
+      "inputs": {
+        "measurement": "urn:noema:type:adc_measurement",
+        "bending": "urn:noema:type:cantilever_response",
+        "bridge_result": "urn:noema:type:strain_bridge_response"
+      },
+      "outputs": {
+        "scale_report": "urn:noema:type:scale_report"
+      },
+      "component_id": "ncap://workbench.local/scale/weigh",
+      "title": "Verify a strain-gauge cantilever weighing instrument / weigh"
+    }
+  ],
+  "edges": [
+    [
+      "$in.beam",
+      "geometry.beam"
+    ],
+    [
+      "geometry.step",
+      "mesh.step"
+    ],
+    [
+      "$in.beam",
+      "mesh.beam"
+    ],
+    [
+      "mesh.meshes",
+      "deformation.meshes"
+    ],
+    [
+      "$in.beam",
+      "deformation.beam"
+    ],
+    [
+      "$in.loads",
+      "deformation.loads"
+    ],
+    [
+      "deformation.bending",
+      "bridge.bending"
+    ],
+    [
+      "$in.wiring",
+      "bridge.wiring"
+    ],
+    [
+      "bridge.signal",
+      "instrument.signal"
+    ],
+    [
+      "instrument.measurement",
+      "weigh.measurement"
+    ],
+    [
+      "bridge.bridge_result",
+      "weigh.bridge_result"
+    ],
+    [
+      "deformation.bending",
+      "weigh.bending"
+    ],
+    [
+      "weigh.scale_report",
+      "$out.scale_report"
+    ]
+  ],
+  "package_id": "urn:noema:workbench:scale"
+}

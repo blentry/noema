@@ -50,7 +50,7 @@ class LocalProtocolTests(unittest.TestCase):
         }
         port = {"name": "width", "type": TYPE + "measured_width", "direction": "out"}
         draft = {
-            "schema": "noema.component/2",
+            "schema": "noema.component/3",
             "id": "ncap://personal.lab/geometry/width",
             "version": "1.0.0",
             "title": "Measure width",
@@ -104,8 +104,11 @@ class LocalProtocolTests(unittest.TestCase):
             "outputs": [port],
             "acceptance": [dict(checked, evidence_kind="test", min_grade=2)],
         }
-        report = self.result("check", {"goal": goal}, mode="plan")
-        self.assertEqual(report["status"], "planned")
+        standard = self.result("check", {"goal": goal}, mode="plan")
+        self.assertEqual(standard["status"], "blocked")
+        self.assertIn("guarantee_shortfall", [gap["kind"] for gap in standard["gaps"]])
+        report = self.result("check", {"goal": goal, "exploratory": True}, mode="plan")
+        self.assertEqual(report["purpose"], "exploratory")
         frozen = self.result(
             "freeze",
             {
@@ -134,10 +137,10 @@ class LocalProtocolTests(unittest.TestCase):
         file.write_text('{"sign":1}')
         source = {"name": "calibration", "direction": "out", "type": TYPE + "voltmeter"}
         upload = self.result("submit", {"file": file.name, "port": source})
-        payload = {"goal": goal, "material_refs": [upload["artifact_ref"]]}
-        report = self.result("check", payload, mode="plan")
+        payload = {"goal": goal, "material_refs": [upload["artifact_ref"]], "exploratory": True}
+        report = self.result("check", payload, mode="plan", options={"default_report_budget": 32768})
         self.assertEqual(report["status"], "partial")
-        self.assertEqual([gap["kind"] for gap in report["gaps"]], ["missing_material"])
+        self.assertIn("missing_material", [gap["kind"] for gap in report["gaps"]])
         (reason,) = report["alternative_rejections"]
         self.assertEqual((reason["port"], reason["kind"]), ("calibration", "interface_mismatch"))
         self.assertIn("sensor_calibration", reason["detail"])
@@ -170,9 +173,9 @@ class LocalProtocolTests(unittest.TestCase):
             {"file": file.name, "port": dict(source, type="urn:noema:type:sensor_calibration")},
         )
         resolved = self.result(
-            "check", {"goal": goal, "material_refs": [fixed["artifact_ref"]]}, mode="plan"
+            "check", {"goal": goal, "material_refs": [fixed["artifact_ref"]], "exploratory": True}, mode="plan"
         )
-        self.assertEqual(resolved["status"], "planned")
+        self.assertIn(resolved["status"], {"planned", "partial"})
         self.assertNotIn("alternative_rejections", resolved)
 
     def test_protocol_diagnostics_and_snapshot_pagination(self):
@@ -234,7 +237,7 @@ class LocalProtocolTests(unittest.TestCase):
         goal = json.loads(
             (Path(__file__).resolve().parents[1] / "examples/science/misra1a.goal.json").read_text()
         )
-        report = self.result("check", {"goal": goal}, mode="plan")
+        report = self.result("check", {"goal": goal, "exploratory": True}, mode="plan")
         frozen = self.result(
             "freeze",
             {
@@ -259,8 +262,9 @@ class LocalProtocolTests(unittest.TestCase):
                 Path(__file__).resolve().parents[1] / "examples/science/cartpole.goal.json"
             ).read_text()
         )
-        first = self.result("check", {"goal": goal}, mode="plan")
-        root = self.result("discover", {"ref": first["cards"][0]["ref"]}, mode="describe")[
+        first = self.result("check", {"goal": goal, "exploratory": True}, mode="plan")
+        full = self.result("inspect", {"report_ref": first["report_ref"]}, projection="report")
+        root = self.result("discover", {"ref": full["cards"][0]["ref"]}, mode="describe")[
             "component"
         ]
         sensor = next(
@@ -277,6 +281,7 @@ class LocalProtocolTests(unittest.TestCase):
             "check",
             {
                 "report_ref": first["report_ref"],
+                "exploratory": True,
                 "delta": {
                     "op": "replace_subgraph",
                     "node_id": "root/sensor",

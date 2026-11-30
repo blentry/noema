@@ -1,4 +1,4 @@
-"""Build two published component graphs and replay their public-protocol scenarios."""
+"""Discover installed component graphs, qualify them and replay engineering scenarios."""
 
 import asyncio
 import base64
@@ -13,8 +13,6 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from kernal.store import digest
-
-from .catalog import port, publish_scenario
 
 
 HERE = Path(__file__).resolve().parent
@@ -35,7 +33,7 @@ class Client:
             msg["projection"] = projection
         if options:
             msg["options"] = options
-        if action in {"register", "run", "submit", "freeze"} or mode == "change":
+        if action in {"register", "run", "submit", "freeze"} or mode in {"change", "qualify"}:
             msg["request_key"] = digest(str(uuid.uuid4()))
         started = monotonic()
         response = await self.send(msg)
@@ -135,6 +133,32 @@ def require(ok, message):
         raise ValueError(message)
 
 
+async def discover_system(client, scenario):
+    """Read the root and its qualification package using the same cards a caller sees."""
+    query = {"output_type": scenario["output_type"]}
+    while True:
+        page = await client.request("discover", query, mode="search")
+        card = next((c for c in page["cards"] if c["id"] == scenario["root"]), None)
+        if card:
+            break
+        if not page.get("next_cursor"):
+            raise ValueError(f"System is missing from the installed catalog: {scenario['root']}")
+        query = {"cursor": page["next_cursor"]}
+    details = await client.request("discover", {"ref": card["ref"]}, mode="describe")
+    root = details["component"]
+    goal = {
+        "target": root["title"],
+        "outputs": root["interface"]["outputs"],
+        "acceptance": [
+            dict(c, evidence_kind="test", min_grade=2) for c in root["contract"]["post"]
+        ],
+    }
+    packages = card["qualification"]["package_refs"]
+    if len(packages) != 1:
+        raise ValueError(f"Expected one installed qualification suite for {root['id']}: {packages}")
+    return root, goal, packages[0]
+
+
 async def run_case(
     client,
     name,
@@ -147,17 +171,21 @@ async def run_case(
     expected="succeeded",
     fault=None,
     failed_step=None,
+    exploratory=True,
 ):
     refs = {}
+    inputs = {p["name"]: p for p in root["interface"]["inputs"]}
     for n, filename in files.items():
-        spec = port(n, scenario["inputs"][n], "out")
+        spec = dict(inputs[n], direction="out")
         if fault and n == fault["input"]:
             spec.update(fault["port"])
         refs[n] = await client.upload(HERE / "scenarios" / name / filename, spec)
     hand = scenario["handoff"]
     plan_refs = [r for n, r in refs.items() if not handoff or n != hand]
-    payload = {"goal": goal, "material_refs": plan_refs}
-    if fault:
+    payload = {"goal": goal, "material_refs": plan_refs, "exploratory": exploratory}
+    if fault or exploratory:
+        # A diagnostic or holdout exercises this system with the specified fault.
+        # Normal reuse below searches the public library from the Goal alone.
         payload["component"] = root
     plan = await client.request("check", payload, mode="plan")
     if fault:
@@ -168,7 +196,9 @@ async def run_case(
         )
         # An open search can still produce a partial route through a different root.
         alternative = await client.request(
-            "check", {"goal": goal, "material_refs": plan_refs}, mode="plan"
+            "check",
+            {"goal": goal, "material_refs": plan_refs, "exploratory": exploratory},
+            mode="plan",
         )
         full = await client.request(
             "inspect", {"report_ref": alternative["report_ref"]}, projection="report"
@@ -193,7 +223,10 @@ async def run_case(
             "inputs": refs,
             "status": "blocked",
         }
-    require(plan["status"] == ("partial" if handoff else "planned"), plan)
+    if exploratory:
+        require(plan["status"] in {"planned", "partial"}, plan)
+    else:
+        require(plan["status"] == ("partial" if handoff else "planned"), plan)
     frozen = await client.request(
         "freeze",
         {
@@ -260,11 +293,14 @@ async def run_case(
     return summary
 
 
-async def exercise(client, transport, environment_ref, scenarios=("water", "scale")):
-    registry, shared, prepared = {}, {}, {}
+async def exercise(client, transport, scenarios=("water", "scale")):
+    shared, prepared, qualifications, normal_executions = {}, {}, {}, {}
     for name in scenarios:
         scenario = read_scenario(name)
-        root, goal = await publish_scenario(client, name, scenario, registry, environment_ref)
+        root, goal, package = await discover_system(client, scenario)
+        result = await client.request("check", {"package_ref": package}, mode="qualify")
+        require(result["status"] == "passed", result)
+        qualifications[name] = result
         variants = [
             ("nominal", {}, dict(handoff=True)),
             ("wrong-port", {}, dict(fault=scenario["type_fault"])),
@@ -287,13 +323,24 @@ async def exercise(client, transport, environment_ref, scenarios=("water", "scal
                     if c["step_id"] == "root/instrument"
                 )
                 prepared[name] = (root, goal, list(record["inputs"].values()))
+                normal = await run_case(
+                    client, name, scenario, root, goal, scenario["materials"], exploratory=False
+                )
+                require(normal["trace"]["component_ref"] == digest(root), normal["trace"])
+                normal_executions[name] = normal["execution"]
     require(len(set(shared.values())) == 1, "Scenarios must reuse the same measurement component")
+    shared_ref = next(iter(shared.values()))
+    usage = await client.request("inspect", {"component_ref": shared_ref}, projection="usage")
+    require(len(usage["reuse"]["child_uses"]) == len(normal_executions), usage)
     from .retrieval import probe
 
     probes = {name: await probe(client, name, *args) for name, args in prepared.items()}
     require(all(p["passed"] for p in probes.values()), probes)
     return {
-        "shared_instrument": next(iter(shared.values())),
+        "shared_instrument": shared_ref,
+        "usage": usage,
+        "normal_executions": normal_executions,
+        "qualifications": qualifications,
         "retrieval": probes,
         "calls": client.calls,
     }
@@ -305,14 +352,7 @@ async def run(directory, transports, binaries, scenarios=("water", "scale")):
         site = directory / transport
         site.mkdir(parents=True, exist_ok=False)
         async with connect(transport, site, binaries) as client:
-            local_env = await client.request(
-                "submit",
-                {
-                    "file": str(directory / "environment.json"),
-                    "port": port("environment", "urn:noema:type:tool_versions", "out"),
-                },
-            )
-            result[transport] = await exercise(client, transport, local_env["blob_ref"], scenarios)
+            result[transport] = await exercise(client, transport, scenarios)
         (directory / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
     if len(result) == 2:
         require(

@@ -13,7 +13,7 @@
 | `unit_transform` 已按量种、量纲、点值/差值对精确仿射投影做换算。上游调用者负责交给它正确的投影。 | 可从固定词表生成这份投影，把来源连入证据链。新增单位代码本身不会令换算器支持非线性单位。 |
 | Package 的架构说明提到词表，实际 schema 有组件固定引用、整包测试、时间和可选 Method；库快照记录的是组件、包和方法。组件发现按输出类型查索引，再做词和材料匹配。 | 当前缺少术语记录、作者查询入口、固定的映射来源，以及跨发现、规划、执行统一的解析上下文。单独给 AI 做一个搜索网页无法补齐这些环节。 |
 
-[端口 Schema](../../src/kernal/schemas/port.schema.json) · [连接、组合与规划](../../src/kernal/planner.py) · [数量运算](../../src/kernal/quantity_math.py) · [Package Schema](../../src/kernal/schemas/package.schema.json) · [快照](../../src/kernal/store.py) · [发现](../../src/kernal/discovery.py)
+[端口 Schema](../../src/kernal/schemas/port.schema.json) · [连接、组合与规划](../../src/kernal/planner.py) · [数量运算](../../library/kernal_library/affine_calibration/quantity_math.py) · [Package Schema](../../src/kernal/schemas/package.schema.json) · [快照](../../src/kernal/store.py) · [发现](../../src/kernal/discovery.py)
 
 **一个已有反例就能说明需求。** 循环水模型的初温端口同时指定 `Cel`、`temperature`、`point` 和 `workbench.loop_water`。初温 10 °C 对应 283.15 K；温差 10 °C 对应 10 K；给出“升高了 10 °C”仍缺初温。QUDT 的真实条目恰好把 TemperatureDifference 列为 Temperature 的较窄概念。顺着它搜索有帮助，把这条层级直接解释为允许接到初温端口，就会得到错误计划。FMI 3.0.2 §2.4.3–4 专门用 `relativeQuantity` 决定是否使用换算偏移。[循环水端口](../../workbench/scenarios/water/scenario.json) · [QUDT 原始条目](https://qudt.org/vocab/quantitykind/TemperatureDifference) · [FMI 3.0.2 物理单位](https://fmi-standard.org/docs/3.0.2/#_physical_units)
 
@@ -49,7 +49,7 @@ SysML 2.0 Part 1 §7.12 的 Port 是可发生交互的连接点，可以有嵌�
 
 Halevy 等的 **Piazza** 让各 peer 发布自己的 schema，并在相邻 peer 间声明映射；查询沿映射改写。新领域可以先接通一个邻居，系统不要求先建共同模型。代价取决于映射语言。其 §3 定理 3.1 对论文的 PPL 给出一般情形下合取查询 certain answers 不可判定，以及受限的无环包含映射情形的多项式数据复杂度。Fagin 等进一步证明，特定的关系型 source-to-target 元组依赖对映射组合一般不封闭。两项结论涉及关系查询和逻辑表达能力；Noema 的有限图上寻路有更简单的边界。对 Noema 的启发是保存逐跳条件，只有能说明整个组合成立时才给出直达结论。[Halevy 等，Piazza §§2–4，作者机构全文](https://repository.upenn.edu/server/api/core/bitstreams/b9d77acb-ef0b-47ec-996b-f9570523a074/content) · [Fagin 等，PODS 2004](https://research.ibm.com/publications/composing-schema-mappings-second-order-dependencies-to-the-rescue)
 
-举例，源包把“浓度”写作每千克**水**的毫摩尔，另一个包按每千克**溶液**计。PHREEQC 输入手册明确区分每升、每千克溶液和每千克水三种基准，且仓库水化学代码确实写出 `mol/kgw`。两个作者可以完全保留原名。若已有该样本的水质量和溶液质量，就能用一个带这些输入的局部转换组件建立关系；缺它们时要补材料或模型。把两种浓度都改成同一个全局词，同样无法补出这个事实。若共有 n 个独立包，所有包完全两两手工直连才有至多 n(n−1)/2 对无向接口要维护；稀疏工程只需与实际使用的邻居对接。共享少量概念有助于反复对接的场合，孤立领域则适合项目局部桥。[USGS PHREEQC，SOLUTION 行 5–6](https://wwwbrr.cr.usgs.gov/projects/GWC_coupled/phreeqc/html/final-56.html) · [仓库水化学输入](../../workbench/components/water.py)
+举例，源包把“浓度”写作每千克**水**的毫摩尔，另一个包按每千克**溶液**计。PHREEQC 输入手册明确区分每升、每千克溶液和每千克水三种基准，且仓库水化学代码确实写出 `mol/kgw`。两个作者可以完全保留原名。若已有该样本的水质量和溶液质量，就能用一个带这些输入的局部转换组件建立关系；缺它们时要补材料或模型。把两种浓度都改成同一个全局词，同样无法补出这个事实。若共有 n 个独立包，所有包完全两两手工直连才有至多 n(n−1)/2 对无向接口要维护；稀疏工程只需与实际使用的邻居对接。共享少量概念有助于反复对接的场合，孤立领域则适合项目局部桥。[USGS PHREEQC，SOLUTION 行 5–6](https://wwwbrr.cr.usgs.gov/projects/GWC_coupled/phreeqc/html/final-56.html) · [仓库水化学输入](../../library/kernal_library/thermostatic_loop/simulate.py)
 
 ### 可供作者发现、对齐术语的算法
 

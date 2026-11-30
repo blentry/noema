@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://noema.local/schemas/protocol/freeze.schema.json",
+  "title": "Noema freeze requests and responses",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/response"
+    }
+  ],
+  "$defs": {
+    "request": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "freeze"
+            },
+            "payload": {
+              "$ref": "#/$defs/payload"
+            },
+            "request_key": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+            },
+            "request_id": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
+            }
+          },
+          "required": [
+            "action",
+            "payload",
+            "request_key"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "response": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "freeze"
+            },
+            "result": {
+              "$ref": "#/$defs/result"
+            }
+          },
+          "required": [
+            "action",
+            "result"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "report_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "plan_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "budget": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/budget"
+        }
+      },
+      "required": [
+        "report_ref",
+        "plan_ref",
+        "budget"
+      ],
+      "additionalProperties": false
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "frozen_plan_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "goal_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "registry_key": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "handoff_steps": {
+          "type": "array",
+          "items": {
+            "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
+          },
+          "uniqueItems": true
+        },
+        "purpose": {
+          "enum": [
+            "normal",
+            "exploratory",
+            "qualification"
+          ]
+        }
+      },
+      "required": [
+        "frozen_plan_ref",
+        "goal_ref",
+        "registry_key",
+        "handoff_steps"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

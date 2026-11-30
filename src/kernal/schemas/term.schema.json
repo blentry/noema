@@ -9,7 +9,7 @@
     "id": {"$ref": "#/$defs/iri"},
     "kind": {
       "enum": [
-        "artifact_type", "resource", "quantity_kind", "unit", "concept",
+        "artifact_type", "resource", "quantity_kind", "unit", "concept", "category",
         "subject_type", "property", "frame", "direction", "environment",
         "protocol", "geometry", "tolerance"
       ]
@@ -28,6 +28,7 @@
         "uniqueItems": true
       }
     },
+    "parents": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/iri"}},
     "source": {"$ref": "#/$defs/iri"},
     "code": {"type": "string", "minLength": 1},
     "codes": {
@@ -46,6 +47,10 @@
     "offset": {"$ref": "#/$defs/exact"}
   },
   "allOf": [
+    {
+      "if": {"required": ["parents"]},
+      "then": {"properties": {"kind": {"const": "category"}}}
+    },
     {
       "if": {"properties": {"kind": {"const": "unit"}}, "required": ["kind"]},
       "then": {

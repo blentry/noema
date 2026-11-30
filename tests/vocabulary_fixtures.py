@@ -56,7 +56,7 @@ def package(artifacts=(), subject_types=(), resources=()):
     canonical = json.dumps(terms, sort_keys=True, separators=(",", ":"))
     suffix = hashlib.sha256(canonical.encode()).hexdigest()[:20]
     return {
-        "schema": "noema.package/2",
+        "schema": "noema.package/3",
         "id": f"urn:noema:test-vocabulary:{suffix}",
         "version": "1.0.0",
         "vocabulary": {"prefixes": {}, "terms": terms, "mappings": []},

@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from kernal.int_function import synthesize, verify_source
+from kernal_library.integer_programs.functions import synthesize, verify_source
 
 
 CLAMP = json.loads((Path(__file__).parents[1]/"examples/science/clamp.json").read_text())
@@ -23,7 +23,7 @@ class FormalExecutionTests(unittest.TestCase):
     def test_synthesis_requires_actual_verification(self):
         result = synthesize(CLAMP["spec"], CLAMP["grammar"], 15000)
         self.assertEqual((result["status"], result["verification"]["result"]), ("verified", "unsat"))
-        with patch("kernal.int_function.verify_source", return_value=("unknown", {}, None)):
+        with patch("kernal_library.integer_programs.functions.verify_source", return_value=("unknown", {}, None)):
             result = synthesize(CLAMP["spec"], CLAMP["grammar"], 15000)
             self.assertEqual(result["status"], "unknown")
             self.assertIn("source", result)

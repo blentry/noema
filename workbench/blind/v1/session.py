@@ -7,14 +7,12 @@ import json
 from pathlib import Path
 import sys
 
+from .score import TASKS
+from workbench.environment import activate, inventory
+from workbench.runner import connect, discover_system, read_scenario, run_case
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-sys.path.insert(0, str(ROOT))
-
-from score import TASKS
-from workbench.catalog import port, publish_scenario
-from workbench.environment import activate, inventory
-from workbench.runner import connect, read_scenario, run_case
 
 
 async def prepare(directory, actor, model, calibrate):
@@ -32,17 +30,16 @@ async def prepare(directory, actor, model, calibrate):
         site.mkdir()
         # Bootstrap and grading are operator work, outside the participant's call log.
         async with connect("mcp", site, ROOT / ".venv/bin") as client:
-            submitted = await client.request(
-                "submit", {
-                    "file": str(env_file),
-                    "port": port("env", "urn:noema:type:tool_versions", "out"),
-                }
-            )
-            registry, systems = {}, {}
+            catalog = await client.request("discover", {}, mode="describe")
+            (site / "starting-snapshot.json").write_text(json.dumps(catalog["registry_key"]))
+            systems = {}
             for system in ("water", "scale"):
-                systems[system] = await publish_scenario(
-                    client, system, read_scenario(system), registry, submitted["blob_ref"]
-                )
+                scenario = read_scenario(system)
+                root, goal, package = await discover_system(client, scenario)
+                systems[system] = root, goal
+                result = await client.request("check", {"package_ref": package}, mode="qualify")
+                if result["status"] != "passed":
+                    raise ValueError(f"{system}: {result}")
             (site / "calls.jsonl").rename(site / "preparation.jsonl")
             if not calibrate:
                 continue

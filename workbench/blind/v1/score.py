@@ -15,12 +15,9 @@ import math
 import os
 from pathlib import Path
 import subprocess
-import sys
 from tempfile import TemporaryDirectory
 
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT))
 from workbench import environment
 
 HERE = Path(__file__).resolve().parent
@@ -445,13 +442,11 @@ def _score_task(task_name, run_root):
     materials = HERE / task_name / "materials"
     workspace = run_root / "workspace"
     calls = _calls(run_root / "calls.jsonl")
-    prepared = _calls(run_root / "preparation.jsonl")
-    installed = [
-        resp["result"]["component_ref"]
-        for _, resp in _events(prepared, "register", "component")
-        if "component_ref" in resp.get("result", {})
-    ]
-    installed_docs = {ref: json.loads(_bytes(workspace, ref)) for ref in installed}
+    snapshot_ref = json.loads((run_root / "starting-snapshot.json").read_bytes())
+    snapshot = json.loads(_bytes(workspace, snapshot_ref))
+    installed_docs = {
+        row["ref"]: json.loads(_bytes(workspace, row["ref"])) for row in snapshot["components"]
+    }
     jobs = _jobs(calls, spec)
     nominal = next(
         (

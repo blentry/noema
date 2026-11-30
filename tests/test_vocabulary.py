@@ -5,7 +5,8 @@ import unittest
 
 from kernal.contracts import validate
 from kernal.store import Problem, Store
-from kernal.vocabulary import Context, import_vocabulary, register_package, standard_package, terms
+from kernal.registration import register_package
+from kernal.vocabulary import Context, import_vocabulary, standard_package, terms
 
 
 TYPE = "urn:noema:type:"
@@ -13,7 +14,7 @@ TYPE = "urn:noema:type:"
 
 def package(identifier, definitions, mappings=(), dependencies=()):
     return {
-        "schema": "noema.package/2",
+        "schema": "noema.package/3",
         "id": identifier,
         "version": "1.0.0",
         "dependencies": list(dependencies),
@@ -196,7 +197,7 @@ class VocabularyTests(unittest.TestCase):
         self.assertEqual(error.exception.code, "version_conflict")
 
     def test_discovery_pages_remain_snapshot_bound_after_new_aliases(self):
-        first = self.register(
+        self.register(
             package(
                 "urn:noema:test:one",
                 [artifact("current", "Current", "Flow of electric charge.")],
