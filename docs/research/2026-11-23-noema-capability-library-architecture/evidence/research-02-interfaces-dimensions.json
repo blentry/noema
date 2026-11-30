@@ -9,17 +9,17 @@
   },
   {
    "point": "量纲决定「算式是否合法」，量种决定「端口能否替换」，这是两条必须分开的规则。VIM 1.2 与 QUDT 都给出同量纲不同量种的实例：Energy 与 Torque 是不同 QuantityKind，却共享维度向量 A0E0L2I0M1H0T-2D0；Heat capacity 与 Entropy 同理。FMI 3.0 为 rad 单独增加一个指数，仍明确承认相同 BaseUnit 无法区分 Energy/Torque 与 AngularVelocity/Frequency。推论：算术组合（a·b、a/b、a^n）只看 dim；连接、替换、复用必须看 kind；kind 之间的桥只能用于特定代数用途（如功率 = 力矩×角速度），不能默认用于端口替换——把能量当力矩做类型正确的运算是物理错误。",
-   "evidence": "JCGM VIM 1.2 https://jcgm.bipm.org/vim/en/1.2.html；QUDT Energy/Torque/DEG_C/TemperatureDifference 原始 RDF，维度向量见 the local repository checkout/docs/research/stage6-quantities-evidence.md §2（S5）；FMI 3.0.2 §2.4.3 同文档 S4。",
+   "evidence": "JCGM VIM 1.2 https://jcgm.bipm.org/vim/en/1.2.html；QUDT 量种与 FMI 单位的资料来源见 https://github.com/blentry/noema/blob/53dd58a3d564100c33f20eaf342b39b456ecdb30/docs/research/stage6-quantities-evidence.md §2。",
    "confidence": "verified-local"
   },
   {
    "point": "同量种也不保证同一被测对象。VIM 2.3 要求被测量（measurand）由量种、对象状态与测量条件共同说明；传感器 A 测的温度不是环境温度，电机轴温不是绕组温；VIM 2.26 又把测得值与不确定度分开。因此端口契约必须把 subject（被测对象）与 environment（条件）作为一等字段并参与组合判定，而不是默认「同名即同物」。现有 Lean PoC 已有 Subject/Environment 结构，但 wellFormed 没有检查它们，兼容性判定里也没有它们。",
-   "evidence": "VIM 2.3 https://jcgm.bipm.org/vim/en/2.3.html、2.26；the local repository checkout/docs/research/stage6-quantities-evidence.md §1 结论 1、§2 S3；the local repository checkout/docs/research/2026-11-23-noema-architecture-handoff/lean-proof-of-concept/NoemaLean/Quantity.lean。",
+   "evidence": "VIM 2.3（measurand）https://jcgm.bipm.org/vim/en/2.3.html 和 VIM 2.26（measurement uncertainty）https://jcgm.bipm.org/vim/en/2.26.html。",
    "confidence": "verified-local"
   },
   {
    "point": "换算不是函数，而是「带定义域的关系」，并受标度类型约束。UCUM 2.2（2024-06-17）的七个基单位是 m、s、g、rad、K、C、cd，故意不与 SI 同构（克而非千克、rad 而非 mol）；special units 是四元组 (u, f, f⁻¹, α)，不属于单位群、不能参与乘除；arbitrary units（§24–26）与任何单位不可比；花括号 annotation 必须被丢弃。FMI 用 v_base = factor·v_unit + offset，且 relativeQuantity=true 时不加 offset。Pint 对带偏移温度相加默认抛 OffsetUnitCalculusError。推论：point/difference 角色、offset 策略、special-unit 函数对、arbitrary 不可比，都必须是端口契约的显式字段，不能由单位字符串隐式决定。",
-   "evidence": "UCUM 2.2 https://ucum.org/ucum（§3、§21–26）；FMI 3.0.2 §2.4.3 https://fmi-standard.org/docs/3.0.2/（factor/offset 方程与 relativeQuantity）；the local repository checkout/docs/research/stage6-quantities-evidence.md §2 S6/S7。",
+   "evidence": "UCUM https://ucum.org/ucum（§3、§21–26）；FMI 3.0.2 §2.4.3 https://fmi-standard.org/docs/3.0.2/（factor/offset 与 relativeQuantity）。",
    "confidence": "web-sourced"
   },
   {
@@ -48,7 +48,7 @@
    "confidence": "web-sourced"
   },
   {
-   "point": "容差叠加只有 worst-case 的线性形式能进内核：Σ|a_i|·t_i ≤ T 是 ℚ 上的线性算术（omega/linarith 可判）。RSS 需要开方，Monte Carlo 需要分布与随机数，二者只能作为 EmpiricalRecord（method/dataset/software/tolerance/reproducibility/kernel_claim=null），永远不能标为 proven。这直接对应 the local repository checkout/docs/research/2026-11-23-noema-architecture-handoff/08-global-architecture.md §4.6 的「经验与证明分账」。设计上：端口 tolerance 用区间（下/上偏差）表达；组合沿路径做 worst-case；需要统计结论时显式请求仿真并记录证据。",
+   "point": "容差叠加只有 worst-case 的线性形式能进内核：Σ|a_i|·t_i ≤ T 是 ℚ 上的线性算术（omega/linarith 可判）。RSS 需要开方，Monte Carlo 需要分布与随机数，二者只能作为 EmpiricalRecord（method/dataset/software/tolerance/reproducibility/kernel_claim=null），永远不能标为 proven。设计上：端口 tolerance 用区间（下/上偏差）表达；组合沿路径做 worst-case；需要统计结论时显式请求仿真并记录证据。",
    "evidence": "08-global-architecture.md §4.6；stage6 §3.3（确定性误差界在仿射变换下 |a|e）；容差叠加的工程常规（worst-case/RSS/Monte Carlo）。",
    "confidence": "inference"
   },
@@ -99,7 +99,7 @@
   },
   {
    "point": "现有 Lean PoC 的 Quantity 模块需要在新词汇核心中修正四点：(1) Dim 是扁平枚举（temperature/pressure/volume/length）而不是指数向量，无法做量纲代数；(2) Unit.kind 把单位绑定到单一量种，过强——J 可测 energy/work/heat，N·m 可测 torque；(3) AffineModel.wellFormed 要求 input.dim = output.dim，对传感器（°C→V）与执行器（V→N·m）是错的；正确义务是「存在已声明的 constitutive law，其输出量纲等于输出端口量纲」；(4) 只有 Rat，无 π/特殊单位/参考/容差字段，且 Subject/Environment 未进入兼容性判定。",
-   "evidence": "the local repository checkout/docs/research/2026-11-23-noema-architecture-handoff/lean-proof-of-concept/NoemaLean/Quantity.lean（全文已读，verified-local）；top-level Dim/Unit/wellFormed 定义见该文件。",
+   "evidence": "调研时直接检查了 Quantity.lean 中的 Dim、Unit 和 wellFormed 定义。该文件未随研究材料发布。",
    "confidence": "verified-local"
   }
  ],
