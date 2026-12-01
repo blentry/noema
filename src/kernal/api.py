@@ -36,7 +36,8 @@ def _upload(store, payload, base):
     registry = payload.get("registry_key") or store.snapshot()
     with semantics.use(store, registry, payload.get("vocabulary_refs", [])):
         artifact_ref = store.material(
-            blob_ref, payload["port"], mime, payload.get("vocabulary_refs", [])
+            blob_ref, payload["port"], mime, payload.get("vocabulary_refs", []),
+            origin={k: payload[k] for k in ("acquisition_id", "partition") if k in payload},
         )
     return {"artifact_ref": artifact_ref, "blob_ref": blob_ref}
 
@@ -47,7 +48,7 @@ def _inspect(store, projection, payload):
     if projection == "project":
         from . import projects
 
-        return projects.view(projects.read(store, payload["project_ref"]))
+        return projects.view(store, projects.read(store, payload["project_ref"]))
     if projection == "receipt":
         row = store.db.execute(
             "SELECT result FROM receipts WHERE key=?", (payload["request_key"],)
@@ -116,17 +117,23 @@ def _waiting(store, payload):
             raise Problem("invalid_request", "Unknown waiting cursor")
         items = page["items"]
     else:
+        from . import project_assessment
+
         items = []
-        for row in store.db.execute(
-            "SELECT ref, latest, target FROM projects WHERE status IN ('waiting','partial','unknown') ORDER BY rowid DESC"
-        ):
-            state = store.get(row["latest"])
+        for row in store.db.execute("SELECT ref, state, target FROM projects ORDER BY rowid DESC"):
+            state = json.loads(row["state"])
+            basis = project_assessment.basis(store, uses_library=state["uses_library"])
+            gaps = state["gaps"]
+            if basis != state["basis_ref"]:
+                gaps = gaps if state.get("active") and gaps else [{"kind": "evidence_changed"}]
+            elif state["status"] not in {"waiting", "ready", "running", "partial", "unknown"}:
+                continue
             items.append(
                 {
                     "kind": "project",
                     "ref": row["ref"],
                     "target": row["target"],
-                    "gaps": state["gaps"],
+                    "gaps": gaps,
                 }
             )
         for row in store.db.execute("SELECT ref,latest,frozen FROM executions ORDER BY rowid DESC"):
@@ -321,6 +328,9 @@ def dispatch(workspace, message, base_dir=None):
             ):
                 body = {k: v for k, v in message.items() if k != "request_id"}
                 base = Path(base_dir or Path.cwd())
+                if action in {"run", "plan"} and "project" in body["payload"]:
+                    project = str((base / body["payload"]["project"]).resolve())
+                    body = dict(body, payload=dict(body["payload"], project=project))
                 uploaded = None
                 if action == "submit" and "file" in message["payload"]:
                     upload_payload = dict(message["payload"])

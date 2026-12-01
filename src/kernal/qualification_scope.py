@@ -16,7 +16,7 @@ def same_value(store, left, right):
     if left == right:
         return True
     a, b = (store.get(ref) for ref in (left, right))
-    if any(a.get(key) != b.get(key) for key in ("port", "vocabulary_refs", "media_type")):
+    if any(a.get(key) != b.get(key) for key in ("port", "vocabulary_refs", "media_type", "acquisition_id", "partition")):
         return False
     if Context(store, None, a["vocabulary_refs"]).encoding(a["port"]["type"]) != "json":
         return False

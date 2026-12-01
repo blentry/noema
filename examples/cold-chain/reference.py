@@ -17,10 +17,11 @@ def history(values, parameters):
         range(policy["first_tick"], policy["last_tick"] + 1, policy["recording_period_ticks"])
     )
     missing = sorted(set(expected_ticks) - readings.keys())
-    if out["missing_ticks"] != missing or out["continuous_excursion"] != "unknown":
+    if out["missing_ticks"] != missing:
         return False
     if [row["tick"] for row in out["samples"]] != [row["tick"] for row in records]:
         return False
+    safe_ticks = []
     for reported in out["samples"]:
         raw = readings[reported["tick"]]
         offset = {"Cel": 0, "K": q("273.15")}[raw["unit"]]
@@ -29,6 +30,8 @@ def history(values, parameters):
         lower, upper = temp_c - bound, temp_c + bound
         limit = q(policy["threshold_c"])
         state = "unknown" if lower <= limit < upper else ("above" if lower > limit else "within")
+        if state == "within" and policy["first_tick"] <= raw["tick"] <= policy["last_tick"]:
+            safe_ticks.append(raw["tick"])
         seconds = q(clock["utc_seconds"]) + (reported["tick"] - clock["base_ticks"]) * q(
             clock["seconds_per_tick"]
         )
@@ -40,7 +43,14 @@ def history(values, parameters):
             and q(reported["high_k"]) == upper + q("273.15")
         ):
             return False
-    return True
+    ticks = [policy["first_tick"], *sorted(safe_ticks), policy["last_tick"]]
+    tick_seconds = q(clock["seconds_per_tick"])
+    duration = q(policy["event_duration_s"])
+    possible = any((b - a) * tick_seconds > duration for a, b in zip(ticks, ticks[1:]))
+    if not safe_ticks:
+        possible = (ticks[-1] - ticks[0]) * tick_seconds >= duration
+    expected = "unknown" if possible else "refuted"
+    return out["continuous_excursion"] == expected
 
 
 def configuration(values, parameters):

@@ -665,6 +665,26 @@
               },
               "scope_ref": {
                 "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+              },
+              "axis": {
+                "enum": [
+                  "verification",
+                  "validation",
+                  "uncertainty",
+                  "integration"
+                ]
+              },
+              "conditions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "evidence_refs": {
+                "type": "array",
+                "items": {
+                  "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+                }
               }
             },
             "required": [

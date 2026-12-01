@@ -5,6 +5,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from workbench.blind.v1 import score as scorer
 
@@ -17,6 +18,25 @@ def event(action, payload, response, **fields):
 
 
 class BlindScoringTests(unittest.TestCase):
+    def test_scale_score_checks_raw_codes_against_calibration(self):
+        from kernal_library.beam_scale.simulate import weigh
+
+        base = Path(__file__).resolve().parents[1] / "library/kernal_library/beam_scale/fixtures"
+        files = {p.stem: json.loads(p.read_bytes()) for p in base.glob("*.json")}
+        report = weigh(files, {})["scale_report"]
+        outputs = {"cantilever_response": files["bending"],
+                   "strain_bridge_response": files["bridge_result"],
+                   "adc_measurement": files["measurement"], "scale_report": report}
+        with patch.object(scorer, "_output", side_effect=lambda w, t, k, **kw: outputs[k]), \
+             patch.object(scorer, "_root_input", side_effect=lambda w, t, k: files[k]):
+            self.assertTrue(scorer._score_scale(None, None)["gates"]["adc_units_and_samples"])
+            # Changing both copies of the codes preserves their equality. A new
+            # engineering-unit decode must still reject their old mass readings.
+            codes = files["measurement"]["adc_code"]
+            codes[:] = [0] * len(codes)
+            report["adc_codes"] = codes[1::2]
+            self.assertFalse(scorer._score_scale(None, None)["gates"]["adc_units_and_samples"])
+
     def test_absence_of_participant_transcript_is_unrun(self):
         with TemporaryDirectory() as where:
             root = Path(where)

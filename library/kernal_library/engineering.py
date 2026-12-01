@@ -22,7 +22,7 @@ def _ports(specs, direction):
     ]
 
 
-def _publish(store, identifier, title, category, interface, predicate, implementation, source_ref):
+def _publish(store, identifier, title, category, interface, predicate, implementation, source_ref, aliases=()):
     component = prepare_component(
         store,
         {
@@ -31,6 +31,7 @@ def _publish(store, identifier, title, category, interface, predicate, implement
             "version": "1.0.0",
             "title": title,
             "summary": title,
+            "aliases": list(aliases),
             "categories": [category],
             "status": "draft",
             "license": "LicenseRef-Local",
@@ -107,13 +108,15 @@ def _assembly(store, spec, directory, shared):
             "edges": [{"from": a, "to": b, "reason": "unify"} for a, b in spec["edges"]],
         },
         store.blob(encode(spec)),
+        aliases=spec["aliases"],
     )
     return {**calls, "root": root}
 
 
 def _package(store, directory, identifier, calls, sampling_checker):
     suite = json.loads(directory.joinpath("qualification.json").read_bytes())
-    checker = "urn:noema:check:" + store.blob(directory.joinpath("reference.py").read_bytes())
+    source = store.blob(directory.joinpath("reference.py").read_bytes())
+    checker = "urn:noema:check:" + source
     materials = {}
     cases = []
     with semantics.use(store, store.snapshot()):
@@ -136,6 +139,13 @@ def _package(store, directory, identifier, calls, sampling_checker):
                 },
                 "application/json",
             )
+            check = sampling_checker if row["call"] == "instrument" else checker
+            if row.get("checker_dependencies"):
+                check = "urn:noema:check:" + store.put({
+                    "kind": "python_checker", "source_ref": source,
+                    "function": "check", "evidence_kind": "test",
+                    "dependencies": row["checker_dependencies"],
+                })
             case = {
                 "id": row["id"],
                 "target": "realization",
@@ -143,7 +153,7 @@ def _package(store, directory, identifier, calls, sampling_checker):
                 "realization_id": component["realizations"][0]["id"],
                 "material_refs": list(inputs.values()),
                 "scope": {"inputs": inputs},
-                "checker_ref": sampling_checker if row["call"] == "instrument" else checker,
+                "checker_ref": check,
                 "oracle_ref": oracle,
                 "axis": "verification",
                 "goal": {

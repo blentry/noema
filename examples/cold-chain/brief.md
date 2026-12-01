@@ -1,6 +1,6 @@
 # 冷链记录器任务
 
-给定 readings.json、clock.json 和 policy.json，重建记录窗中的温度和日期，给出缺失的预期采样时刻。把温度当作点温，从硬误差界推出每一条实测温度的上下界。逐条判定真温是否严格超过 threshold_c，并判断是否发生过持续 event_duration_s 秒的越温。观察之间没有温度变化率上界。
+给定 readings.json、clock.json 和 policy.json，重建记录窗中的温度和日期，给出缺失的预期采样时刻。把温度当作点温，从硬误差界推出每一条实测温度的上下界。逐条判定真温是否严格超过 threshold_c，并判断是否发生过持续 event_duration_s 秒的越温。观察之间没有温度变化率上界。事件按包含起点和终点的连续时间段计算，确定安全的时刻会截断该区间。
 
 为下一趟运输选择 task.json 中成本最低的可行采样周期。报警时采用保守规则，实测温度减去传感器硬误差后仍严格超过 threshold_c 才能报警。真温严格超过 event_threshold_c 且持续至少 event_duration_s 的事件，须在 alarm_deadline_s 内报警。policy.json 给出时钟、丢样、延迟和事件覆盖假设。两种方式均可使用相同的库函数、编辑器、计算资源和时间预算。
 

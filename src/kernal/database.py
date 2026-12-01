@@ -2,7 +2,12 @@
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS projects(
-    ref TEXT PRIMARY KEY, latest TEXT NOT NULL, status TEXT NOT NULL, target TEXT NOT NULL);
+    ref TEXT PRIMARY KEY, state BLOB NOT NULL, status TEXT NOT NULL, target TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS project_records(
+  project TEXT NOT NULL, kind TEXT NOT NULL, slot TEXT NOT NULL, ref TEXT NOT NULL,
+  PRIMARY KEY(project,kind,slot));
+CREATE TABLE IF NOT EXISTS final_samples(
+  identity TEXT PRIMARY KEY, selection TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS project_status ON projects(status,ref);
 CREATE TABLE IF NOT EXISTS components(
   id TEXT NOT NULL, version TEXT NOT NULL, ref TEXT NOT NULL UNIQUE,

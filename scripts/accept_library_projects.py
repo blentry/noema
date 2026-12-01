@@ -83,9 +83,8 @@ def prepare(directory, definition, materials, reference, oracle):
         kind = "project_" + name
         inputs[name] = kind
         project_materials[name] = {
-            "type": dict(source_port, type=kind),
+            "type": dict(source_port, type=kind, encoding="json" if path.suffix == ".json" else "bytes"),
             "file": str(path),
-            "encoding": "json" if path.suffix == ".json" else "bytes",
         }
     write(directory / "reference.json", reference)
     # Use the scientific domain's existing independent oracle, with the actual project materials.
@@ -98,7 +97,7 @@ def prepare(directory, definition, materials, reference, oracle):
     write(
         directory / "project.json",
         {
-            "schema": "noema.project/1",
+            "schema": "noema.project/2",
             "target": definition["title"],
             "outputs": ["delivery"],
             "materials": project_materials,

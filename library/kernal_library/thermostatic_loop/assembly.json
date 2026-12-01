@@ -4,6 +4,7 @@
   "stage_category": "urn:noema:category:water",
   "subject": "urn:noema:subject:water_loop_system",
   "title": "Thermostatic circulating water and mineral saturation",
+  "aliases": ["水浴", "恒温水浴", "恒温循环水装置"],
   "inputs": {
     "settings": {
       "type": "urn:noema:type:water_loop_settings",
@@ -111,7 +112,7 @@
     {
       "call": "thermal",
       "function": "thermal",
-      "dependencies": {"packages": ["CoolProp"]},
+      "dependencies": {"packages": ["CoolProp", "scipy"]},
       "inputs": {
         "settings": {
           "type": "urn:noema:type:water_loop_settings",

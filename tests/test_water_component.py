@@ -103,6 +103,40 @@ class WaterWorkbenchTests(unittest.TestCase):
                 {},
             )
 
+    def test_slow_clock_cannot_heat_above_full_power_equilibrium(self):
+        from kernal_library.thermostatic_loop import reference
+
+        cfg = dict(self._settings(), period_s=600, duration_s=1200, heater_w=58,
+                   ambient_c=20, loss_w_per_k=10, settle_after_s=600)
+        inputs = {"settings": cfg, "initial_temperature": 29}
+        actual = water.thermal(inputs, {})
+        temperatures = actual["thermal"]["temperature_c"]
+        self.assertTrue(all(20 < t < 29 for t in temperatures[1:]))
+        self.assertTrue(water.check(actual, {"stage": "thermal"}))
+        evidence = {"inputs": inputs, "reference": {"stage": "thermal", "cp_j_kg_k": 4180}}
+        self.assertTrue(reference.check(actual, evidence))
+        # At the same held relay state, two half steps converge to the same endpoint.
+        initial = temperatures[0]
+        for state, reported in zip(actual["thermal"]["heater_on"], temperatures[1:], strict=True):
+            watts = cfg["heater_w"] if state else 0
+            mid, _ = water._advance(initial, 300, watts, cfg)
+            endpoint, _ = water._advance(mid, 300, watts, cfg)
+            self.assertAlmostEqual(endpoint, reported, places=6)
+            initial = reported
+
+    def test_speciation_uses_independent_raw_composition(self):
+        from kernal_library.thermostatic_loop import reference
+
+        fixture = ROOT / "library/kernal_library/thermostatic_loop/fixtures"
+        inputs = {k: json.loads((fixture / (k + ".json")).read_bytes())
+                  for k in ("thermal", "composition")}
+        results = water.chemistry(inputs, {})
+        params = {"inputs": inputs, "reference": {"stage": "chemistry"}}
+        self.assertTrue(reference.check(results, params))
+        results["ions"]["log_k"] -= 2
+        results["ions"]["si_gypsum"] += 2
+        self.assertFalse(reference.check(results, params))
+
 
 if __name__ == "__main__":
     unittest.main()

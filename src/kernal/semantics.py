@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from contextvars import ContextVar
+from decimal import Decimal
 from fractions import Fraction
 import json
 from importlib.resources import files
@@ -94,7 +95,7 @@ def _subject_id(subject):
             yield subject[key], kind
 
 
-def pin_ports(ports, refs=None, *, material=False):
+def pin_ports(ports, refs=None, *, material=False, project_local=False):
     """Check every declared reference; return precisely the defining packages used."""
     scope = current()
     if scope is None:
@@ -102,9 +103,12 @@ def pin_ports(ports, refs=None, *, material=False):
     owner = scope.author(refs if refs else None)
     pins = set()
     for port in ports:
+        local = project_local and ":" not in port["type"]
         for facet in (port, *port.get("fields", {}).values()):
             scope.attach(facet, owner)
             ids = [(facet[k], kind) for k, kind in FACETS.items() if k in facet]
+            if local and facet is port:
+                ids = [(identifier, kind) for identifier, kind in ids if kind != "artifact_type"]
             subject = facet.get("subject", {})
             if material and "bind" in subject:
                 raise Problem("interface_mismatch", "A material must identify its actual subject")
@@ -133,7 +137,10 @@ def pin_ports(ports, refs=None, *, material=False):
             for identifier, kind in ids:
                 owner.term(identifier, kind)
                 pins.update(owner.refs_for(identifier))
-        if port.get("fields") and owner.encoding(port["type"]) != "json":
+        encoding = port.get("encoding", "json") if local else owner.encoding(port["type"])
+        if encoding != port.get("encoding", encoding):
+            raise Problem("interface_mismatch", f"{port['name']}: encoding differs from its type")
+        if port.get("fields") and encoding != "json":
             raise Problem(
                 "interface_mismatch", f"{port['name']}: JSON fields require JSON encoding"
             )
@@ -215,6 +222,12 @@ def bound_port(port, bindings):
 
 def facet_mismatch(source, target, *, facts=()):
     scope = current()
+    if "encoding" in target:
+        supplied = source.get("encoding")
+        if supplied is None and scope and ":" in source.get("type", ""):
+            supplied = scope.owner(source).encoding(source["type"])
+        if target["encoding"] != (supplied or "json"):
+            return "artifact encoding differs"
     for key, kind in FACETS.items():
         if key in target and not _relation(source, target, key, kind, facts):
             return f"{key} requires {target[key]!r}, supplied {source.get(key)!r}"
@@ -289,14 +302,16 @@ def _pointer(value, pointer):
 
 def validate_bytes(raw, port, encoding):
     if encoding == "bytes":
+        if port.get("fields") or port.get("possible_output") or port.get("tolerated_input"):
+            raise Problem("interface_mismatch", f"{port['name']}: numeric and field contracts need JSON")
         return
     try:
-        value = json.loads(raw, parse_constant=lambda c: _invalid_number(c))
+        value = json.loads(raw, parse_float=Decimal, parse_constant=_invalid_number)
         for pointer, facet in port.get("fields", {}).items():
             field = _pointer(value, pointer)
             typ = facet.get("value")
             classes = {
-                "number": (int, float),
+                "number": (int, Decimal),
                 "integer": (int,),
                 "boolean": (bool,),
                 "string": (str,),

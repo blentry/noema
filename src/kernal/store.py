@@ -108,7 +108,7 @@ class Store:
     def get(self, ref):
         return json.loads(self.read(ref))
 
-    def material(self, blob_ref, port, media_type, vocabulary_refs=None):
+    def material(self, blob_ref, port, media_type, vocabulary_refs=None, *, origin=None):
         from . import semantics
         from .contracts import validate
 
@@ -128,6 +128,7 @@ class Store:
                 "media_type": media_type,
                 "vocabulary_refs": refs,
                 "size": len(raw),
+                **(origin or {}),
             }
         )
 

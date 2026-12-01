@@ -1,0 +1,15 @@
+{
+  "length_mm": 100.0,
+  "width_mm": 10.0,
+  "height_mm": 0.45,
+  "gauge_x_mm": [
+    40.0,
+    60.0
+  ],
+  "mesh_sizes_mm": [
+    5.0,
+    2.5
+  ],
+  "young_mpa": 210000.0,
+  "poisson": 0.3
+}

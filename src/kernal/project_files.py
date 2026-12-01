@@ -15,12 +15,17 @@ def output_name(spec):
     return item.get("name", item["type"])
 
 
-def validate_port(spec):
+def validate_port(spec, direction=None, *, material=False):
     item = port(spec)
-    declared = dict(item, name="value", direction=item.get("direction", "out"))
-    if ":" not in declared["type"]:
-        declared["type"] = "urn:noema:project:" + declared["type"]
-    validate("port", declared)
+    if direction and "direction" in item and item["direction"] != direction:
+        raise Problem("interface_mismatch", f"Expected a project {direction} port")
+    default_direction = "in" if "tolerated_input" in item else "out"
+    declared = {"name": "value", "direction": direction or default_direction, **item}
+    normalized = dict(declared)
+    if ":" not in normalized["type"]:
+        normalized["type"] = "urn:noema:project:" + normalized["type"]
+    validate("port", normalized)
+    semantics.pin_ports([declared], material=material, project_local=True)
 
 
 def _read(base, name):
@@ -40,7 +45,14 @@ def freeze_files(store, directory, specification):
             name: store.blob(_read(directory, filename))
             for name, filename in item.get(key, {}).items()
         }
-    item["holdout_refs"] = [store.blob(_read(directory, p)) for p in item.pop("holdouts", [])]
+    origins = {}
+    for reference in item.pop("holdouts", []):
+        ref = store.blob(_read(directory, reference["file"]))
+        if ref in origins:
+            raise Problem("invalid_request", "Each final reference needs distinct observations")
+        origins[ref] = {k: v for k, v in reference.items() if k != "file"}
+    item["holdout_refs"] = list(origins)
+    item["holdout_origins"] = origins
     return item
 
 
@@ -61,11 +73,35 @@ def _registered(store, definition, impl):
     }
 
 
-def freeze_step(store, directory, step, catalog):
+def resolve_port(spec, ports):
+    """A name can refer to a project declaration or directly to a library type."""
+    name = port(spec)["type"]
+    if name not in ports:
+        return spec
+    def refine(shared, extra, path):
+        result = dict(shared)
+        for key, value in extra.items():
+            if key not in shared:
+                result[key] = value
+            elif isinstance(shared[key], dict) and isinstance(value, dict):
+                result[key] = refine(shared[key], value, f"{path}.{key}")
+            elif value != shared[key]:
+                raise Problem("interface_mismatch", f"{path}.{key} conflicts with its named port")
+        return result
+
+    return refine(ports[name], {k: v for k, v in port(spec).items() if k != "type"}, name)
+
+
+def freeze_step(store, directory, step, catalog, ports):
     validate("project", step, "step")
+    step = dict(step)
+    for group in ("inputs", "outputs"):
+        step[group] = {k: resolve_port(v, ports) for k, v in step[group].items()}
     validate_domains(step)
-    for spec in (*step["inputs"].values(), *step["outputs"].values()):
-        validate_port(spec)
+    for spec in step["inputs"].values():
+        validate_port(spec, "in")
+    for spec in step["outputs"].values():
+        validate_port(spec, "out")
     item = freeze_files(store, directory, step)
     if "component" in item:
         options = [
@@ -100,31 +136,44 @@ def freeze_step(store, directory, step, catalog):
     return item
 
 
-def freeze_material(store, directory, item):
-    validate_port(item["type"])
+def freeze_material(store, directory, item, ports):
+    item = dict(item, type=resolve_port(item["type"], ports))
+    validate_port(item["type"], "out", material=True)
     raw = _read(directory, item["file"])
-    encoding = item.get("encoding", "json")
+    spec = port(item["type"])
+    encoding = (semantics.current().context.encoding(spec["type"]) if ":" in spec["type"]
+                else spec.get("encoding", "json"))
     semantics.validate_bytes(raw, dict(port(item["type"]), name="material"), encoding)
-    return {"type": item["type"], "blob_ref": store.blob(raw), "encoding": encoding}
+    return {**{k: v for k, v in item.items() if k != "file"},
+            "blob_ref": store.blob(raw), "encoding": encoding}
 
 
 def load(store, path):
+    snapshot = store.snapshot()
+    with semantics.use(store, snapshot):
+        return _load(store, path, snapshot)
+
+
+def _load(store, path, snapshot):
     directory = Path(path).resolve()
     raw = _read(directory, "project.json")
     doc = json.loads(raw)
     validate("project", doc)
+    ports = doc.setdefault("ports", {})
+    for spec in ports.values():
+        validate_port(spec)
+    doc["outputs"] = [resolve_port(spec, ports) for spec in doc["outputs"]]
     outputs = [output_name(spec) for spec in doc["outputs"]]
     if len(set(outputs)) != len(outputs):
         raise Problem("ambiguity", "Each project output needs a distinct name or deliverable type")
     for spec in doc["outputs"]:
-        validate_port(spec)
-    snapshot = store.snapshot()
+        validate_port(spec, "out")
     catalog = store.catalog(snapshot)
     steps = {}
     for step in doc["steps"]:
         if step["id"] in steps or step["id"] == "material":
             raise Problem("invalid_request", f"Duplicate or reserved step ID {step['id']}")
-        steps[step["id"]] = freeze_step(store, directory, step, catalog)
+        steps[step["id"]] = freeze_step(store, directory, step, catalog, ports)
     for component in catalog.values():
         if component["status"] != "published":
             continue
@@ -132,8 +181,9 @@ def load(store, path):
             item = _registered(store, component, impl)
             steps[item["id"]] = item
     materials = {
-        name: freeze_material(store, directory, item) for name, item in doc["materials"].items()
+        name: freeze_material(store, directory, item, ports) for name, item in doc["materials"].items()
     }
+    validate_lineage(materials)
     checks = [freeze_files(store, directory, c) for c in doc["checks"]]
     if len({c["id"] for c in checks}) != len(checks):
         raise Problem("invalid_request", "Project claim identifiers must be distinct")
@@ -150,10 +200,22 @@ def load(store, path):
     }
 
 
-def dependencies(store, manifest, order):
+def validate_lineage(materials):
+    from graphlib import CycleError, TopologicalSorter
+
+    sources = {name: item.get("derived_from", []) for name, item in materials.items()}
+    if any(source not in materials for parents in sources.values() for source in parents):
+        raise Problem("invalid_request", "Material lineage refers to an undeclared material")
+    try:
+        TopologicalSorter(sources).prepare()
+    except CycleError as exc:
+        raise Problem("invalid_request", "Material lineage contains a cycle") from exc
+
+
+def dependencies(store, manifest, order, calls):
     frozen = {}
     for name in order:
-        step = manifest["steps"][name]
+        step = manifest["steps"][calls[name]]
         if "component_ref" in step:
             frozen[name] = store.put(
                 dependency_manifest(store, step["component_ref"], step["realization"])

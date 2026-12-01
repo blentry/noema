@@ -95,7 +95,7 @@ class QualificationScopeTests(unittest.TestCase):
         exact_ref = self.exact["inputs"]["reading"]
 
         def record(claim, material, verdict):
-            ref = store.put({"claims": [claim], "component_ref": component,
+            ref = store.put({"axis": "verification", "claims": [claim], "component_ref": component,
                              "realization_id": "first", "epoch_ref": eligibility.epoch(store),
                              "material_refs": [material], "qualification_ref": package,
                              "package_ref": package, "case_id": "sample",

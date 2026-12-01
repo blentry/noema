@@ -22,35 +22,59 @@ def _registered_type(identifier):
     return bool(urlparse(identifier).scheme)
 
 
-def matches(source, target):
+def mismatch(source, target):
     left, right = port(source), port(target)
     if not (_registered_type(left["type"]) and _registered_type(right["type"])):
         if left["type"] != right["type"]:
-            return False
+            return f"type requires {right['type']!r}, supplied {left['type']!r}"
         left = {k: v for k, v in left.items() if k != "type"}
         right = {k: v for k, v in right.items() if k != "type"}
-    return semantics.facet_mismatch(left, right) is None
+    return semantics.facet_mismatch(left, right)
+
+
+def matches(source, target):
+    return mismatch(source, target) is None
 
 
 def start(outputs):
     return {
         "needs": [["$goal", str(i), spec] for i, spec in enumerate(outputs)],
-        "calls": [],
+        "calls": {},
         "bindings": {},
     }
 
 
-def possible_match(offered, required):
+def definition(manifest, route, instance):
+    return manifest["steps"][route["calls"][instance]]
+
+
+def _ancestor_definitions(consumer, state):
+    """A call may appear in parallel branches. Recursive recipes require a bounded solver."""
+    pending = [consumer]
+    visited = set()
+    while pending:
+        node = pending.pop()
+        if node in visited:
+            continue
+        visited.add(node)
+        pending.extend(
+            destination.rsplit("/", 1)[0]
+            for destination, (supplier, _) in state["bindings"].items()
+            if supplier == node
+        )
+    return {state["calls"][node] for node in visited if node in state["calls"]}
+
+
+def supply_mismatch(offered, required):
     source, target = port(offered), port(required)
     if "bind" in source.get("subject", {}) and "subject" in target:
         target = {k: v for k, v in target.items() if k != "subject"}
-    return matches(source, target)
+    return mismatch(source, target)
 
 
-def supplies(manifest, required):
+def offers(manifest):
     for name, item in manifest["materials"].items():
-        if matches(item["type"], required):
-            yield ["material", name]
+        yield ["material", name], item["type"]
     for name, step in manifest["steps"].items():
         for output, offered in step["outputs"].items():
             if step.get("interface"):
@@ -59,8 +83,7 @@ def supplies(manifest, required):
                 if step.get("map"):
                     offered.pop("fields", None)
                     offered.pop("possible_output", None)
-            if possible_match(offered, required):
-                yield [name, output]
+            yield [name, output], offered
 
 
 def registered_source(offered, required):
@@ -110,7 +133,16 @@ def resolve_ports(step, actual):
                 # The registered field paths refer to individual rows of the resulting array.
                 declared[name].pop("fields", None)
                 declared[name].pop("possible_output", None)
-    return {n: semantics.bound_port(p, bindings) for n, p in declared.items()}
+    outputs = {}
+    for name, spec in declared.items():
+        bound = semantics.bound_port(spec, bindings)
+        encoding = (semantics.current().context.encoding(bound["type"]) if _registered_type(bound["type"])
+                    else bound.get("encoding", "json"))
+        if interface:
+            original = next(p for p in interface["outputs"] if p["name"] == name)
+            encoding = "json" if step.get("map") else semantics.current().context.encoding(original["type"])
+        outputs[name] = dict(bound, encoding=encoding)
+    return outputs
 
 
 def assignment_gap(manifest, state, resolved):
@@ -132,6 +164,13 @@ def assignment_gap(manifest, state, resolved):
             "detail": "Named project outputs require the matching source ports",
         }
     return None
+
+
+def named_outputs(manifest, bindings):
+    return sum(
+        port(spec).get("name") == bindings[f"$goal/{i}"][1]
+        for i, spec in enumerate(manifest["outputs"])
+    )
 
 
 def resource_gap(manifest, bindings, resolved):
@@ -174,7 +213,7 @@ def resolve_route(manifest, state):
         resolved = {("material", k): port(v["type"]) for k, v in manifest["materials"].items()}
         effective_outputs = {}
         for step_id in order:
-            step = manifest["steps"][step_id]
+            step = definition(manifest, state, step_id)
             actual = {
                 n: resolved[tuple(state["bindings"][step_id + "/" + n])] for n in step["inputs"]
             }
@@ -191,7 +230,7 @@ def resolve_route(manifest, state):
         domains = {}
         constraints = list(manifest.get("constraints", []))
         for name in order:
-            step = manifest["steps"][name]
+            step = definition(manifest, state, name)
             domains.update({f"{name}.{key}": d for key, d in step.get("parameters", {}).items()})
             for rule in step.get("constraints", []):
                 terms = {f"{name}.{key}": v for key, v in rule["terms"].items()}
@@ -200,6 +239,7 @@ def resolve_route(manifest, state):
             [],
             {
                 "order": order,
+                "calls": state["calls"],
                 "output_ports": effective_outputs,
                 "bindings": state["bindings"],
                 "domains": domains,
@@ -210,38 +250,59 @@ def resolve_route(manifest, state):
             None,
         )
     consumer, name, required = state["needs"][0]
-    choices = list(supplies(manifest, required))
-    if consumer == "$goal" and port(required).get("name"):
-        named = [s for s in choices if s[1] == required["name"]]
-        choices = named or choices
+    choices, rejected = [], []
+    for supplier, offered in offers(manifest):
+        reason = supply_mismatch(offered, required)
+        if reason is None:
+            choices.append(supplier)
+        elif port(offered)["type"] == port(required)["type"]:
+            rejected.append({"source": supplier, "detail": reason})
     if not choices:
         return (
             [],
             None,
             {
-                "kind": "missing_capability",
+                "kind": "interface_mismatch" if rejected else "missing_capability",
                 "consumer": consumer,
                 "port": name,
                 "required": required,
-                "detail": "Supply a producer or material for this input",
+                "detail": rejected[0]["detail"] if rejected else "Supply a producer or material for this input",
+                **({"rejections": rejected} if rejected else {}),
             },
         )
     alternatives = []
-    for supplier in choices:
-        node, _ = supplier
-        if consumer == node:
+    ancestors = _ancestor_definitions(consumer, state)
+    selected_outputs = [v for k, v in state["bindings"].items() if k.startswith("$goal/")]
+    for recipe, output in choices:
+        if recipe in ancestors:
             continue
-        needs = list(state["needs"][1:])
         calls = state["calls"]
-        if node != "material" and node not in calls:
-            needs.extend([node, k, p] for k, p in manifest["steps"][node]["inputs"].items())
-            calls = [*calls, node]
-        if consumer == "$goal" and supplier in [
-            v for k, v in state["bindings"].items() if k.startswith("$goal/")
-        ]:
-            continue
-        bindings = {**state["bindings"], f"{consumer}/{name}": supplier}
-        alternatives.append({"needs": needs, "calls": calls, "bindings": bindings})
+        existing = [node for node, identifier in calls.items() if identifier == recipe]
+        fresh = recipe if not existing else f"{recipe}~{len(existing) + 1}"
+        instances = [fresh, *existing]
+        if existing and not any([node, output] in state["bindings"].values() for node in existing):
+            # A second output of an existing call can supply this requirement.
+            # Keep a separate call as a candidate when object/parameter bindings can differ.
+            if not manifest["steps"][recipe]["inputs"] and not manifest["steps"][recipe].get("parameters"):
+                instances = existing
+        for instance in instances:
+            supplier = [instance, output]
+            if consumer == "$goal" and supplier in selected_outputs:
+                continue
+            needs = list(state["needs"][1:])
+            bound_calls = calls
+            if recipe != "material" and instance == fresh:
+                step = manifest["steps"][recipe]
+                bound_calls = {**calls, instance: recipe}
+                output_subject = port(step["outputs"][output]).get("subject", {})
+                target_subject = port(required).get("subject", {})
+                for input_name, spec in step["inputs"].items():
+                    if ("instance" in target_subject and "bind" in output_subject
+                            and port(spec).get("subject", {}).get("bind") == output_subject["bind"]):
+                        spec = dict(port(spec), subject={**port(spec)["subject"], **target_subject})
+                    needs.append([instance, input_name, spec])
+            bindings = {**state["bindings"], f"{consumer}/{name}": supplier}
+            alternatives.append({"needs": needs, "calls": bound_calls, "bindings": bindings})
     return alternatives, None, None
 
 
@@ -322,20 +383,20 @@ def parameter_choice(manifest, state, timeout_ms):
         if result != "feasible":
             return [], None, result == "unknown"
     params = {node: {} for node in state["order"]}
-    cost = sum(Fraction(str(manifest["steps"][s].get("cost", 0))) for s in params)
+    cost = sum(Fraction(str(definition(manifest, state, s).get("cost", 0))) for s in params)
     for key, value in values.items():
         step, name = key.rsplit(".", 1)
         params[step][name] = value
         domain = domains[key]
         if "costs" in domain:
             cost += Fraction(str(domain["costs"][domain["choices"].index(value)]))
-    candidate = {k: state[k] for k in ("order", "bindings", "output_ports")}
+    candidate = {k: state[k] for k in ("calls", "order", "bindings", "output_ports")}
     candidate.update(parameters=params, cost=str(cost))
     # All candidate scores count each required claim once.
     direct = set()
     for i, output in enumerate(manifest["outputs"]):
         supplier, _ = state["bindings"][f"$goal/{i}"]
-        step = manifest["steps"].get(supplier, {})
+        step = definition(manifest, state, supplier) if supplier != "material" else {}
         sources = {step.get("source_ref"), *step.get("modules", {}).values()}
         name = port(output).get("name", port(output)["type"])
         for check in manifest["checks"]:

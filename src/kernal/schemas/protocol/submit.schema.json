@@ -82,12 +82,29 @@
                 "pattern": "^sha256:[0-9a-f]{64}$"
               },
               "uniqueItems": true
+            },
+            "acquisition_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "partition": {
+              "type": "string",
+              "minLength": 1
             }
           },
           "required": [
             "file",
             "port"
-          ]
+          ],
+          "dependentRequired": {
+            "partition": [
+              "acquisition_id",
+              "file"
+            ],
+            "acquisition_id": [
+              "file"
+            ]
+          }
         },
         {
           "type": "object",
@@ -122,6 +139,14 @@
                 "pattern": "^sha256:[0-9a-f]{64}$"
               },
               "uniqueItems": true
+            },
+            "acquisition_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "partition": {
+              "type": "string",
+              "minLength": 1
             }
           },
           "required": [
@@ -146,7 +171,16 @@
                 "port"
               ]
             }
-          ]
+          ],
+          "dependentRequired": {
+            "partition": [
+              "acquisition_id",
+              "file"
+            ],
+            "acquisition_id": [
+              "file"
+            ]
+          }
         },
         {
           "type": "object",

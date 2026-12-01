@@ -217,13 +217,22 @@ def deformation(inputs, parameters):
     ):
         raise ValueError("A sweep needs distinct nonnegative tare, span and intermediate loads")
     _positive(sweep["gravity_m_s2"])
-    with TemporaryDirectory() as tmp:
-        response = [_responses(m, beam, sweep, Path(tmp)) for m in inputs["meshes"]["meshes"]]
+    length = beam["length_mm"]
+    rigidity = beam["young_mpa"] * beam["width_mm"] * beam["height_mm"] ** 3 / 12
+    max_force = max(grams) * sweep["gravity_m_s2"] / 1000
+    predicted_ratio = max_force * length**2 / (3 * rigidity)
+    # At w/L <= 0.05 the Euler–Bernoulli tip slope is <= 0.075 rad;
+    # dropping the slope term in the curvature changes it by less than 1%.
+    response = []
+    if predicted_ratio <= 0.05:
+        with TemporaryDirectory() as tmp:
+            response = [_responses(m, beam, sweep, Path(tmp)) for m in inputs["meshes"]["meshes"]]
     return {
         "bending": {
             "beam": beam,
             "gravity_m_s2": sweep["gravity_m_s2"],
             "step_sha256": inputs["meshes"]["step_sha256"],
+            "small_deflection": {"predicted_tip_over_length": predicted_ratio, "limit": 0.05},
             "resolutions": response,
         }
     }
@@ -235,12 +244,16 @@ def _beam_oracle(data):
     length, width, height = (beam[key] for key in ("length_mm", "width_mm", "height_mm"))
     rigidity = beam["young_mpa"] * width * height**3 / 12.0
     gauge_x = sum(beam["gauge_x_mm"]) / 2.0
+    if len(data["resolutions"]) != 2:
+        return False
     coarse, fine = data["resolutions"]
     if coarse["elements"] >= fine["elements"] or len(coarse["rows"]) != len(fine["rows"]):
         return False
     for a, b in zip(coarse["rows"], fine["rows"], strict=True):
         force = b["mass_g"] * data["gravity_m_s2"] / 1000
         tip = -force * length**3 / (3 * rigidity)
+        if max(abs(tip), abs(a["tip_z_mm"]), abs(b["tip_z_mm"])) > 0.05 * length:
+            return False
         strain = force * (length - gauge_x) * height / (2 * rigidity)
         for label, ref in [("tip_z_mm", tip), ("gauge_strain", strain)]:
             if not (

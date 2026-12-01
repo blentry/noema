@@ -12,6 +12,8 @@ CLI 和 MCP 使用相同的动作、JSON 请求和响应。开始工程项目时
 | `inspect` | `project` 读项目，`receipt` 读请求回执，`artifact` 分页读产物。另有组件运行的 `status/trace/verdict`、计划的 `report/gap` 和库的 `qualification/impact/usage` |
 | `register` | 用 `component/package/qualification` 登记组件、包或反例处置。项目步骤发布时提交 `project_ref`、`step_id` 和稳定接口，用 `qualify` 运行固定的包验收 |
 
+项目清单可在 `ports` 中一次声明探头、时钟等具名端口，材料与步骤直接用名称引用。引用处可补充对象和字段的约束，已声明的属性须一致，字段按 JSON 指针逐项合并。指定方向的端口只能用在对应方向。目标输出名用于同等可行路线之间的选择，可行性和交付成本优先。已登记类型从词汇包取得编码，局部类型缺省使用 JSON，原始文件用端口的 `encoding: "bytes"` 声明。
+
 项目的步骤可以声明参数的有限选项和成本，或有界整数、有理数及线性约束。搜索从所需产物向输入回溯，候选运行按独立判据评估。完整枚举且满足成本目标时可给出 `optimal=true`。只有一个求解见证、预算耗尽或缺少可支持的判据时，要同时阅读搜索状态与逐项判断。[项目格式](../../src/kernal/schemas/project.schema.json)
 
 ```json

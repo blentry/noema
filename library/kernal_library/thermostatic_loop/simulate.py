@@ -24,15 +24,6 @@ def _enthalpy(temp_c, pressure_pa):
     return PropsSI("Hmass", "T", temp_c + 273.15, "P", pressure_pa, FLUID)
 
 
-def _temperature(enthalpy, pressure_pa):
-    # The IF97 backwards equation is approximate. Correct against its forward equation.
-    kelvin = PropsSI("T", "Hmass", enthalpy, "P", pressure_pa, FLUID)
-    for _ in range(2):
-        error = PropsSI("Hmass", "T", kelvin, "P", pressure_pa, FLUID) - enthalpy
-        kelvin -= error / PropsSI("Cpmass", "T", kelvin, "P", pressure_pa, FLUID)
-    return kelvin - 273.15
-
-
 def _relay(measured_c, settings, previous):
     if measured_c <= settings["target_c"] - settings["deadband_k"]:
         return True
@@ -41,23 +32,44 @@ def _relay(measured_c, settings, previous):
     return previous
 
 
+def _advance(temp_c, duration, power, settings):
+    """Integrate the liquid heat balance with the relay fixed over one control interval."""
+    from scipy.integrate import solve_ivp
+
+    pressure = settings["pressure_pa"]
+    mass = settings["water_mass_kg"]
+
+    def rates(time, state):
+        temperature = state[0]
+        loss_w = settings["loss_w_per_k"] * (temperature - settings["ambient_c"])
+        cp = PropsSI("Cpmass", "T", temperature + 273.15, "P", pressure, FLUID)
+        return [(power - loss_w) / (mass * cp), loss_w]
+
+    solution = solve_ivp(rates, (0, duration), [temp_c, 0.0], rtol=1e-9, atol=1e-10)
+    if not solution.success:
+        raise ValueError(f"Thermal integration failed: {solution.message}")
+    final, loss_j = map(float, solution.y[:, -1])
+    _enthalpy(final, pressure)
+    return final, loss_j
+
+
 def _plant(settings, initial_c):
     dt = settings["period_s"]
     duration = settings["duration_s"]
-    steps = round(duration / dt)
     mass = settings["water_mass_kg"]
     pressure = settings["pressure_pa"]
     slope = settings["volts_per_deg_c"]
     rc = settings["resistance_ohm"] * settings["capacitance_f"]
     if min(dt, duration, mass, pressure, slope, rc, settings["heater_w"]) <= 0:
         raise ValueError("Thermal, sensor and sampling parameters must be positive")
+    steps = round(duration / dt)
     if not math.isclose(steps * dt, duration) or steps < 2:
         raise ValueError("Duration must contain an integral number of sample periods")
     if not 0 < initial_c < settings["target_c"] < 85 or settings["loss_w_per_k"] < 0:
         raise ValueError("Expected a liquid water heating run between 0 and 85 degC")
     if settings["deadband_k"] <= 0 or not 0 <= settings["settle_after_s"] < duration:
         raise ValueError("Invalid controller acceptance window")
-    h = _enthalpy(initial_c, pressure)
+    _enthalpy(initial_c, pressure)
     temps = [initial_c]
     samples = [initial_c * slope]
     filtered = samples[0]
@@ -73,12 +85,10 @@ def _plant(settings, initial_c):
         measured_c = code * 3.3 / 4095 / slope
         heating = _relay(measured_c, settings, heating)
         input_j = settings["heater_w"] * dt if heating else 0.0
-        loss_j = settings["loss_w_per_k"] * (temps[-1] - settings["ambient_c"]) * dt
+        next_c, loss_j = _advance(temps[-1], dt, input_j / dt, settings)
         heat.append(input_j)
         loss.append(loss_j)
         switches.append(heating)
-        h += (input_j - loss_j) / mass
-        next_c = _temperature(h, pressure)
         voltage = next_c * slope
         if not 0 <= voltage <= 3.3:
             raise ValueError("Sensor outside ADC range")
@@ -214,9 +224,15 @@ def _thermal_steps_valid(plant):
     hs = [_enthalpy(t, cfg["pressure_pa"]) for t in ts]
     for i, (state, heat, loss) in enumerate(zip(plant["heater_on"], plant["heater_j"],
                                                  plant["ambient_loss_j"], strict=True)):
-        expected_loss = cfg["loss_w_per_k"] * (ts[i] - cfg["ambient_c"]) * dt
+        conductance = cfg["loss_w_per_k"]
+        loss_bounds = sorted(conductance * (t - cfg["ambient_c"]) * dt for t in ts[i:i+2])
+        if conductance:
+            equilibrium = cfg["ambient_c"] + (cfg["heater_w"] if state else 0) / conductance
+            low, high = sorted((ts[i], equilibrium))
+            if not low - 1e-7 <= ts[i+1] <= high + 1e-7:
+                return False
         if (heat != (cfg["heater_w"] * dt if state else 0)
-                or not math.isclose(loss, expected_loss, abs_tol=1e-8)
+                or not loss_bounds[0] - 1e-6 <= loss <= loss_bounds[1] + 1e-6
                 or abs(cfg["water_mass_kg"] * (hs[i+1] - hs[i]) - heat + loss) >= 0.005):
             return False
     return len(plant["heater_on"]) == len(times) - 1

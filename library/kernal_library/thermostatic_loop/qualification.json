@@ -180,6 +180,7 @@
     {
       "call": "speciation",
       "id": "chemistry",
+      "checker_dependencies": {"executables": ["phreeqc"], "environment_files": ["PHREEQC_DATABASE"]},
       "reference": {
         "stage": "chemistry"
       }
@@ -197,6 +198,7 @@
     {
       "call": "root",
       "id": "water",
+      "checker_dependencies": {"executables": ["phreeqc"], "environment_files": ["PHREEQC_DATABASE"]},
       "reference": {
         "stage": "water",
         "target_c": 30,

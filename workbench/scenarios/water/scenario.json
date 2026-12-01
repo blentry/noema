@@ -15,6 +15,15 @@
       },
       "expect": "failed",
       "failed_step": "root/evaluate"
+    },
+    {
+      "name": "unreachable-target",
+      "replace": {
+        "settings": "unreachable-target.json",
+        "initial_temperature": "warm-initial.json"
+      },
+      "expect": "failed",
+      "failed_step": "root/evaluate"
     }
   ],
   "type_fault": {

@@ -149,6 +149,20 @@ class ScientificReuseTests(unittest.TestCase):
         pkg = self.request("register", "package", {"package": package})["package_ref"]
         return self.request("register", "qualify", {"package_ref": pkg})
 
+    def test_every_evidence_axis_is_required_regardless_of_order(self):
+        self.assertEqual(self.setup_case("celsius_point_to_kelvin")["status"], "passed")
+        criterion = self.case["goal"]["acceptance"][0]
+        integration = dict(criterion, axis="integration")
+        verification = dict(criterion, axis="verification")
+        for order in ([verification, integration], [integration, verification]):
+            self.case["goal"]["acceptance"] = order
+            self.assertNotEqual(self.plan(self.case["material_refs"])["status"], "planned")
+        trial = self.plan(self.case["material_refs"], exploratory=True)
+        self.assertIn(trial["status"], {"planned", "partial"})
+        job = self.run_plan(trial)
+        self.assertEqual(self.request("inspect", "status", job)["status"], "failed")
+        self.assertIn("unknown", {j["verdict"] for j in self.request("inspect", "verdict", job)["claims"]})
+
     def test_source_checked_affine_range(self):
         from kernal.coverage import INTERVAL
 
@@ -195,6 +209,30 @@ class ScientificReuseTests(unittest.TestCase):
         cert = result["cases"][0]["coverage_certificate"]
         self.assertEqual(cert["p_value"], "1/252")
         self.assertEqual(cert["inference"], "conditional_on_sampling_design")
+        self.assertNotEqual(self.plan(self.case["material_refs"])["status"], "planned")
+        self.case["goal"]["acceptance"][0]["accept_conditional"] = True
+        willing = self.plan(self.case["material_refs"])
+        self.assertEqual(willing["status"], "planned", willing)
+        job = self.run_plan(willing)
+        verdict = self.request("inspect", "verdict", job)
+        self.assertEqual(verdict["open_obligations"], [])
+        judged = [c for c in verdict["claims"] if c["axis"] == "uncertainty"]
+        self.assertTrue(judged)
+        self.assertTrue(all(c["conditions"] and c["verdict"] == "conditional" for c in judged))
+
+        # Project delivery references the qualified use under the same actual material.
+        from kernal.project_runtime import library_judgment
+        criteria = {"id": "population", "output": "report", "axis": "uncertainty",
+                    "predicate": {k: v for k, v in self.case["goal"]["acceptance"][0].items()
+                                  if k not in {"axis", "accept_conditional"}}}
+        step = {"component_ref": self.case["component_ref"], "realization": "python"}
+        manifest = {"outputs": ["report"], "steps": {"population": step}}
+        route = {"bindings": {"$goal/0": ["use", "report"]}, "calls": {"use": "population"},
+                 "step_executions": {"use": [job["execution_ref"]]}}
+        use = library_judgment(self.store, manifest, route, criteria, {"verdict": "unknown"})
+        self.assertEqual(use["verdict"], "conditional")
+        self.assertEqual(set(use["conditions"]), set(cert["premises"]))
+        self.assertTrue(use["evidence_refs"])
         raw["observations"][0]["success"] = False
         self.assertFalse(sample_result(raw, p)["supported"])
         self.assertNotEqual(

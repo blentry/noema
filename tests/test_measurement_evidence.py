@@ -70,6 +70,18 @@ class MeasurementEvidenceTests(unittest.TestCase):
             self.assertEqual(assess(10.3), "supported")
             self.assertEqual(assess(10.4), "unknown")
             self.assertEqual(assess(11), "refuted")
+            check["source_ref"] = store.blob(b"def check(outputs, parameters):\n    return False\n")
+            self.assertEqual(assess(11), "refuted")
+            check["source_ref"] = source
+            observation = store.get(measurement)
+            measured_difference = store.put(dict(observation, role="difference"))
+            difference_error = store.put(dict(store.get(uncertainty), measurement_ref=measured_difference))
+            check["reference_ref"] = store.put(dict(oracle, measurement_ref=measured_difference,
+                                                   uncertainty_ref=difference_error))
+            target["role"] = "point"
+            self.assertEqual(assess(10), "unknown")
+            target["role"] = "difference"
+            self.assertEqual(assess(10), "supported")
             check["reference_ref"] = store.put(
                 dict(oracle, measurement_ref=store.put("not a measurement"))
             )

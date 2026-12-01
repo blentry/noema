@@ -191,7 +191,9 @@ async def probe(client, scenario_id, root_definition, goal, material_refs):
             "missing_capability" in plans[k]["gap_kinds"] for k in ("automatic", "renamed")
         )
         if (
-            None in structural["rank"].values()
+            fts["rank"]["original"] is None
+            or fts["rank"]["original"] > fts["first_page_count"]
+            or None in structural["rank"].values()
             or plans["automatic"]["status"] not in {"planned", "partial"}
             or plans["automatic"]["selected_ref"] not in positive_refs
             or plans["renamed"]["status"] not in {"planned", "partial"}

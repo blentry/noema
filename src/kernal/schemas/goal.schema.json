@@ -107,6 +107,9 @@
             "uncertainty",
             "integration"
           ]
+        },
+        "accept_conditional": {
+          "type": "boolean"
         }
       }
     }

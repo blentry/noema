@@ -4,6 +4,7 @@
   "stage_category": "urn:noema:category:scale",
   "subject": "urn:noema:subject:electronic_scale_system",
   "title": "Verify a strain-gauge cantilever weighing instrument",
+  "aliases": ["电子秤", "悬臂梁电子秤", "弹性称重装置"],
   "inputs": {
     "beam": {
       "type": "urn:noema:type:cantilever_geometry",

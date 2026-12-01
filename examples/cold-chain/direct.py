@@ -37,7 +37,8 @@ def solve(directory):
     ]
     missing = gap_function({"records": raw, "policy": policy}, {})["missing"]
     history = functions["history"](
-        {"records": raw, "policy": policy, "missing": missing, "kelvin": kelvin, "utc": times}, {}
+        {"records": raw, "policy": policy, "missing": missing, "kelvin": kelvin, "utc": times,
+         "anchor": files["anchor"]}, {}
     )["history"]
     if not checks["history"]({"output": history, "materials": files}, {"reference": reference}):
         raise ValueError("Direct calculation failed the historical reference")

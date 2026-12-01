@@ -4,7 +4,9 @@ from copy import deepcopy
 
 from . import qualification_scope, semantics
 from .contracts import validate
-from .eligibility import claim_key, typed_material
+from .search_text import tokens
+from .evidence import predicate_key
+from .eligibility import typed_material
 from .composition import validate_component
 from .store import Problem, encode, publication_target
 from .vocabulary import category_refs
@@ -27,8 +29,8 @@ def validate_cases(store, package):
             raise Problem("reference_unavailable", f"{case['id']}: target is not published")
         if not any(r["id"] == case["realization_id"] for r in component["realizations"]):
             raise Problem("invalid_request", f"{case['id']}: unknown realization")
-        claims = {claim_key(c) for c in case["goal"]["acceptance"]}
-        declared = {claim_key(c) for c in component["contract"]["post"]}
+        claims = {predicate_key(c) for c in case["goal"]["acceptance"]}
+        declared = {predicate_key(c) for c in component["contract"]["post"]}
         if not claims or claims - declared:
             raise Problem(
                 "invalid_request", f"{case['id']}: test claims must be declared by its target"
@@ -160,7 +162,7 @@ def publish_component(store, component):
                 *(p["type"] for p in component["interface"]["outputs"]),
             ]
         )
-        store.db.execute("INSERT INTO component_words(ref,words) VALUES(?,?)", (ref, text))
+        store.db.execute("INSERT INTO component_words(ref,words) VALUES(?,?)", (ref, " ".join(tokens(text))))
         interface = component["interface"]
         store.db.execute(
             "INSERT INTO component_index VALUES(?,?,?,?,?)",

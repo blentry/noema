@@ -13,4 +13,4 @@
 
 ## 默认配置
 
-检索默认每页三张卡片，可通过 `KERNAL_PAGE_SIZE` 配置。检查计划的 `options.max_cards` 和 `options.default_report_budget` 控制首轮摘要，完整报告可按引用读取。搜索预算用 `expansions` 和 `wall_ms` 指定。所有预算都属于请求或展示配置。
+检索默认每页三张卡片，可通过 `KERNAL_PAGE_SIZE` 配置。检查计划的 `options.max_cards` 和 `options.default_report_budget` 控制首轮摘要，完整报告可按引用读取。组件规划请求用 `expansions` 和 `wall_ms` 约束搜索。项目清单还用 `trials` 限制候选尝试次数，可用 `effect_trials` 单独限制涉及外部动作的路线数。交付时限由 `deadline_ms` 声明。[项目预算与恢复](05-runtime-roles-tools.md)

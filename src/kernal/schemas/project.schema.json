@@ -2,11 +2,29 @@
   "type": "object",
   "properties": {
     "schema": {
-      "const": "noema.project/1"
+      "const": "noema.project/2"
     },
     "target": {
       "type": "string",
       "minLength": 1
+    },
+    "ports": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
     },
     "outputs": {
       "type": "array",
@@ -104,6 +122,14 @@
         ],
         "additionalProperties": false
       }
+    },
+    "effect_trials": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "deadline_ms": {
+      "type": "integer",
+      "minimum": 1
     }
   },
   "required": [
@@ -409,8 +435,26 @@
         "holdouts": {
           "type": "array",
           "items": {
-            "type": "string",
-            "minLength": 1
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string",
+                "minLength": 1
+              },
+              "acquisition_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "partition": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "file",
+              "acquisition_id"
+            ],
+            "additionalProperties": false
           }
         },
         "modules": {
@@ -428,7 +472,42 @@
           }
         },
         "predicate": {
-          "$ref": "https://noema.local/schemas/goal.schema.json#/$defs/predicate"
+          "type": "object",
+          "required": [
+            "check_ref"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "check_ref": {
+              "$ref": "https://noema.local/schemas/port.schema.json#/$defs/key"
+            },
+            "parameters": {
+              "type": "object"
+            },
+            "evidence_kind": {
+              "enum": [
+                "formal",
+                "test",
+                "simulation",
+                "empirical",
+                "human"
+              ]
+            },
+            "min_grade": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4
+            }
+          }
+        },
+        "accept_conditional": {
+          "type": "boolean"
+        },
+        "independence": {
+          "enum": [
+            "new_acquisition",
+            "declared_partition"
+          ]
         }
       },
       "required": [
@@ -474,7 +553,8 @@
             "partial",
             "succeeded",
             "blocked",
-            "unknown"
+            "unknown",
+            "ready"
           ]
         },
         "target": {
@@ -519,6 +599,18 @@
         },
         "search": {
           "type": "object"
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "revision_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "timing": {
+          "type": "object"
         }
       },
       "required": [
@@ -554,18 +646,33 @@
           "type": "string",
           "minLength": 1
         },
-        "encoding": {
-          "enum": [
-            "json",
-            "bytes"
-          ]
+        "acquisition_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "partition": {
+          "type": "string",
+          "minLength": 1
+        },
+        "derived_from": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
         }
       },
       "required": [
         "type",
         "file"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "dependentRequired": {
+        "partition": [
+          "acquisition_id"
+        ]
+      }
     }
   }
 }

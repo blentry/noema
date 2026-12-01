@@ -46,12 +46,34 @@ def history(inputs, parameters):
         )
     if next(converted, None) is not None:
         raise ValueError("Converted rows do not correspond to the supplied records")
+    clock = inputs["anchor"]
+    tick_s = q(clock["seconds_per_tick"])
+    if tick_s <= 0:
+        raise ValueError("Acquisition clock must advance with tick count")
+    origin = q(clock["utc_seconds"]) - clock["base_ticks"] * tick_s
+    start = origin + policy["first_tick"] * tick_s
+    end = origin + policy["last_tick"] * tick_s
+    safe = sorted(
+        q(sample["utc_s"]) for sample in observed
+        if sample["threshold_status"] == "within" and start <= q(sample["utc_s"]) <= end
+    )
+    times = [start, *safe, end]
+    duration = q(policy["event_duration_s"])
+    if end < start or duration <= 0:
+        raise ValueError("Expected an ordered recording window and positive event duration")
+    longest = max(right - left for left, right in zip(times, times[1:]))
+    # A closed event of exactly this length would include a safe endpoint.
+    excluded = longest < duration or (longest == duration and bool(safe))
     return {
         "history": {
             "samples": observed,
             "missing_ticks": inputs["missing"],
-            "continuous_excursion": "unknown",
-            "reason": "Unobserved temperatures between samples have no rate bound.",
+            "continuous_excursion": "refuted" if excluded else "unknown",
+            "reason": (
+                "Every interval of the requested duration contains a confirmed safe sample "
+                "or exceeds the recording window." if excluded
+                else "The available samples and window allow an unobserved excursion."
+            ),
         }
     }
 

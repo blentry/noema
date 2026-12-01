@@ -23,7 +23,10 @@ def check(outputs, parameters):
         )
     if stage == "deformation":
         beam, sweep = inputs["beam"], inputs["loads"]
-        bending = outputs["bending"]["resolutions"][-1]["rows"]
+        resolutions = outputs["bending"]["resolutions"]
+        if len(resolutions) != 2:
+            return False
+        bending = resolutions[-1]["rows"]
         stiffness = (
             3
             * beam["young_mpa"]
@@ -31,7 +34,7 @@ def check(outputs, parameters):
             / beam["length_mm"] ** 3
         )
         return all(
-            math.isclose(
+            abs(row["tip_z_mm"]) <= 0.05 * beam["length_mm"] and math.isclose(
                 row["tip_z_mm"] * stiffness,
                 sweep["load_direction"] * g * sweep["gravity_m_s2"] / 1000,
                 rel_tol=ref["beam_rel_tol"],

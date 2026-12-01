@@ -6,6 +6,7 @@ import time
 from itertools import chain, product
 
 from .contracts import validate
+from .evidence import predicate_key
 from .store import digest
 from .composition import (
     MaterialMismatch,
@@ -13,7 +14,7 @@ from .composition import (
     by_name,
     check_resource_bindings,
     claim_facts,
-    claim_key,
+
     compatible,
     expand,
     interval,
@@ -246,7 +247,7 @@ def _supply(
             for producer, output, conversion_path in _candidates(p, catalog, search, facts=facts):
                 if (producer["id"], producer["version"]) in (*stack, key):
                     continue
-                if any(claim_key(c) not in component_facts for c in producer["contract"]["pre"]):
+                if any(predicate_key(c) not in component_facts for c in producer["contract"]["pre"]):
                     continue
                 try:
                     sub = _supply(
@@ -564,7 +565,7 @@ def _join_choices(goal, catalog, search):
                 call_id = "produce_" + str(len(children))
                 children[key] = pin(child, call_id)
                 effects.update(child["effects"])
-                pre.update((claim_key(p), p) for p in child["contract"]["pre"])
+                pre.update((predicate_key(p), p) for p in child["contract"]["pre"])
                 for p in child["interface"]["inputs"]:
                     name = p["name"]
                     if name in inputs and (
@@ -598,7 +599,7 @@ def _join_choices(goal, catalog, search):
             }
             for a in goal["acceptance"]
         ]
-        if any(claim_key(c) not in post for c in claims):
+        if any(predicate_key(c) not in post for c in claims):
             continue
         yield {
             "schema": "noema.component/3",
@@ -696,24 +697,24 @@ def plan(
             raise PlanError("interface_mismatch", "Root descriptor differs from the pinned version")
         component = published
     subgoals = []
-    wanted = {claim_key(a) for a in goal["acceptance"]}
+    wanted = {predicate_key(a) for a in goal["acceptance"]}
     for method in methods:
         pattern = method["goal_pattern"]
         if all(
             any(compatible(port, need, facts=semantic_facts) for port in pattern["outputs"])
             for need in goal["outputs"]
         ):
-            if wanted <= {claim_key(a) for a in pattern["acceptance"]}:
+            if wanted <= {predicate_key(a) for a in pattern["acceptance"]}:
                 subgoals.extend(item["goal"] for item in method["subgoals"])
 
     def preference(c):
-        relevant = {claim_key(p) for p in c["contract"]["post"]}
+        relevant = {predicate_key(p) for p in c["contract"]["post"]}
         for i, subgoal in enumerate(subgoals):
             if all(
                 any(compatible(p, need, facts=semantic_facts) for p in c["interface"]["outputs"])
                 for need in subgoal["outputs"]
             ):
-                if {claim_key(p) for p in subgoal["acceptance"]} <= relevant:
+                if {predicate_key(p) for p in subgoal["acceptance"]} <= relevant:
                     return i
         return len(subgoals)
 

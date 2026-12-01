@@ -1,14 +1,14 @@
 """Carry concrete qualification witnesses through planned component connections."""
 
 from .qualification_scope import same_value
-from .eligibility import observations_for, claim_key, eligibility
+from .eligibility import observations_for, eligibility
+from .store import digest
 
 
 def required_claims(component, criteria=()):
     """Keep every public postcondition and apply the goal's stricter criteria to matching claims."""
-    required = {claim_key(claim): claim for claim in component["contract"]["post"]}
-    required.update({claim_key(claim): claim for claim in criteria})
-    return list(required.values())
+    requirements = (*component["contract"]["post"], *criteria)
+    return list({digest(claim): claim for claim in requirements}.values())
 
 
 def assess_call(store, component_ref, realization_id, claims, inputs, *, pending=(), seq=None):

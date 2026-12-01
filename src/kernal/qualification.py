@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 from . import eligibility
-from .eligibility import claim_key, observations_for, typed_material, evidence_event as _event
+from .evidence import predicate_key, measured_verdict, missing_acquisitions
+from .eligibility import observations_for, typed_material, evidence_event as _event
 
 from . import execution, qualification_scope, semantics
 from .registration import validate_cases
@@ -177,6 +178,8 @@ def _record_case(store, run, case, actual):
         "verdict": verdict,
         "positive": not rejected and status == "passed",
         "observed": actual,
+        "conditions": sorted(set(actual.get("coverage_certificate", {}).get("premises", []))
+                             | set(actual.get("conditions", []))),
     }
     # Each case outcome indexes the same assurance bundle shape as an actual execution.
     from .contracts import validate
@@ -204,7 +207,8 @@ def _record_case(store, run, case, actual):
             "checker_ref": case["checker_ref"].removeprefix("urn:noema:check:"),
             "epoch_ref": run["epoch_ref"],
             "grade": 2 if verdict in {"pass", "fail"} else 0,
-            "verdict": verdict,
+            "verdict": "conditional" if verdict == "pass" and record["conditions"] else verdict,
+            "conditions": record["conditions"],
             "reasons": [actual.get("reason") or actual.get("code") or status],
         },
     }
@@ -280,12 +284,12 @@ def _run_case(store, run, case, frozen):
         if not known_failures or not trace["outputs"] or case.get("expect") == "reject":
             return dict(details, kind="blocked", stage="run", code=code, reason=reason)
 
-    expected_criteria = {claim_key(c) for c in case["goal"]["acceptance"]}
+    expected_criteria = {predicate_key(c) for c in case["goal"]["acceptance"]}
     actual_criteria = set()
     for obs in observations:
         claim = store.get(obs["claim_ref"])
-        if claim["phase"] == "goal" and obs["verdict"] == "pass":
-            actual_criteria.add(claim_key(claim["predicate"]))
+        if claim["phase"] == "goal" and obs["verdict"] in {"pass", "conditional"}:
+            actual_criteria.add(predicate_key(claim["predicate"]))
     with semantics.use(store, run["registry_key"], component.get("vocabulary_refs", [])) as context:
         values = {
             name: _native_material(store, ref, context) for name, ref in trace["outputs"].items()
@@ -371,8 +375,11 @@ def _run_case(store, run, case, frozen):
         from .measurement import comparison, dependencies
 
         details["measurement_dependencies"] = dependencies(store, params["reference"])
+        details["conditions"] = missing_acquisitions(store.get(r) for r in case["material_refs"])
         measured = comparison(store, case, values)
-        answer = measured if answer is True else None
+        opinion = "unknown" if type(answer) is not bool else ("supported" if answer else "refuted")
+        decision = measured_verdict(opinion or "unknown", measured)
+        answer = {"supported": True, "refuted": False, "unknown": None}[decision]
         details["measurement_comparison"] = {
             "verdict": "unknown" if answer is None else ("pass" if answer else "fail"),
             "oracle_ref": case["oracle_ref"],
@@ -450,8 +457,8 @@ def _package_result(store, run):
                     or (
                         case["target"] == "package" and failure["package_ref"] != run["package_ref"]
                     )
-                    or not {claim_key(c) for c in case["goal"]["acceptance"]}.intersection(
-                        claim_key(c) for c in failure["claims"]
+                    or not {predicate_key(c) for c in case["goal"]["acceptance"]}.intersection(
+                        predicate_key(c) for c in failure["claims"]
                     )
                 ):
                     continue

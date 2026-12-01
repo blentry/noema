@@ -23,6 +23,9 @@
     "type": {
       "$ref": "#/$defs/key"
     },
+    "encoding": {
+      "enum": ["json", "bytes"]
+    },
     "resource": {
       "enum": [
         "information",

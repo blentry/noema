@@ -1,6 +1,7 @@
 """Independent cold-chain references and the plain Python control for project acceptance."""
 
 from copy import deepcopy
+from hashlib import sha256
 from pathlib import Path
 from runpy import run_path
 from tempfile import TemporaryDirectory
@@ -71,6 +72,24 @@ class ColdChainTests(unittest.TestCase):
                 self.assertIsNone(result["outputs"]["configuration"])
                 self.assertEqual({c["verdict"] for c in result["candidates"]}, {"unknown"})
 
+    def test_certified_safe_sample_breaks_every_45_second_interval(self):
+        with TemporaryDirectory() as tmp:
+            project = Path(tmp) / "project"
+            shutil.copytree(EXAMPLE, project)
+            path = project / "readings.json"
+            rows = json.loads(path.read_bytes())
+            next(row for row in rows if row["tick"] == 20)["temperature"] = 278.15
+            path.write_text(json.dumps(rows))
+            history = self.solve(project)["outputs"]["history"]
+            self.assertEqual(history["continuous_excursion"], "refuted")
+            from scripts.accept_projects import score
+            products = self.solve(project)["outputs"]
+            products["history"]["continuous_excursion"] = "unknown"
+            self.assertFalse(score(products, project)["gates"]["historical_reference"])
+            policy = dict(self.policy, event_duration_s=40)
+            (project / "policy.json").write_text(json.dumps(policy))
+            self.assertEqual(self.solve(project)["outputs"]["history"]["continuous_excursion"], "refuted")
+
     def test_counterbalanced_sessions_score_both_variants_and_preserve_unobserved_time(self):
         tool = run_path(str(EXAMPLE / "crossover.py"))
         with TemporaryDirectory() as tmp:
@@ -87,16 +106,26 @@ class ColdChainTests(unittest.TestCase):
                 outputs = self.solve(local)["outputs"]
                 self.assertEqual(outputs["configuration"]["period_ticks"], optimal)
                 expected[variant] = outputs
-            for index, (variant, method) in enumerate(tool["ORDER"], 1):
-                site = suite / str(index)
+            for index, phase, variant, method, site in tool["schedule"](suite):
                 row = json.loads((site / "record.json").read_bytes())
-                row.update(actor="test fixture", session_id=f"fixture-{index}")
+                row.update(actor="test fixture", session_id=f"fixture-{index}",
+                           participation="independent")
+                if phase == "first":
+                    (site / "solution.tar").write_bytes(f"solution {index}".encode())
+                else:
+                    row["base_work_sha256"] = sha256((site.parent / "solution.tar").read_bytes()).hexdigest()
+                    row.update(authoring_s=1, execution_s=2, rework_s=3, calls=4)
                 (site / "record.json").write_text(json.dumps(row))
                 (site / "outputs.json").write_text(json.dumps(expected[variant]))
                 (site / "transcript.jsonl").write_text(json.dumps({"fixture": index}))
             graded = tool["grade"](suite)
             self.assertEqual(graded["status"], "complete")
             self.assertTrue(all(row["science"]["passed"] for row in graded["rounds"]))
-            self.assertIsNone(graded["correct_delivery_seconds"]["B"]["python"])
+            first, reuse = graded["rounds"][:2]
+            self.assertIsNone(first["total_s"])
+            self.assertEqual((reuse["phase"], reuse["total_s"], reuse["calls"]), ("reuse", 6, 4))
             (suite / "2/outputs.json").write_text(json.dumps(expected["A"]))
-            self.assertFalse(tool["grade"](suite)["rounds"][1]["science"]["passed"])
+            self.assertFalse(tool["grade"](suite)["rounds"][2]["science"]["passed"])
+            (suite / "1/solution.tar").write_bytes(b"different work")
+            with self.assertRaisesRegex(ValueError, "retained"):
+                tool["grade"](suite)

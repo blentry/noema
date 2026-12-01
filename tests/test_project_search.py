@@ -18,7 +18,7 @@ class ProjectSearchTests(unittest.TestCase):
         self.workspace = self.directory / "workspace"
         self.source = self.directory / "project.json"
         self.doc = {
-            "schema": "noema.project/1",
+            "schema": "noema.project/2",
             "target": "Find a checked value",
             "outputs": ["result"],
             "materials": {},
@@ -76,11 +76,56 @@ class ProjectSearchTests(unittest.TestCase):
         self.assertTrue(result["outputs"])
         self.assertIsNot(result["optimal"], True)
 
+    def test_one_definition_processes_two_probes_with_independent_bindings(self):
+        variable = {"bind": "probe"}
+        readings = {}
+        outputs = []
+        for name, value in (("first", 2), ("second", 3)):
+            subject = {"instance": "urn:probe:" + name}
+            readings[name] = {"type": {"type": "reading", "subject": subject}, "file": name + ".json"}
+            (self.directory / (name + ".json")).write_text(str(value))
+            outputs.append({"type": "doubled", "name": name, "subject": subject})
+        step = {
+            "id": "double", "source": "compute.py",
+            "inputs": {"input": {"type": "reading", "subject": variable}},
+            "outputs": {"value": {"type": "doubled", "subject": variable}},
+        }
+        (self.directory / "compute.py").write_text(
+            "def run(inputs, parameters):\n    return {'value': 2 * inputs['input']}\n"
+        )
+        self.doc.update(materials=readings, steps=[step], outputs=outputs, checks=[])
+        result = self.begin()
+        self.assertEqual(result["outputs"], {"first": digest(4), "second": digest(6)})
+        calls = result["attempts"][0]["order"]
+        self.assertEqual(len(set(calls)), 2)
+
+    def test_exact_decimal_and_unit_contract_at_project_entry(self):
+        mass = {"type": "input", "quantity_kind": "http://qudt.org/vocab/quantitykind/Temperature",
+                "unit": "kg"}
+        self.doc["materials"] = {"probe": {"type": mass, "file": "raw.json"}}
+        (self.directory / "raw.json").write_text("1.0000000000000001")
+        for unit in ("kg", "K"):
+            mass.update(unit=unit, possible_output={"min": "0", "max": "1"})
+            self.source.write_text(json.dumps(self.doc))
+            response = self.request("plan", {"project": "."})
+            self.assertEqual(response["error"]["code"], "interface_mismatch", response)
+
+    def test_output_encoding_is_checked_before_acceptance(self):
+        spec = {"type": "reading", "fields": {"/value": {"value": "number"}}}
+        self.doc.update(steps=[{"id": "read", "inputs": {}, "outputs": {"value": spec},
+                                "source": "compute.py"}], outputs=[spec], checks=[])
+        (self.directory / "compute.py").write_text(
+            "def run(inputs, parameters):\n    return {'value': b'plain text'}\n"
+        )
+        result = self.begin()
+        self.assertFalse(result["outputs"])
+        self.assertEqual(result["attempts"][0]["failure"]["kind"], "interface_mismatch")
+
     def test_holdout_copies_cannot_confirm_a_second_attempt(self):
         (self.directory / "alias.json").write_bytes((self.directory / "answer.json").read_bytes())
         check = self.doc["checks"][0]
         del check["reference"]
-        check["holdouts"] = ["answer.json", "alias.json"]
+        check["holdouts"] = [{"file": f, "acquisition_id": "lab"} for f in ("answer.json", "alias.json")]
         self.source.write_text(json.dumps(self.doc))
         response = self.request("run", {"project": "."})
         if "error" in response:
@@ -99,7 +144,7 @@ class ProjectSearchTests(unittest.TestCase):
             "id": "match",
             "output": "result",
             "source": "oracle.py",
-            "holdouts": ["answer.json"],
+            "holdouts": [{"file": "answer.json", "acquisition_id": "lab"}],
         }
         payload = {"project_ref": state["project_ref"], "check": claim}
         key = digest("deliver independent reference")
@@ -209,3 +254,17 @@ class ProjectSearchTests(unittest.TestCase):
         result = self.begin()
         self.assertIn("delivery", result["outputs"])
         self.assertTrue(result["attempts"][0]["executions"])
+        # The same published Celsius transform is also a separate invocation for probe B.
+        (self.directory / "second.json").write_text('{"value":20}')
+        self.doc["materials"]["second"] = {
+            "file": "second.json",
+            "type": dict(actual, subject={"instance": "urn:test:probe:b"}),
+        }
+        self.doc["outputs"].append(
+            {"name": "other", "type": "converted", "subject": {"instance": "urn:test:probe:b"}}
+        )
+        result = self.begin()
+        winning = next(a for a in result["attempts"] if a["outputs"] == result["outputs"])
+        self.assertEqual(set(winning["calls"].values()), {"convert"})
+        self.assertEqual(len(set(winning["executions"])), 2)
+        self.assertNotEqual(result["outputs"]["delivery"], result["outputs"]["other"])

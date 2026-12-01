@@ -4,6 +4,7 @@ from fractions import Fraction
 from decimal import Decimal
 import json
 from .semantics import _pointer
+from .evidence import content_key
 from .store import Problem
 
 
@@ -44,12 +45,12 @@ def comparison(store, case, outputs=None):
         store,
         oracle,
         store.get(case["component_ref"])["interface"]["outputs"],
-        [store.get(r)["blob_ref"] for r in case["material_refs"]],
+        [store.get(r) for r in case["material_refs"]],
         outputs,
     )
 
 
-def compare_reference(store, oracle, output_ports, material_blob_refs, outputs=None):
+def compare_reference(store, oracle, output_ports, materials, outputs=None):
     """Check the same empirical evidence for a project deliverable or component use."""
     if not isinstance(oracle, dict):
         raise Problem("invalid_request", "Expected a validation comparison")
@@ -78,16 +79,24 @@ def compare_reference(store, oracle, output_ports, material_blob_refs, outputs=N
             or min(tolerance, radius) < 0
         ):
             raise ValueError("Measurement, calibration and uncertainty scope must agree")
-        if obs["material_ref"] in material_blob_refs:
+        observation_key = content_key(store, obs["material_ref"])
+        if any(
+            content_key(store, material["blob_ref"]) == observation_key
+            or material.get("acquisition_id") == obs["acquisition_id"]
+            for material in materials
+        ):
             raise ValueError("The reference observation also supplied the calculation")
         port = next(p for p in output_ports if p["name"] == coordinate)
         facet = port if pointer == "" else port["fields"][pointer]
+        coordinates = ("role", "property_ref", "quantity_kind", "frame_ref", "positive_direction",
+                       "environment_ref", "geometry_ref", "protocol_ref")
         if (
-            facet.get("unit") != unit
+            any(obs.get(key) != facet.get(key, port.get(key)) for key in coordinates)
+            or facet.get("unit") != unit
             or facet.get("subject", port.get("subject", {})).get("instance") != subject
         ):
             raise ValueError(
-                "Measurement and model output require the same concrete subject and unit"
+                "Measurement and model output require matching physical coordinates, subject and unit"
             )
         if outputs is None:
             return None

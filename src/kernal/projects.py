@@ -1,11 +1,18 @@
-"""Goal-driven project runs. SQLite advances a pointer to each immutable search checkpoint."""
+"""Plan routes, journal calls and assess immutable deliveries in the current task revision."""
 
 from fractions import Fraction
 from pathlib import Path
-from time import monotonic
+from time import monotonic, time_ns
 
-from . import execution, project_files, project_search, semantics
-from .project_runtime import check_deliveries, evaluate, library_judgment, pack
+from . import (
+    execution,
+    project_assessment as assessment,
+    project_files,
+    project_ledger,
+    project_search,
+    semantics,
+)
+from . import project_runtime as runtime
 from .store import Problem, digest
 
 
@@ -18,6 +25,9 @@ def _new(manifest):
         "unresolved": False,
         "attempts": [],
         "cache": {},
+        "assessment_cache": {},
+        "effects": {},
+        "timing": {"elapsed_ms": 0, "budget_ms": manifest["budget"]["wall_ms"], "overtime_ms": 0},
         "remaining_budget": dict(manifest["budget"]),
         "gaps": [],
         "outputs": {},
@@ -29,13 +39,20 @@ def _new(manifest):
 
 
 def read(store, project_ref):
-    row = store.db.execute("SELECT latest FROM projects WHERE ref=?", (project_ref,)).fetchone()
-    if not row:
-        raise Problem("reference_unavailable", "Unknown project execution")
-    state = store.get(row[0])
+    state = project_ledger.read(store, project_ref)
     shared = _component_budget(store, project_ref)
     if shared is not None:
         state["remaining_budget"].update(shared)
+        timing = state["timing"]
+        timing["elapsed_ms"] = max(timing["elapsed_ms"], timing["budget_ms"] - shared["wall_ms"])
+    basis = assessment.basis(store, uses_library=state["uses_library"])
+    if basis != state["basis_ref"]:
+        manifest = store.get(state["manifest_ref"])
+        pending_gaps = state["gaps"] if state.get("active") else []
+        _reassess(store, state, manifest, state["manifest_ref"], basis)
+        state["gaps"] = pending_gaps or [
+            {"kind": "evidence_changed", "detail": "Reassess the saved deliveries"}
+        ]
     return state
 
 
@@ -53,13 +70,37 @@ def _save(store, state):
             "INSERT INTO execution_budgets VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET balance=excluded.balance",
             (state["project_ref"], store.put(shared)),
         )
-        store.db.execute(
-            "UPDATE projects SET latest=?,status=? WHERE ref=?",
-            (store.put(state), state["status"], state["project_ref"]),
-        )
+        project_ledger.save(store, state)
 
 
-def view(state):
+def actions(store, state):
+    """Project the actual write intents and receipts of local and nested calls."""
+    project = state.get("project_ref")
+    if project is None:
+        return []
+    owners = {project}
+    for trial in [*state["attempts"], state.get("active", {})]:
+        owners.update(trial.get("executions", []))
+    result = {}
+    for owner in sorted(owners):
+        for step, kind, ref in store.db.execute(
+            """SELECT step,event,ref FROM execution_events WHERE job=?
+               AND event IN ('started','action_result') ORDER BY seq""",
+            (owner,),
+        ):
+            event = store.get(ref)
+            if "action_key" not in event:
+                continue
+            key = event["action_key"]
+            item = result.setdefault(
+                key, {"action_key": key, "owner": owner, "step": step, "status": "started"}
+            )
+            if kind == "action_result":
+                item.update(status="completed", receipt_ref=ref)
+    return list(result.values())
+
+
+def view(store, state):
     keys = (
         "project_ref",
         "status",
@@ -70,9 +111,12 @@ def view(state):
         "outputs",
         "judgments",
         "optimal",
+        "timing",
     )
     return {
         **{k: state[k] for k in keys if k in state},
+        "actions": actions(store, state),
+        **({"revision_ref": state["revision_ref"]} if "revision_ref" in state else {}),
         "search": {
             "examined": state["expanded"],
             "pending": len(state["frontier"]),
@@ -106,8 +150,21 @@ def _search(manifest, state, charge):
                 state["candidates"].append(candidate)
 
 
-def _rank(route):
-    return (-len(route["anticipated_claims"]), Fraction(route["cost"]), route["route_ref"])
+def _writes(manifest, route):
+    return any(
+        project_search.definition(manifest, route, call)["effects"] == "write"
+        for call in route["order"]
+    )
+
+
+def _rank(manifest, route):
+    return (
+        _writes(manifest, route),
+        -len(route["anticipated_claims"]),
+        Fraction(route["cost"]),
+        -project_search.named_outputs(manifest, route["bindings"]),
+        route["route_ref"],
+    )
 
 
 class Exhausted(Exception):
@@ -123,11 +180,19 @@ def _drive(store, state, manifest, *, preview=False, observed=None):
         now = monotonic()
         spent = int((now - last) * 1000)
         remaining["wall_ms"] = max(0, remaining["wall_ms"] - spent)
+        timing = state["timing"]
+        timing["elapsed_ms"] += spent
+        timing["overtime_ms"] = max(0, timing["elapsed_ms"] - timing["budget_ms"])
         last += spent / 1000
 
-    def charge(kind):
+    def check_time():
         account()
-        if remaining["wall_ms"] <= 0 or remaining[kind] <= 0:
+        if remaining["wall_ms"] <= 0:
+            raise Exhausted
+
+    def charge(kind):
+        check_time()
+        if remaining[kind] <= 0:
             raise Exhausted
         remaining[kind] -= 1
 
@@ -143,7 +208,7 @@ def _drive(store, state, manifest, *, preview=False, observed=None):
                 gaps=[{"kind": "budget_shortfall", "detail": "Search checkpoint retained"}],
             )
             return
-    state["candidates"].sort(key=_rank)
+    state["candidates"].sort(key=lambda route: _rank(manifest, route))
     if preview:
         state["status"] = (
             "planned" if state["candidates"] else ("waiting" if state["missing"] else "blocked")
@@ -154,23 +219,51 @@ def _drive(store, state, manifest, *, preview=False, observed=None):
         account()
         return
     try:
+        while state.get("reassess"):
+            check_time()
+            source = state["attempts"][state["reassess"][-1]]
+            state["attempts"].append(
+                assessment.assess(store, state, manifest, dict(source), check_time)
+            )
+            state["reassess"].pop()
+            _save(store, state)
+        if state.pop("exclude_reassessed", False):
+            tried = {
+                digest([r["calls"], r["bindings"], r["parameters"]])
+                for _, r in assessment.current(state)
+            }
+            state["candidates"] = [
+                c
+                for c in state["candidates"]
+                if digest([c["calls"], c["bindings"], c["parameters"]]) not in tried
+            ]
         while state.get("active") or state["candidates"]:
             if not state.get("active"):
-                if (
-                    manifest.get("optimize")
-                    and "best_cost" in state
-                    and all(
-                        Fraction(c["cost"]) >= Fraction(state["best_cost"])
-                        for c in state["candidates"]
-                    )
-                ):
-                    state["candidates"] = []
+                if state.get("selection"):
                     break
+                winner = assessment.best(assessment.current(state), manifest)
+                if winner and winner[1]["status"] in {"selected", "succeeded"}:
+                    if not manifest.get("optimize"):
+                        break
+                    state["candidates"] = [
+                        c
+                        for c in state["candidates"]
+                        if Fraction(c["cost"]) < Fraction(winner[1]["cost"])
+                    ]
+                    if not state["candidates"]:
+                        break
+                if _writes(manifest, state["candidates"][0]):
+                    if state["frontier"]:
+                        raise Exhausted
+                    if len(state["effects"]) >= manifest.get("effect_trials", 1):
+                        break
                 charge("trials")
                 candidate = state["candidates"].pop(0)
                 state["active"] = {
                     "route": candidate,
-                    "dependencies": project_files.dependencies(store, manifest, candidate["order"]),
+                    "dependencies": project_files.dependencies(
+                        store, manifest, candidate["order"], candidate["calls"]
+                    ),
                     "finished": {},
                     "executions": [],
                     "position": 0,
@@ -190,7 +283,7 @@ def _drive(store, state, manifest, *, preview=False, observed=None):
             nodes = active["finished"]
             used_sources = set()
             for name in route["order"]:
-                step = manifest["steps"][name]
+                step = project_search.definition(manifest, route, name)
                 if step.get("source_ref"):
                     used_sources.add(step["source_ref"])
                 used_sources.update(step.get("modules", {}).values())
@@ -210,9 +303,9 @@ def _drive(store, state, manifest, *, preview=False, observed=None):
             failure = None
             for pos in range(active["position"], len(route["order"])):
                 name = route["order"][pos]
-                step = manifest["steps"][name]
+                step = project_search.definition(manifest, route, name)
                 inputs = {k: artifact(route["bindings"][name + "/" + k]) for k in step["inputs"]}
-                dependencies = project_files.dependencies(store, manifest, [name])
+                dependencies = project_files.dependencies(store, manifest, [name], route["calls"])
                 if dependencies[name] != active["dependencies"][name]:
                     state.update(
                         status="waiting",
@@ -230,18 +323,20 @@ def _drive(store, state, manifest, *, preview=False, observed=None):
                 cache_key = digest([step, dependencies[name], inputs, params])
                 action_key = digest([state["project_ref"], active["frozen_ref"], name])
                 try:
+                    if step["effects"] == "write" and route["route_ref"] not in state["effects"]:
+                        state["effects"][route["route_ref"]] = active["frozen_ref"]
+                        _save(store, state)
                     if step["effects"] == "pure" and cache_key in state["cache"]:
                         outcome = state["cache"][cache_key]
                     else:
 
                         def invoke(key):
-                            nonlocal last
                             registered = "component_ref" in step
                             if registered:
                                 account()
                                 _save(store, state)
                             try:
-                                values, executions = evaluate(
+                                values, executions = runtime.evaluate(
                                     store,
                                     manifest,
                                     step,
@@ -250,15 +345,20 @@ def _drive(store, state, manifest, *, preview=False, observed=None):
                                     state["project_ref"],
                                     action_key,
                                     key,
+                                    observed=observed if registered else None,
                                 )
                             finally:
                                 if registered:
-                                    remaining.update(_component_budget(store, state["project_ref"]))
-                                    last = monotonic()
+                                    account()
+                                    shared = _component_budget(store, state["project_ref"])
+                                    remaining["expansions"] = shared["expansions"]
+                                    remaining["wall_ms"] = min(
+                                        shared["wall_ms"], remaining["wall_ms"]
+                                    )
 
                             return {
                                 "outputs": {
-                                    k: pack(store, v, route["output_ports"][name][k])
+                                    k: runtime.pack(store, v, route["output_ports"][name][k])
                                     for k, v in values.items()
                                 },
                                 "executions": executions,
@@ -267,9 +367,7 @@ def _drive(store, state, manifest, *, preview=False, observed=None):
                         if "component_ref" in step:
                             # The component evaluator journals and charges each actual node.
                             outcome = invoke(None)
-                            if step["effects"] == "write":
-                                active["external"] = True
-                            else:
+                            if step["effects"] == "pure":
                                 state["cache"][cache_key] = outcome
                         elif step["effects"] == "write":
                             # A selected delivery may write. A refuted delivery is never replayed on a new route.
@@ -286,12 +384,8 @@ def _drive(store, state, manifest, *, preview=False, observed=None):
                                     )
                                 evidence = {"outputs": {}, "executions": []}
                                 for k, r in observed["outputs"].items():
-                                    raw = store.read(r)
-                                    import json
-
-                                    value = json.loads(raw)
-                                    evidence["outputs"][k] = pack(
-                                        store, value, route["output_ports"][name][k]
+                                    evidence["outputs"][k] = runtime.observed_artifact(
+                                        store, r, route["output_ports"][name][k]
                                     )
                             outcome = execution.run_action(
                                 store,
@@ -303,7 +397,6 @@ def _drive(store, state, manifest, *, preview=False, observed=None):
                                 charge=charge_action,
                                 observed=evidence,
                             )
-                            active["external"] = True
                         else:
                             charge("expansions")
                             outcome = invoke(None)
@@ -330,6 +423,25 @@ def _drive(store, state, manifest, *, preview=False, observed=None):
                     )
                     return
                 except Problem as error:
+                    if getattr(error, "execution_ref", None):
+                        if error.execution_ref not in active["executions"]:
+                            active["executions"].append(error.execution_ref)
+                    if getattr(error, "action_key", None):
+                        state.update(
+                            status="waiting",
+                            gaps=[
+                                {
+                                    "kind": "outcome_unknown",
+                                    "step": name,
+                                    "action_key": error.action_key,
+                                    "execution_ref": error.execution_ref,
+                                    "detail": str(error),
+                                }
+                            ],
+                        )
+                        return
+                    if observed:
+                        raise
                     if error.code in {"environment", "reference_unavailable"}:
                         state.update(
                             status="waiting",
@@ -361,105 +473,37 @@ def _drive(store, state, manifest, *, preview=False, observed=None):
                     for i, p in enumerate(manifest["outputs"])
                 }
             )
-            judgments = (
-                []
-                if failure
-                else check_deliveries(
-                    store,
-                    manifest,
-                    route,
-                    outputs,
-                    used_sources,
-                    {
-                        j["reference_ref"]
-                        for a in state["attempts"]
-                        for j in a["judgments"]
-                        if j.get("held_out")
-                    },
-                )
-            )
-            criteria = {c["id"]: c for c in manifest["checks"]}
-            selected = dict(route, step_executions=active.get("step_executions", {}))
-            judgments = [
-                library_judgment(store, manifest, selected, criteria[j["claim"]], j)
-                if j.get("claim") in criteria
-                else j
-                for j in judgments
-            ]
-            passed = bool(judgments) and all(
-                j["verdict"] in ("supported", "conditional") for j in judgments
-            )
             record = {
+                "revision_ref": state["revision_ref"],
                 "route_ref": route["route_ref"],
                 "frozen_ref": active["frozen_ref"],
                 "order": route["order"],
+                "calls": route["calls"],
                 "parameters": route["parameters"],
                 "bindings": route["bindings"],
                 "cost": route["cost"],
                 "executions": active["executions"],
                 "outputs": {k: v["blob_ref"] for k, v in outputs.items()},
-                "judgments": judgments,
-                "status": "succeeded" if passed else "partial" if outputs else "failed",
+                "judgments": [],
+                "status": "failed",
             }
             if failure:
                 record["failure"] = failure
+            else:
+                record["delivery_ref"] = store.put(
+                    {
+                        "outputs": outputs,
+                        "dependencies": active["dependencies"],
+                        "route": dict(route, step_executions=active.get("step_executions", {})),
+                        "sources": sorted(used_sources),
+                    }
+                )
+                state["outputs"] = record["outputs"]
+                record = assessment.assess(store, state, manifest, record, check_time)
             state["attempts"].append(record)
-            score = sum(j["verdict"] in ("supported", "conditional") for j in judgments)
-            if outputs and (
-                ("best_cost" not in state and score >= state.get("score", -1))
-                or (passed and Fraction(route["cost"]) < Fraction(state["best_cost"]))
-            ):
-                state.update(outputs=record["outputs"], judgments=judgments, score=score)
-            if passed:
-                if "best_cost" not in state or Fraction(route["cost"]) < Fraction(
-                    state["best_cost"]
-                ):
-                    state["best_cost"] = route["cost"]
-            external = active.get("external")
-            if external:
-                state["externally_delivered"] = True
             del state["active"]
             _save(store, state)
-            if (passed and not manifest.get("optimize")) or external:
-                break
-        if "best_cost" in state:
-            state["status"] = "succeeded"
-            if manifest.get("optimize"):
-                state["optimal"] = (
-                    not state["unresolved"]
-                    and not state["frontier"]
-                    and not state["candidates"]
-                    and all(
-                        Fraction(attempt["cost"]) >= Fraction(state["best_cost"])
-                        or any(j["verdict"] == "refuted" for j in attempt["judgments"])
-                        for attempt in state["attempts"]
-                    )
-                )
-        elif state["frontier"] or state["unresolved"]:
-            state.update(
-                status="unknown",
-                gaps=[
-                    {"kind": "budget_shortfall" if state["frontier"] else "unresolved_parameters"}
-                ],
-            )
-        elif state["outputs"]:
-            state.update(
-                status="partial",
-                gaps=[
-                    {"kind": "missing_evidence", "output": j["output"], "detail": j["reason"]}
-                    for j in state["judgments"]
-                    if j["verdict"] not in ("supported", "conditional")
-                ],
-            )
-        elif state["missing"]:
-            state.update(status="waiting", gaps=list(state["missing"]))
-        else:
-            state.update(
-                status="blocked",
-                gaps=[
-                    {"kind": "no_feasible_route", "detail": "All declared alternatives exhausted"}
-                ],
-            )
+        assessment.finish(store, state, manifest, _save, check_time)
     except Exhausted:
         state.update(
             status="unknown",
@@ -467,26 +511,46 @@ def _drive(store, state, manifest, *, preview=False, observed=None):
         )
     finally:
         account()
+        if "deadline_ms" in manifest:
+            timing = state["timing"]
+            timing["deadline_ms"] = manifest["deadline_ms"]
+            timing["delivery_elapsed_ms"] = max(0, (time_ns() - state["started_ns"]) // 1_000_000)
+            timing["deadline_met"] = timing["delivery_elapsed_ms"] <= manifest["deadline_ms"]
+            if not timing["deadline_met"] and state["outputs"]:
+                if state["status"] == "succeeded":
+                    state.update(status="partial", optimal=False)
+                state["gaps"].append(
+                    {
+                        "kind": "deadline_missed",
+                        "deadline_ms": manifest["deadline_ms"],
+                        "elapsed_ms": timing["delivery_elapsed_ms"],
+                    }
+                )
 
 
 def start(store, path, request_key=None):
     if request_key is None:
         manifest = project_files.load(store, path)
         state = _new(manifest)
+        state["started_ns"] = time_ns()
         _drive(store, state, manifest, preview=True)
-        item = view(state)
+        item = view(store, state)
         if state["candidates"]:
             item["search"]["selected"] = state["candidates"][0]
         return item
     job = digest({"project": str(Path(path).resolve()), "request_key": request_key})
-    row = store.db.execute("SELECT latest FROM projects WHERE ref=?", (job,)).fetchone()
+    row = store.db.execute("SELECT ref FROM projects WHERE ref=?", (job,)).fetchone()
     if not row:
         manifest = project_files.load(store, path)
-        state = dict(_new(manifest), project_ref=job, manifest_ref=store.put(manifest))
-        store.db.execute(
-            "INSERT INTO projects VALUES(?,?,?,?)",
-            (job, store.put(state), "running", manifest["target"]),
+        state = dict(
+            _new(manifest), project_ref=job, manifest_ref=store.put(manifest), started_ns=time_ns()
         )
+        state["uses_library"] = any(c.get("predicate") for c in manifest["checks"])
+        state["basis_ref"] = assessment.basis(store, uses_library=state["uses_library"])
+        state["revision_ref"] = store.put(
+            {"manifest_ref": state["manifest_ref"], "basis_ref": state["basis_ref"]}
+        )
+        _save(store, state)
     return resume(store, job)
 
 
@@ -501,29 +565,34 @@ def resume(store, job, extra=None, request_key=None, observed=None):
     if extra and request_key not in state.get("extensions", []):
         for k, v in extra.items():
             state["remaining_budget"][k] += v
+        state["timing"]["budget_ms"] += extra.get("wall_ms", 0)
         state.setdefault("extensions", []).append(request_key)
         _save(store, state)
-    if state.get("externally_delivered"):
-        return view(state)
-    if state["status"] == "succeeded" and not (state["optimal"] is False and extra):
-        return view(state)
-    _drive(store, state, store.get(state["manifest_ref"]), observed=observed)
+    if state["status"] in {"succeeded", "partial", "blocked"} and not (
+        state["optimal"] is False and extra and not state.get("selection")
+    ):
+        return view(store, state)
+    manifest = store.get(state["manifest_ref"])
+    with semantics.use(store, manifest["registry_key"]):
+        _drive(store, state, manifest, observed=observed)
     _save(store, state)
-    return view(state)
+    return view(store, state)
 
 
 def supplement(store, payload):
     state = read(store, payload["project_ref"])
-    if state.get("active") or state["status"] == "succeeded" or state.get("externally_delivered"):
-        raise Problem(
-            "invalid_request",
-            "A supplement requires a project with an open capability or evidence gap",
-        )
+    if state.get("active"):
+        raise Problem("invalid_request", "Resolve the active call before revising its task")
     manifest = store.get(state["manifest_ref"])
+    with semantics.use(store, manifest["registry_key"]):
+        return _revise(store, state, manifest, payload)
+
+
+def _revise(store, state, manifest, payload):
     base = Path(manifest["directory"])
     if "step" in payload:
         step = project_files.freeze_step(
-            store, base, payload["step"], store.catalog(manifest["registry_key"])
+            store, base, payload["step"], store.catalog(manifest["registry_key"]), manifest["ports"]
         )
         if step["id"] in manifest["steps"] and manifest["steps"][step["id"]] != step:
             raise Problem("key_conflict", "Existing step has a different definition")
@@ -531,12 +600,13 @@ def supplement(store, payload):
         section, declaration = "steps", payload["step"]
     elif "material" in payload:
         name, material = payload["name"], payload["material"]
-        frozen = project_files.freeze_material(store, base, material)
+        frozen = project_files.freeze_material(store, base, material, manifest["ports"])
         if name in manifest["materials"] and manifest["materials"][name] != frozen:
             raise Problem(
                 "goal_changed", "Start a new engineering run to replace a fixed project input"
             )
         manifest["materials"][name] = frozen
+        project_files.validate_lineage(manifest["materials"])
         section, declaration = "materials", {name: material}
     else:
         check = project_files.freeze_files(store, base, payload["check"])
@@ -545,14 +615,41 @@ def supplement(store, payload):
         manifest["checks"] = [c for c in manifest["checks"] if c["id"] != check["id"]] + [check]
         section, declaration = "checks", payload["check"]
     manifest["source_ref"] = project_files.write_supplement(store, manifest, section, declaration)
+    revision = store.put(manifest)
+    if revision == state["manifest_ref"]:
+        return view(store, state)
+    state["uses_library"] = any(c.get("predicate") for c in manifest["checks"])
+    _reassess(
+        store,
+        state,
+        manifest,
+        revision,
+        assessment.basis(store, uses_library=state["uses_library"]),
+    )
+    _save(store, state)
+    return view(store, state)
+
+
+def _reassess(store, state, manifest, revision, basis):
+    """Open a new assessment revision while preserving every executed call and receipt."""
+    state.pop("selection", None)
+    reassess = {}
+    for i, attempt in enumerate(state["attempts"]):
+        if attempt.get("delivery_ref"):
+            reassess[attempt["delivery_ref"]] = i
     state.update(
-        manifest_ref=store.put(manifest),
+        manifest_ref=revision,
+        revision_ref=store.put({"manifest_ref": revision, "basis_ref": basis}),
+        basis_ref=basis,
+        reassess=list(reversed(reassess.values())),
+        exclude_reassessed=bool(reassess),
+        outputs={},
+        judgments=[],
+        optimal=None,
         frontier=[project_search.start(manifest["outputs"])],
         candidates=[],
         missing=[],
         gaps=[],
-        status="running",
+        status="ready",
         unresolved=False,
     )
-    _save(store, state)
-    return view(state)

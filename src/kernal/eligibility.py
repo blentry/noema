@@ -2,6 +2,7 @@
 
 from importlib.resources import files
 from . import qualification_scope, semantics
+from .evidence import predicate_key, matches_obligation
 from .environment import runtime_environment, dependency_manifest
 from .store import Problem, digest
 
@@ -16,6 +17,7 @@ def epoch(store):
                 "eligibility_rules": store.blob(
                     files("kernal").joinpath("eligibility.py").read_bytes()
                 ),
+                "evidence_rules": store.blob(files("kernal").joinpath("evidence.py").read_bytes()),
                 "coverage_rules": store.blob(files("kernal").joinpath("coverage.py").read_bytes()),
                 "measurement_rules": store.blob(
                     files("kernal").joinpath("measurement.py").read_bytes()
@@ -100,10 +102,6 @@ def record_counterexamples(store, node, inputs, judgments, purpose):
         )
 
 
-def claim_key(claim):
-    return digest({"check_ref": claim["check_ref"], "parameters": claim.get("parameters", {})})
-
-
 def typed_material(store, ref):
     descriptor = store.get(ref)
     if not isinstance(descriptor, dict) or descriptor.get("kind") != "material":
@@ -141,7 +139,7 @@ def _disposed(store, observation_ref, relevant_scope, dispositions):
 def _boundaries_passed(store, observation, observations):
     """Use only the same run's boundary cases for the same implementation and claims."""
     package = store.get(observation["package_ref"])
-    claims = {claim_key(claim) for claim in observation["claims"]}
+    claims = {predicate_key(claim) for claim in observation["claims"]}
     required = {
         case["id"]
         for case in package.get("cases", [])
@@ -150,7 +148,7 @@ def _boundaries_passed(store, observation, observations):
         and case["realization_id"] == observation["realization_id"]
         and case.get("required", True)
         and case.get("expect") == "reject"
-        and claims.intersection(claim_key(c) for c in case["goal"]["acceptance"])
+        and claims.intersection(predicate_key(c) for c in case["goal"]["acceptance"])
     }
     passing = {
         entry["case_id"]
@@ -165,7 +163,7 @@ def eligibility(store, component_ref, realization_id, claims, materials, *, seq=
     cutoff = store.governance_seq() if seq is None else seq
     if claims is None:
         claims = store.get(component_ref)["contract"]["post"]
-    required = {claim_key(c): c for c in claims}
+    required = {digest(c): c for c in claims}
     dispositions = _dispositions(store, cutoff)
     observations = observations_for(store, component_ref, realization_id, cutoff)
     if materials is None and observations:
@@ -189,14 +187,10 @@ def _at_inputs(store, required, dispositions, observations, materials):
     relevant_scope = {"inputs": materials}
     for ref, record in observations:
         matches = {
-            claim_key(c)
-            for c in record["claims"]
-            if claim_key(c) in required
-            and record.get("axis", "verification")
-            == required[claim_key(c)].get("axis", record.get("axis", "verification"))
-            and c.get("min_grade", 0) >= required[claim_key(c)].get("min_grade", 0)
-            and c.get("evidence_kind")
-            == required[claim_key(c)].get("evidence_kind", c.get("evidence_kind"))
+            key for key, requirement in required.items()
+            if any(matches_obligation(requirement, claim, record["axis"]) for claim in record["claims"])
+            and (not record.get("conditions") or "min_grade" not in requirement
+                 or requirement.get("accept_conditional", False))
         }
         if not matches or not qualification_scope.contains(store, record["scope"], relevant_scope):
             continue
@@ -208,7 +202,10 @@ def _at_inputs(store, required, dispositions, observations, materials):
             for failed_ref, failure in observations:
                 if failure["verdict"] != "fail" or failure.get("axis") != record.get("axis"):
                     continue
-                if not matches & {claim_key(c) for c in failure["claims"]}:
+                if not any(
+                    predicate_key(required[key]) == predicate_key(claim)
+                    for key in matches for claim in failure["claims"]
+                ):
                     continue
                 overlap = qualification_scope.intersection(store, record["scope"], failure["scope"])
                 if (

@@ -1,7 +1,7 @@
 """Small, snapshot-bound discovery pages backed by SQLite's local FTS index."""
 
 from collections import defaultdict
-import re
+from .search_text import tokens
 
 from .vocabulary import category_matches
 from .composition import compatible
@@ -134,7 +134,7 @@ def discover(store, mode, payload, page_size):
         return result
 
     lexical = set()
-    words = re.findall(r"[^\W_]+", payload.get("query", ""), flags=re.UNICODE)
+    words = tokens(payload.get("query", ""))
     if words:
         match = " OR ".join('"' + word + '"' for word in words)
         lexical = {

@@ -13,7 +13,9 @@ uv sync --locked
 uv run python scripts/accept_projects.py --transport both
 ```
 
-项目目录中，`project.json` 声明目标产物、材料、候选步骤、参数、判据和预算。文件路径相对项目目录解释。项目局部源码可以直接使用，库内组件按接口查找，也可以在步骤里给出稳定 ID。首次打开工作区会登记内置组件。第一条命令预览计划，会指出缺少断采检测的位置。第二条命令列出库中已发布的组件。
+在 `project.json` 中声明目标产物、材料、候选步骤、参数、判据和预算。材料和本地源码按相对项目目录的路径引用。同一探头的对象和单位可以在 `ports` 中只写一次。步骤既能调用本地函数，也能按接口查找库中组件，或直接引用组件 ID。
+
+首次打开工作区会登记内置组件。用 `plan` 预览冷链项目的断采检测缺口，用 `discover` 列出已发布的组件。
 
 ```sh
 echo '{"payload":{"project":"examples/cold-chain"}}' | uv run kernal --workspace /tmp/noema-demo plan
@@ -48,10 +50,9 @@ echo '{"mode":"list","payload":{}}' | uv run kernal --workspace /tmp/noema-demo 
 
 验收脚本通过 CLI 和 MCP 分别从空库运行倒立摆、巡线小车和 NIST Misra1a。它在两个项目中核对共享组件的版本，提交标定后继续运行，并检查反转传感方向时能否检出失败。控制仿真说明模型在给定初值和参数下的行为。Misra1a 检查指定数据集的数值复现。实物性能需要测量证据。[示例目标和材料](examples/science/) · [架构](docs/architecture/README.md) · [工程实验与调研原件](docs/research/2026-11-23-noema-capability-library-architecture/evidence/README.md)
 
-
 ## 纯软件工程工作台
 
-从源码仓库或解压的源码发行包根目录运行 `python3 scripts/setup-workbench.py install`。这会安装 WSL 中的工具并准备锁定的 Python 工具链。`fetch` 下载带摘要和来源的专业参考数据；`doctor` 对工具链和基准运行已知答案的检查；`run` 经正式 CLI 和 MCP 执行恒温循环水装置、悬臂梁电子秤、材料交接、反例和组件复用场景。报告与各传输工作区保存在 `.workbench-runs/` 的独立运行目录下，也可用 `--output` 指定目录。组件源码、场景和题库清单维护在本仓库，大型第三方原件存入本机缓存。
+从源码仓库或解压的源码发行包根目录运行以下命令。`install` 准备 WSL 工具和锁定的 Python 环境，`fetch` 下载带摘要的参考数据。`doctor` 核对已知答案，`run` 通过 CLI 和 MCP 执行水浴、电子秤、材料交接、反例和组件复用场景。每次验收的报告、调用记录与工作区都放在 `.workbench-runs/` 的独立目录，也可用 `--output` 指定路径。
 
 ```sh
 python3 scripts/setup-workbench.py install

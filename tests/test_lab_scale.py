@@ -48,6 +48,13 @@ class CantileverScaleTests(unittest.TestCase):
         self.assertEqual([model["elements"] for model in values], [80, 640])
         self.assertTrue(all(row["tip_z_mm"] <= 0 for row in values[-1]["rows"]))
 
+    def test_small_deflection_domain_is_required_before_fea(self):
+        result = scale.deformation({"beam": dict(BEAM, height_mm=0.45), "loads": LOADS, **self.meshes}, {})
+        applicability = result["bending"]["small_deflection"]
+        self.assertGreater(applicability["predicted_tip_over_length"], applicability["limit"])
+        self.assertEqual(result["bending"]["resolutions"], [])
+        self.assertFalse(scale.check(result, {"stage": "deformation"}))
+
     def test_spice_bridge_independent_divider_and_tare(self):
         self.assertTrue(scale.check(self.bridge, {"stage": "bridge"}))
         levels = self.bridge["bridge_result"]["levels_v"]

@@ -23,6 +23,14 @@
       },
       "expect": "failed",
       "failed_step": "root/bridge"
+    },
+    {
+      "name": "large-deflection",
+      "replace": {
+        "beam": "thin-beam.json"
+      },
+      "expect": "failed",
+      "failed_step": "root/deformation"
     }
   ],
   "type_fault": {

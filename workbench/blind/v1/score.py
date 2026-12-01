@@ -12,12 +12,11 @@ from collections import Counter
 from hashlib import sha256
 import json
 import math
-import os
 from pathlib import Path
-import subprocess
-from tempfile import TemporaryDirectory
 
 
+from kernal_library.thermostatic_loop.reference import independent_phreeqc
+from kernal_library.voltage_sampling.reference import calibrated_samples
 from workbench import environment
 
 HERE = Path(__file__).resolve().parent
@@ -169,59 +168,6 @@ def _jobs(calls, spec):
     return [j for j in jobs.values() if j["trace"]]
 
 
-def _independent_phreeqc(temp_c, composition, pressure_pa):
-    """Calculate one sample state independently from the submitted composition."""
-    environment.activate()
-    cells = (
-        ("Ca", "calcium_mmol_per_kg"),
-        ("S(6)", "sulfate_mmol_per_kg"),
-        ("Na", "sodium_mmol_per_kg"),
-        ("Cl", "chloride_mmol_per_kg"),
-    )
-    deck = [
-        "SOLUTION 71",
-        f"temp {temp_c:.12g}",
-        f"pressure {pressure_pa / 101325:.12g}",
-        f"pH {composition['ph']:.12g}",
-        "units mol/kgw",
-    ]
-    deck.extend(f"    {element} {composition[name] / 1000:.14g}" for element, name in cells)
-    deck.extend(
-        [
-            "SELECTED_OUTPUT",
-            "    -file score.sel",
-            "    -reset false",
-            "    -high_precision true",
-            "USER_PUNCH",
-            "    -headings temp ca s6 na cl gypsum_si charge",
-            "    -start",
-            '    10 PUNCH TC,TOT("Ca"),TOT("S(6)"),TOT("Na"),TOT("Cl"),SI("Gypsum"),PERCENT_ERROR',
-            "    -end",
-            "END",
-            "",
-        ]
-    )
-    database = os.environ["PHREEQC_DATABASE"]
-    with TemporaryDirectory(prefix="kernal-blind-phreeqc-") as temp:
-        cwd = Path(temp)
-        (cwd / "score.pqi").write_text("\n".join(deck))
-        run = subprocess.run(
-            ["phreeqc", "score.pqi", "score.pqo", database],
-            cwd=cwd,
-            capture_output=True,
-            text=True,
-            timeout=45,
-        )
-        if run.returncode:
-            raise ScoreError("Independent PHREEQC calculation failed: " + run.stderr[-500:])
-        rows = [
-            line.split() for line in (cwd / "score.sel").read_text().splitlines() if line.strip()
-        ]
-        if len(rows) != 2:
-            raise ScoreError("Independent PHREEQC calculation returned no unique state")
-        return dict(zip(rows[0], map(float, rows[1]), strict=True))
-
-
 def _score_water(workspace, trace):
     from CoolProp.CoolProp import PropsSI
 
@@ -270,7 +216,8 @@ def _score_water(workspace, trace):
             ("chloride", "chloride_mmol_per_kg"),
         )
     )
-    oracle = _independent_phreeqc(temps[-1], composition, settings["pressure_pa"])
+    environment.activate()
+    oracle = independent_phreeqc(temps[-1], composition, settings["pressure_pa"])
     gates = {
         "requested_sample_grid": grid,
         "enthalpy_energy_balance": energy_error < 0.01,
@@ -320,7 +267,7 @@ def _score_scale(workspace, trace):
         force = mass * loads["gravity_m_s2"] / 1000
         expected_tip = -force * length**3 / (3 * stiffness)
         expected_strain = 6 * force * (length - gauge_x) / (beam["young_mpa"] * width * height**2)
-        deflection &= math.isclose(
+        deflection &= abs(fine["rows"][i]["tip_z_mm"]) <= 0.05 * length and math.isclose(
             fine["rows"][i]["tip_z_mm"], expected_tip, rel_tol=0.05, abs_tol=1e-12
         )
         strain &= math.isclose(
@@ -346,6 +293,9 @@ def _score_scale(workspace, trace):
         for row, voltage in zip(bridge["rows"], bridge["levels_v"], strict=True)
     )
     calibration = wiring["calibration_g"]
+    grams = loads["grams"]
+    zero_v, span_v = (bridge["levels_v"][grams.index(g)] for g in calibration)
+    gain = round(1000 * (calibration[1] - calibration[0]) / (span_v - zero_v)) if span_v > zero_v else 0
     holdout = [item for item in report["observations"] if item["reference_g"] not in calibration]
     max_error = max(
         (abs(item["measured_g"] - item["reference_g"]) for item in holdout), default=math.inf
@@ -370,7 +320,10 @@ def _score_scale(workspace, trace):
         ),
         "adc_units_and_samples": sampled["unit"] == "g"
         and sampled["adc_bits"] == 12
-        and len(sampled["adc_code"]) == 2 * len(loads["grams"]),
+        and len(sampled["adc_code"]) == 2 * len(grams)
+        and report["adc_codes"] == sampled["adc_code"][1::2]
+        and gain > 0
+        and calibrated_samples(sampled, round(zero_v * 1e6), gain, 3.3, 12),
     }
     return {
         "passed": all(gates.values()),

@@ -5,6 +5,7 @@ from fractions import Fraction
 from graphlib import CycleError, TopologicalSorter
 
 from .contracts import validate
+from .evidence import predicate_key
 from .store import digest
 
 
@@ -93,14 +94,8 @@ def _interface(component):
                 raise PlanError("interface_mismatch", f"Nonpositive sampling period on {name}")
 
 
-def claim_key(predicate):
-    return digest(
-        {"check_ref": predicate["check_ref"], "parameters": predicate.get("parameters", {})}
-    )
-
-
 def claim_facts(facts):
-    return {claim_key(fact) for fact in facts if isinstance(fact, dict) and "check_ref" in fact}
+    return {predicate_key(fact) for fact in facts if isinstance(fact, dict) and "check_ref" in fact}
 
 
 def transport_claims(predicates, mapping, complete=True):
@@ -116,12 +111,12 @@ def transport_claims(predicates, mapping, complete=True):
             continue
         for k in port_keys:
             args[k] = mapping[args[k]]
-        yield claim_key({"check_ref": pred["check_ref"], "parameters": args})
+        yield predicate_key({"check_ref": pred["check_ref"], "parameters": args})
 
 
 def _require(predicates, facts, where):
     for pred in predicates:
-        if claim_key(pred) not in facts:
+        if predicate_key(pred) not in facts:
             raise PlanError(
                 "guarantee_shortfall", f"{where}: no supporting guarantee for {pred['check_ref']}"
             )
@@ -276,9 +271,9 @@ def _wiring(component, realization, catalog, allow_drafts=False, *, facts=()):
             "interface_mismatch", f"Data cycle in {component['id']}: {e.args[-1]}"
         ) from None
 
-    parent_facts = {claim_key(p) for p in component["contract"]["pre"]}
+    parent_facts = {predicate_key(p) for p in component["contract"]["pre"]}
     child_facts = {
-        name: {claim_key(p) for p in c["contract"]["post"]} for name, c in children.items()
+        name: {predicate_key(p) for p in c["contract"]["post"]} for name, c in children.items()
     }
     for call in order:
         available = set(
@@ -494,11 +489,11 @@ def supports(component, goal, *, facts=(), tick=None):
         )
     )
     _require(goal["acceptance"], facts, "goal")
-    available = {claim_key(p) for p in goal.get("constraints", [])}
+    available = {predicate_key(p) for p in goal.get("constraints", [])}
     _require(component["contract"]["pre"], available, "root precondition")
     _require(
         goal.get("constraints", []),
-        facts | {claim_key(p) for p in component["contract"]["pre"]},
+        facts | {predicate_key(p) for p in component["contract"]["pre"]},
         "goal constraints",
     )
     return assignment

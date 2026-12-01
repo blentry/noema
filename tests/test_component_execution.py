@@ -382,7 +382,7 @@ class ComponentExecutionTests(unittest.TestCase):
         directory.mkdir()
         (directory / "raw.json").write_text('[{"value":10},{"value":11},{"value":12}]')
         manifest = {
-            "schema": "noema.project/1",
+            "schema": "noema.project/2",
             "target": "Convert three samples",
             "outputs": ["kelvin"],
             "materials": {

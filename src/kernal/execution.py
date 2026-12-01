@@ -350,9 +350,48 @@ def _judge(store, job, path, predicate, values, scope, *, phase, ports=None, voc
         or predicate.get("evidence_kind", evidence_kind) != evidence_kind
     )
     verdict = "unknown" if answer is None or mismatch else ("pass" if answer else "fail")
+    from .coverage import SAMPLE, sample_result
+    from .eligibility import eligibility
+    from .evidence import conditions_for, measured_verdict
+
+    use = store.get(scope)
+    basis = []
+    conditions = []
+    native_axis = "uncertainty" if check_ref == SAMPLE else "verification"
+    axis = native_axis
+    if check_ref == SAMPLE and verdict == "pass":
+        params = predicate["parameters"]
+        rows = _decode_values(values, ports, vocabulary_refs)[params["port"]]
+        conditions = sample_result(rows, params)["premises"]
+    requested_axis = predicate.get("axis", native_axis)
+    if use["purpose"] == "normal" and phase != "pre":
+        evidence = eligibility(store, use["component_ref"], use["realization"],
+                               [dict(predicate, axis=requested_axis, accept_conditional=True)], use["inputs"])
+        if evidence["status"] == "qualified":
+            basis = evidence["evidence_refs"]
+            axis = requested_axis
+            conditions = sorted(set(conditions) | set(conditions_for(store, basis)))
+            if axis == "validation":
+                from .measurement import compare_reference
+                decoded = _decode_values(values, ports, vocabulary_refs)
+                inputs = [store.get(ref) for ref in use["inputs"].values()]
+                opinion = {"pass": "supported", "fail": "refuted", "unknown": "unknown"}[verdict]
+                for ref in basis:
+                    observation = store.get(ref)
+                    oracle = store.get(store.get(observation["oracle_ref"])["blob_ref"])
+                    measured = compare_reference(store, oracle, list(ports.values()), inputs, decoded)
+                    opinion = measured_verdict(opinion, measured)
+                verdict = {"supported": "pass", "refuted": "fail", "unknown": "unknown"}[opinion]
+        elif requested_axis != native_axis:
+            verdict = "unknown"
+    elif requested_axis != native_axis and use["purpose"] != "qualification":
+        verdict = "unknown"
+    if conditions and verdict == "pass":
+        verdict = "conditional"
     reason = {
         "pass": "The checker accepted the recorded outputs.",
         "fail": "The checker rejected the recorded outputs.",
+        "conditional": "The recorded observations support the claim under its listed premises.",
         "unknown": "The requested predicate or evidence is not established.",
     }[verdict]
     claim_ref = store.put(
@@ -369,7 +408,9 @@ def _judge(store, job, path, predicate, values, scope, *, phase, ports=None, voc
         "scope_ref": scope,
         "check_ref": check_ref,
         "evidence_kind": evidence_kind,
-        "axis": "verification",
+        "axis": axis,
+        "conditions": conditions,
+        "evidence_refs": basis,
         "grade": grade,
         "verdict": verdict,
         "reasons": [reason],
@@ -382,7 +423,6 @@ def _judge(store, job, path, predicate, values, scope, *, phase, ports=None, voc
             "artifacts": {name: store.blob(v) for name, v in values.items()},
         }
     )
-    use = store.get(scope)
     bundle = {
         "claim": {
             "statement": check_ref,
@@ -393,18 +433,27 @@ def _judge(store, job, path, predicate, values, scope, *, phase, ports=None, voc
         },
         "claim_kind": "contract",
         "axis": item["axis"],
-        "evidence": [{"kind": evidence_kind, "blob_ref": evidence_ref}],
+        "evidence": [{"kind": evidence_kind, "blob_ref": ref} for ref in [evidence_ref, *basis]],
         "judgment": {
             "checker_ref": checker_ref,
             "epoch_ref": use["epoch_ref"],
             "grade": grade,
             "verdict": verdict,
             "reasons": [reason],
+            "conditions": conditions,
         },
     }
     validate("assurance", bundle)
     jref = store.put(bundle)
     return {**item, "judgment_ref": jref}
+
+
+def _meets_goal(store, judgment, purpose):
+    if judgment["verdict"] != "conditional":
+        return judgment["verdict"] == "pass"
+    claim = store.get(judgment["claim_ref"])
+    return (purpose == "qualification" or claim["phase"] != "goal"
+            or claim["predicate"].get("accept_conditional", False))
 
 
 class Paused(Exception):
@@ -680,7 +729,7 @@ class Evaluator:
                             vocabulary_refs=comp.get("vocabulary_refs", []),
                         )
                     )
-            invalid = [j for j in judgments if j["verdict"] != "pass"]
+            invalid = [j for j in judgments if not _meets_goal(store, j, self.frozen["purpose"])]
             status = "failed" if invalid else "succeeded"
             reason = ", ".join(f"{j['check_ref']}: {j['verdict']}" for j in invalid)
         except (Problem, Paused):
@@ -1088,9 +1137,9 @@ def inspect(store, projection, payload):
         ]
         if wanted and not claims:
             raise Problem("reference_unavailable", "No judgment for this claim")
-        fields = ("claim_ref", "judgment_ref", "verdict", "evidence_kind", "grade", "scope_ref")
+        fields = ("claim_ref", "judgment_ref", "verdict", "axis", "evidence_kind", "conditions", "evidence_refs", "grade", "scope_ref")
         summary = [{key: claim[key] for key in fields} for claim in claims]
-        open_items = list(dict.fromkeys(c["check_ref"] for c in claims if c["verdict"] != "pass"))
+        open_items = list(dict.fromkeys(c["check_ref"] for c in claims if not _meets_goal(store, c, frozen["purpose"])))
         if not wanted and state["status"] != "succeeded":
             goal = store.get(frozen["goal_ref"])
             open_items = list(
