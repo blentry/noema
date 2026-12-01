@@ -65,6 +65,7 @@
     {
       "call": "geometry",
       "function": "geometry",
+      "dependencies": {"packages": ["cadquery"]},
       "inputs": {
         "beam": {
           "type": "urn:noema:type:cantilever_geometry",
@@ -114,6 +115,7 @@
     {
       "call": "mesh",
       "function": "mesh",
+      "dependencies": {"packages": ["gmsh"]},
       "inputs": {
         "step": "urn:noema:type:cantilever_step",
         "beam": {
@@ -164,6 +166,7 @@
     {
       "call": "deformation",
       "function": "deformation",
+      "dependencies": {"environment_executables": {"CCX": "ccx"}},
       "inputs": {
         "meshes": "urn:noema:type:quadratic_brick_models",
         "beam": {
@@ -229,6 +232,7 @@
     {
       "call": "bridge",
       "function": "bridge",
+      "dependencies": {"executables": ["ngspice"]},
       "inputs": {
         "bending": "urn:noema:type:cantilever_response",
         "wiring": "urn:noema:type:strain_gauge_bridge_config"

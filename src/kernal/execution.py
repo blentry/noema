@@ -7,8 +7,8 @@ from time import monotonic
 
 from .callgraph import walk
 from .contracts import validate
-from .environment import runtime_environment
-from .composition import compatible
+from .environment import dependency_manifest, runtime_environment
+from .composition import compatible, check_resource_bindings
 from .store import Problem, encode
 
 
@@ -62,6 +62,24 @@ def _qualified_call(store, node, inputs, criteria=(), *, pending=()):
         )
 
 
+def _dependencies(store, root, acceptance):
+    result = {}
+    for path, node in walk(root):
+        manifest = dependency_manifest(store, node["component_ref"], node["realization_id"])
+        # The frozen call tree already pins the selected realization for each child.
+        manifest.pop("children", None)
+        if path == "root":
+            for criterion in acceptance:
+                check = criterion["check_ref"]
+                if check not in manifest["checks"]:
+                    checked = dependency_manifest(
+                        store, node["component_ref"], node["realization_id"], check
+                    )
+                    manifest["checks"][check] = checked["checks"][check]
+        result[path] = store.put(manifest)
+    return result
+
+
 def _goal_current(store, goal_ref):
     if not store.active_goal(goal_ref):
         raise Problem("goal_changed", "Plan belongs to a superseded goal")
@@ -96,7 +114,7 @@ def _material(store, ref, target):
 def _check_purpose(document, qualification):
     if (document.get("purpose") == "qualification") != qualification:
         raise Problem(
-            "invalid_plan", "Use check(qualify) to execute or resume a qualification case"
+            "invalid_plan", "Use register(qualify) to execute or resume a qualification case"
         )
 
 
@@ -155,6 +173,7 @@ def _freeze(store, payload):
         "plan_ref": payload["plan_ref"],
         "root": root,
         "budget": payload["budget"],
+        "dependencies": _dependencies(store, root, store.get(goal_ref)["acceptance"]),
         "handoff_steps": handoffs,
     }
     frozen["purpose"] = selected["purpose"]
@@ -182,7 +201,19 @@ def _job(store, ref):
     row = store.db.execute("SELECT latest FROM executions WHERE ref=?", (ref,)).fetchone()
     if row is None:
         raise Problem("reference_unavailable", f"Unknown execution {ref}")
-    return store.get(row[0])
+    state = store.get(row[0])
+    balance = store.db.execute(
+        "SELECT balance FROM execution_budgets WHERE owner=?", (state["budget_owner"],)
+    ).fetchone()
+    state["remaining_budget"] = store.get(balance[0])
+    return state
+
+
+def _save_budget(store, state):
+    store.db.execute(
+        "UPDATE execution_budgets SET balance=? WHERE owner=?",
+        (store.put(state["remaining_budget"]), state["budget_owner"]),
+    )
 
 
 def _save(store, ref, state):
@@ -222,6 +253,11 @@ def _recheck_finished(store, job, frozen):
                         "guarantee_shortfall", "The supplied producer requires qualification"
                     )
                 _available(store, producer_plan["root"])
+                manifest = _dependencies(
+                    store, producer_plan["root"], store.get(producer_plan["goal_ref"])["acceptance"]
+                )
+                if manifest != producer_plan["dependencies"]:
+                    raise Problem("environment", "A supplied producer dependency changed")
                 _recheck_finished(store, producer, producer_plan)
         elif row["event"] == "finished" and record["status"] == "succeeded":
             node = nodes[row["step"]]
@@ -241,7 +277,7 @@ def _decode_values(values, ports, vocabulary_refs):
     return {name: decode(raw, ports[name], vocabulary_refs) for name, raw in values.items()}
 
 
-def _bound(store, realization, inputs, input_ports=None, vocabulary_refs=None):
+def _bound(store, realization, inputs, input_ports=None, vocabulary_refs=None, *, action_key=None):
     from .python_binding import call
 
     binding = realization["binding"]
@@ -253,6 +289,7 @@ def _bound(store, realization, inputs, input_ports=None, vocabulary_refs=None):
         values,
         realization.get("parameters", {}),
         binding,
+        action_key=action_key,
     )
     if not isinstance(result, dict):
         raise ValueError("A Python component must return a mapping of output names to values")
@@ -278,6 +315,22 @@ def _assess(store, predicate, values, ports=None, vocabulary_refs=None):
             raise ValueError("A contract checker must return True, False, or None")
         return answer, evidence, ref
     runtime_ref = store.blob(files("kernal").joinpath("execution.py").read_bytes())
+    from .coverage import INTERVAL, SAMPLE, sample_result
+
+    if key in {INTERVAL, SAMPLE}:
+        from fractions import Fraction
+
+        value = _decode_values(values, ports, vocabulary_refs)[params["port"]]
+        if key == INTERVAL:
+            return (
+                (
+                    type(value) is int
+                    and Fraction(params["min"]) <= value <= Fraction(params["max"])
+                ),
+                "test",
+                runtime_ref,
+            )
+        return (True if sample_result(value, params)["supported"] else None), "test", runtime_ref
     if key == "urn:noema:check:output.present":
         name = params.get("port")
         return (name in values if name else bool(values)), "test", runtime_ref
@@ -364,6 +417,40 @@ class CheckFailed(Exception):
     pass
 
 
+def run_action(store, job, step, action_key, *, replayable, run, charge, observed=None):
+    """Commit external-action intent and reuse its output receipt across process restarts.
+
+    run(key) returns JSON references to the produced artifacts. The caller's charge()
+    participates in the started transaction and accounts for one actual invocation.
+    """
+    result = _last(store, job, step, "action_result")
+    if result:
+        if result["action_key"] != action_key:
+            raise Problem("invalid_plan", f"{step}: action identity changed")
+        return result["outputs"]
+    started = _last(store, job, step, "started")
+    if started and started["action_key"] != action_key:
+        raise Problem("invalid_plan", f"{step}: started action identity changed")
+    if started and observed is None and not replayable:
+        raise Paused("outcome_unknown:" + action_key, step)
+    if observed is None:
+        with store.transaction():
+            charge()
+            _event(store, job, step, "started", {"action_key": action_key})
+        try:
+            result = run(action_key if replayable else None)
+        except Exception as error:
+            # The write may have completed before its implementation reported an error.
+            raise Paused("outcome_unknown:" + action_key, step) from error
+    else:
+        if not started:
+            raise Problem("invalid_request", "The observed action has no started attempt")
+        result = observed
+    with store.transaction():
+        _event(store, job, step, "action_result", {"action_key": action_key, "outputs": result})
+    return result
+
+
 class Evaluator:
     def __init__(self, store, job, frozen, state):
         self.store = store
@@ -383,6 +470,11 @@ class Evaluator:
         if remaining["expansions"] <= 0 or remaining["wall_ms"] == 0:
             raise Paused("budget_exhausted")
         remaining["expansions"] -= 1
+
+    def charge_action(self):
+        self._budget()
+        _save_budget(self.store, self.state)
+        _save(self.store, self.job, self.state)
 
     def node(self, node, path, inputs):
         store = self.store
@@ -415,6 +507,7 @@ class Evaluator:
                         raise Paused("missing_material", name)
                 raise Problem("invalid_plan", f"{path}: unbound inputs {sorted(missing)}")
 
+            check_resource_bindings(expected.values(), inputs)
             subject_pairs = []
             for name, ref in inputs.items():
                 descriptor = _material(store, ref, expected[name])
@@ -477,7 +570,13 @@ class Evaluator:
                     for e in node["edges"]
                     if e["to"].startswith("$out.") and e["from"] in values
                 }
-            self._budget()
+            effects = set(comp["effects"])
+            external = item["kind"] == "bound" and (
+                bool(effects & {"write", "net", "device", "irreversible"})
+                or ("exec" in effects and item["binding"].get("replay") != "idempotent")
+            )
+            if not external:
+                self._budget()
             if item["kind"] == "data":
                 outputs = {
                     n: store.material(
@@ -486,22 +585,51 @@ class Evaluator:
                     for n, p in output_ports.items()
                 }
             elif item["kind"] == "bound":
-                generated = _bound(
-                    store, item, raw_inputs, expected, comp.get("vocabulary_refs", [])
-                )
-                if generated.keys() != output_ports.keys():
-                    raise ValueError(
-                        f"{path}: produced {sorted(generated)}; expected {sorted(output_ports)}"
-                    )
-                outputs = {
-                    n: store.material(
-                        store.blob(raw),
-                        output_ports[n],
-                        media,
+
+                def execute_bound(action_key):
+                    generated = _bound(
+                        store,
+                        item,
+                        raw_inputs,
+                        expected,
                         comp.get("vocabulary_refs", []),
+                        action_key=action_key,
                     )
-                    for n, (raw, media) in generated.items()
-                }
+                    if generated.keys() != output_ports.keys():
+                        raise ValueError(
+                            f"{path}: produced {sorted(generated)}; expected {sorted(output_ports)}"
+                        )
+                    return {
+                        name: store.material(
+                            store.blob(raw),
+                            output_ports[name],
+                            media,
+                            comp.get("vocabulary_refs", []),
+                        )
+                        for name, (raw, media) in generated.items()
+                    }
+
+                if external:
+                    key = store.put([self.job, path, node["component_ref"], item["id"], inputs])
+                    observed = self.state.get("observed_actions", {}).get(key)
+                    if observed is not None:
+                        for name, ref in observed.items():
+                            _material(store, ref, output_ports[name])
+                    outputs = run_action(
+                        store,
+                        self.job,
+                        path,
+                        key,
+                        replayable=item["binding"].get("replay") == "idempotent",
+                        charge=self.charge_action,
+                        run=execute_bound,
+                        observed=observed,
+                    )
+                else:
+                    key = None
+                    if item["binding"].get("replay") == "idempotent":
+                        key = store.put([self.job, path, node["component_ref"], item["id"], inputs])
+                    outputs = execute_bound(key)
             if outputs.keys() != output_ports.keys():
                 raise Problem("invalid_plan", f"{path}: incomplete parent outputs")
             raw_outputs = _read_values(store, outputs)
@@ -535,6 +663,9 @@ class Evaluator:
                 )
             if path == "root":
                 goal = store.get(self.frozen["goal_ref"])
+                assignment = node["goal_outputs"]
+                goal_values = {name: raw_outputs[source] for name, source in assignment.items()}
+                goal_ports = {name: output_ports[source] for name, source in assignment.items()}
                 for criterion in goal["acceptance"]:
                     judgments.append(
                         _judge(
@@ -542,10 +673,10 @@ class Evaluator:
                             self.job,
                             path,
                             criterion,
-                            raw_outputs,
+                            goal_values,
                             scope,
                             phase="goal",
-                            ports=output_ports,
+                            ports=goal_ports,
                             vocabulary_refs=comp.get("vocabulary_refs", []),
                         )
                     )
@@ -578,13 +709,20 @@ class Evaluator:
         self.account_time()
         with store.transaction():
             _event(store, self.job, path, "finished", record)
+            if invalid_judgments := [j for j in judgments if j["verdict"] == "fail"]:
+                from .eligibility import record_counterexamples
+
+                record_counterexamples(
+                    store, node, inputs, invalid_judgments, self.frozen["purpose"]
+                )
+            _save_budget(store, self.state)
             _save(store, self.job, self.state)
         if status != "succeeded":
             raise CheckFailed(reason)
         return outputs
 
 
-def run(store, payload, request_key, *, qualification=False):
+def run(store, payload, request_key, *, qualification=False, budget_owner=None):
     if "frozen_plan_ref" in payload:
         frozen = store.get(payload["frozen_plan_ref"])
     else:
@@ -593,10 +731,10 @@ def run(store, payload, request_key, *, qualification=False):
     from . import semantics
 
     with semantics.use(store, frozen["registry_key"], frozen.get("vocabulary_refs", [])):
-        return _run(store, payload, request_key)
+        return _run(store, payload, request_key, budget_owner=budget_owner)
 
 
-def _run(store, payload, request_key):
+def _run(store, payload, request_key, *, budget_owner=None):
     if "frozen_plan_ref" in payload:
         frozen_ref = payload["frozen_plan_ref"]
         frozen = store.get(frozen_ref)
@@ -611,12 +749,20 @@ def _run(store, payload, request_key):
             "status": "running",
             "deliveries": {},
             "outputs": {},
+            "budget_owner": budget_owner or job,
             "remaining_budget": frozen["budget"].copy(),
             "epoch_ref": store.put(epoch),
         }
-        store.db.execute(
-            "INSERT OR IGNORE INTO executions VALUES(?,?,?)", (job, frozen_ref, store.put(state))
-        )
+        with store.transaction():
+            if budget_owner is None:
+                store.db.execute(
+                    "INSERT OR IGNORE INTO execution_budgets VALUES(?,?)",
+                    (job, store.put(frozen["budget"])),
+                )
+            store.db.execute(
+                "INSERT OR IGNORE INTO executions VALUES(?,?,?)",
+                (job, frozen_ref, store.put(state)),
+            )
     else:
         job = payload["execution_ref"]
     state = _job(store, job)
@@ -650,6 +796,7 @@ def _run(store, payload, request_key):
                 store.db.execute(
                     "INSERT INTO budget_extensions VALUES(?,?,?)", (request_key, job, budget_ref)
                 )
+                _save_budget(store, state)
                 _save(store, job, state)
     evaluator = Evaluator(store, job, frozen, state)
     root = frozen["root"]
@@ -660,15 +807,43 @@ def _run(store, payload, request_key):
                 "environment", "Installed scientific environment differs from this execution"
             )
         _available(store, root)
+        current = _dependencies(store, root, store.get(frozen["goal_ref"])["acceptance"])
+        if current != frozen["dependencies"]:
+            raise Problem("environment", "A selected implementation or checker dependency changed")
         if frozen["purpose"] == "normal":
             _recheck_finished(store, job, frozen)
-        state["outputs"] = evaluator.node(root, "root", inputs)
+        if "observed_action" in payload:
+            observed = payload["observed_action"]
+            key = observed["action_key"]
+            matching = [
+                path
+                for path, _ in walk(root)
+                if (_last(store, job, path, "started") or {}).get("action_key") == key
+                and _last(store, job, path, "action_result") is None
+            ]
+            if len(matching) != 1:
+                raise Problem(
+                    "invalid_request", "Expected an unresolved action from this execution"
+                )
+            path = matching[0]
+            node = dict(walk(root))[path]
+            expected = _port_map(_definition(store, node), "outputs")
+            supplied = observed["outputs"]
+            if supplied.keys() != expected.keys():
+                raise Problem("invalid_request", "Observed outputs differ from the started action")
+            for name, ref in supplied.items():
+                _material(store, ref, expected[name])
+            state.setdefault("observed_actions", {})[key] = supplied
+        produced = evaluator.node(root, "root", inputs)
+        state["outputs"] = {name: produced[source] for name, source in root["goal_outputs"].items()}
         state.update(status="succeeded", reason="")
         state.pop("pending_step", None)
     except Paused as pause:
         state.update(status="waiting", reason=pause.reason)
         if pause.pending:
             state["pending_step"] = pause.pending
+        else:
+            state.pop("pending_step", None)
     except CheckFailed as failure:
         state.update(status="failed", reason=str(failure))
     except Problem as failure:
@@ -676,7 +851,9 @@ def _run(store, payload, request_key):
             raise
         state.update(status="waiting", reason=f"{failure.code}: {failure}")
     evaluator.account_time()
-    _save(store, job, state)
+    with store.transaction():
+        _save_budget(store, state)
+        _save(store, job, state)
     return {"execution_ref": job}
 
 
@@ -703,40 +880,63 @@ def _draft_material(store, draft, target, job, step):
     parent = _job(store, job)
     parent_frozen = store.get(parent["frozen"])
     goal["vocabulary_refs"] = draft["vocabulary_refs"]
-    report = planning_report(
-        store,
-        {
-            "goal": goal,
-            "component": draft,
-            "exploratory": parent_frozen["purpose"] == "exploratory",
-        },
-        {},
-    )
-    if report["status"] not in {"planned", "partial"} or "plan_ref" not in report:
-        raise Problem("invalid_plan", "The supplied component has no eligible plan for the handoff")
-    frozen = freeze(
-        store,
-        {
-            "report_ref": report["report_ref"],
-            "plan_ref": report["plan_ref"],
-            "budget": parent["remaining_budget"].copy(),
-        },
-    )
-    if frozen["handoff_steps"]:
-        raise Problem("invalid_plan", "The supplied component has unbound inputs")
+    draft_ref = store.put(draft)
+    producer = store.db.execute(
+        "SELECT frozen FROM delivery_producers WHERE parent=? AND step=? AND draft=?",
+        (job, step, draft_ref),
+    ).fetchone()
+    if producer:
+        producer_frozen = producer[0]
+    else:
+        with store.transaction():
+            report = planning_report(
+                store,
+                {
+                    "goal": goal,
+                    "component": draft,
+                    "exploratory": parent_frozen["purpose"] == "exploratory",
+                },
+                {},
+            )
+            if report["status"] not in {"planned", "partial"} or "plan_ref" not in report:
+                raise Problem(
+                    "invalid_plan", "The supplied component has no eligible plan for the handoff"
+                )
+            frozen = freeze(
+                store,
+                {
+                    "report_ref": report["report_ref"],
+                    "plan_ref": report["plan_ref"],
+                    "budget": parent_frozen["budget"],
+                },
+            )
+            if frozen["handoff_steps"]:
+                raise Problem("invalid_plan", "The supplied component has unbound inputs")
+            producer_frozen = frozen["frozen_plan_ref"]
+            store.db.execute(
+                "INSERT INTO delivery_producers VALUES(?,?,?,?)",
+                (job, step, draft_ref, producer_frozen),
+            )
     subjob = run(
-        store, {"frozen_plan_ref": frozen["frozen_plan_ref"]}, store.put([job, step, draft])
+        store,
+        {"frozen_plan_ref": producer_frozen},
+        store.put([job, step, draft]),
+        budget_owner=parent["budget_owner"],
     )
     trace_ref = subjob["execution_ref"]
     result = _job(store, trace_ref)
     if result["status"] != "succeeded":
-        raise ValueError(
-            f"Supplied component failed its checks: {result.get('reason', result['status'])}"
-        )
+        raise ValueError(f"Producer {trace_ref}: {result.get('reason', result['status'])}")
     return result["outputs"][output["name"]], trace_ref
 
 
-def submit(store, payload):
+def submit(store, payload, *, request_key=None):
+    if request_key:
+        row = store.db.execute(
+            "SELECT result FROM delivery_receipts WHERE request_key=?", (request_key,)
+        ).fetchone()
+        if row:
+            return store.get(row[0])
     job = payload["execution_ref"]
     state = _job(store, job)
     frozen = store.get(state["frozen"])
@@ -744,10 +944,10 @@ def submit(store, payload):
     from . import semantics
 
     with semantics.use(store, frozen["registry_key"], frozen.get("vocabulary_refs", [])):
-        return _submit(store, payload)
+        return _submit(store, payload, request_key)
 
 
-def _submit(store, payload):
+def _submit(store, payload, request_key):
     job = payload["execution_ref"]
     state = _job(store, job)
     frozen = store.get(state["frozen"])
@@ -781,6 +981,9 @@ def _submit(store, payload):
             ref = payload["artifact_ref"]
         supplied["artifact_ref"] = ref
         _material(store, ref, port)
+        state = _job(store, job)
+        bindings = {**frozen["root"].get("inputs", {}), **state["deliveries"], step: ref}
+        check_resource_bindings(_definition(store, frozen["root"])["interface"]["inputs"], bindings)
         state["deliveries"][step] = ref
         supplied["verdict"] = "pass"
     except (ValueError, KeyError) as error:
@@ -795,13 +998,19 @@ def _submit(store, payload):
                 state["pending_step"] = pending[0]
             else:
                 state.pop("pending_step", None)
+                state.pop("reason", None)
             _save(store, job, state)
-    return {
-        "execution_ref": job,
-        "step_id": step,
-        "verdict": supplied["verdict"],
-        "judgment_ref": jref,
-    }
+        result = {
+            "execution_ref": job,
+            "step_id": step,
+            "verdict": supplied["verdict"],
+            "judgment_ref": jref,
+        }
+        if request_key:
+            store.db.execute(
+                "INSERT INTO delivery_receipts VALUES(?,?)", (request_key, store.put(result))
+            )
+    return result
 
 
 def inspect(store, projection, payload):

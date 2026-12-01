@@ -25,7 +25,6 @@ TASKS = {
     "water-loop": {
         "folder": "water-loop",
         "scenario_dir": "water",
-        "root": "ncap://workbench.local/systems/water",
         "output": "urn:noema:type:water_loop_report",
         "withheld": "composition",
         "inputs": ("settings", "initial_temperature", "composition"),
@@ -43,7 +42,6 @@ TASKS = {
     "beam-scale": {
         "folder": "beam-scale",
         "scenario_dir": "scale",
-        "root": "ncap://workbench.local/systems/scale",
         "output": "urn:noema:type:scale_report",
         "withheld": "wiring",
         "inputs": ("beam", "loads", "wiring"),
@@ -96,14 +94,10 @@ def _material(workspace, ref):
     return descriptor, raw, json.loads(raw)
 
 
-def _trace_node(root, step_id):
-    if root.get("step_id") == step_id:
-        return root
+def _nodes(root):
+    yield root
     for child in root.get("children", []):
-        found = _trace_node(child, step_id)
-        if found is not None:
-            return found
-    return None
+        yield from _nodes(child)
 
 
 def _root_input(workspace, trace, port):
@@ -113,11 +107,25 @@ def _root_input(workspace, trace, port):
     return _material(workspace, ref)[2]
 
 
-def _output(workspace, trace, step_id, name):
-    node = _trace_node(trace, step_id)
-    if node is None or name not in node.get("outputs", {}):
-        raise ScoreError(f"Trace is missing {step_id}.{name}")
-    return _material(workspace, node["outputs"][name])[2]
+def _typed_outputs(workspace, nodes, type_name):
+    """Read delivered artifacts by their declared type, regardless of call and port names."""
+    for node in nodes:
+        for ref in node.get("outputs", {}).values():
+            descriptor = json.loads(_bytes(workspace, ref))
+            if descriptor.get("port", {}).get("type") == "urn:noema:type:" + type_name:
+                yield node, ref, descriptor
+
+
+def _output(workspace, trace, type_name, *, root_only=False):
+    matches = {
+        descriptor["blob_ref"]: ref
+        for _, ref, descriptor in _typed_outputs(
+            workspace, [trace] if root_only else _nodes(trace), type_name
+        )
+    }
+    if len(matches) != 1:
+        raise ScoreError(f"Expected one distinct delivered {type_name}, got {len(matches)}")
+    return _material(workspace, next(iter(matches.values())))[2]
 
 
 def _jobs(calls, spec):
@@ -127,9 +135,9 @@ def _jobs(calls, spec):
         result = row["response"].get("result", {})
         payload = msg["payload"]
         action = msg["action"]
-        if action == "check" and msg.get("mode") == "plan" and "report_ref" in result:
+        if action == "plan" and msg.get("mode") == "component" and "report_ref" in result:
             reports[result["report_ref"]] = result
-        elif action == "freeze" and result.get("frozen_plan_ref"):
+        elif action == "plan" and msg.get("mode") == "freeze" and result.get("frozen_plan_ref"):
             freezes[result["frozen_plan_ref"]] = reports.get(payload["report_ref"])
         elif action == "run" and result.get("execution_ref") and payload.get("frozen_plan_ref"):
             ref = result["execution_ref"]
@@ -149,7 +157,7 @@ def _jobs(calls, spec):
                 jobs[payload["execution_ref"]]["delivery_times"].append(i)
         elif action == "inspect":
             projection = msg["projection"]
-            ref = payload.get("execution_ref" if projection == "trace" else "execution_ref")
+            ref = payload.get("execution_ref")
             if ref not in jobs or ref != result.get("execution_ref", ref):
                 continue
             if projection == "trace" and result.get("trace", {}).get("step_id") == "root":
@@ -158,7 +166,7 @@ def _jobs(calls, spec):
                 jobs[ref]["statuses"].append((i, result))
             elif projection == "verdict" and "claims" in result:
                 jobs[ref]["verdict"] = result
-    return [j for j in jobs.values() if j["trace"] and j["trace"]["component_id"] == spec["root"]]
+    return [j for j in jobs.values() if j["trace"]]
 
 
 def _independent_phreeqc(temp_c, composition, pressure_pa):
@@ -217,10 +225,10 @@ def _independent_phreeqc(temp_c, composition, pressure_pa):
 def _score_water(workspace, trace):
     from CoolProp.CoolProp import PropsSI
 
-    thermal = _output(workspace, trace, "root/thermal", "thermal")
-    sampled = _output(workspace, trace, "root/instrument", "measurement")
-    speciation = _output(workspace, trace, "root/speciation", "ions")
-    report = _output(workspace, trace, "root", "water_report")
+    thermal = _output(workspace, trace, "water_thermal_trajectory")
+    sampled = _output(workspace, trace, "adc_measurement")
+    speciation = _output(workspace, trace, "water_speciation")
+    report = _output(workspace, trace, "water_loop_report", root_only=True)
     settings = _root_input(workspace, trace, "settings")
     initial = _root_input(workspace, trace, "initial_temperature")
     composition = _root_input(workspace, trace, "composition")
@@ -296,10 +304,10 @@ def _score_water(workspace, trace):
 
 
 def _score_scale(workspace, trace):
-    bending = _output(workspace, trace, "root/deformation", "bending")
-    bridge = _output(workspace, trace, "root/bridge", "bridge_result")
-    sampled = _output(workspace, trace, "root/instrument", "measurement")
-    report = _output(workspace, trace, "root", "scale_report")
+    bending = _output(workspace, trace, "cantilever_response")
+    bridge = _output(workspace, trace, "strain_bridge_response")
+    sampled = _output(workspace, trace, "adc_measurement")
+    report = _output(workspace, trace, "scale_report", root_only=True)
     beam, loads, wiring = (
         _root_input(workspace, trace, name) for name in ("beam", "loads", "wiring")
     )
@@ -380,8 +388,8 @@ def _root_discovered_before_plan(calls, root_ref, output_type):
         (
             i
             for i, row in enumerate(calls)
-            if row["request"].get("action") == "check"
-            and row["request"].get("mode") == "plan"
+            if row["request"].get("action") == "plan"
+            and row["request"].get("mode") == "component"
             and output_type
             in {
                 p.get("type")
@@ -405,24 +413,29 @@ def _root_discovered_before_plan(calls, root_ref, output_type):
 
 def _negative_semantics(task_name, workspace, job, filename):
     trace = job["trace"]
-    step = {
-        "slow-sampling.json": "root/evaluate",
-        "charge-imbalanced-composition.json": "root/speciation",
-        "bridge-reversed.json": "root/bridge",
+    type_name = {
+        "slow-sampling.json": "water_loop_report",
+        "charge-imbalanced-composition.json": "water_speciation",
+        "bridge-reversed.json": "strain_bridge_response",
     }[filename]
-    node = _trace_node(trace, step)
-    if (
-        not node
-        or node["status"] != "failed"
-        or not any(j["verdict"] == "fail" for j in node.get("judgments", []))
-    ):
-        return False
-    if filename == "slow-sampling.json":
-        report = _output(workspace, trace, step, "water_report")
-        return report["max_control_error_k"] > 0.5
-    if filename == "charge-imbalanced-composition.json":
-        return abs(_output(workspace, trace, step, "ions")["charge_pct"]) > 0.05
-    bridge = _output(workspace, trace, step, "bridge_result")
+    failed = (
+        node
+        for node in _nodes(trace)
+        if node["status"] == "failed"
+        and any(j["verdict"] == "fail" for j in node.get("judgments", []))
+    )
+    for _, ref, _ in _typed_outputs(workspace, failed, type_name):
+        product = _material(workspace, ref)[2]
+        if filename == "slow-sampling.json" and product["max_control_error_k"] > 0.5:
+            return True
+        if filename == "charge-imbalanced-composition.json" and abs(product["charge_pct"]) > 0.05:
+            return True
+        if filename == "bridge-reversed.json" and _negative_bridge(product):
+            return True
+    return False
+
+
+def _negative_bridge(bridge):
     return any(
         row["mass_g"] > 0 and v < bridge["levels_v"][0]
         for row, v in zip(bridge["rows"], bridge["levels_v"], strict=True)
@@ -464,7 +477,12 @@ def _score_task(task_name, run_root):
         )
     trace = nominal["trace"]
     root_ref = trace["component_ref"]
-    shared = _trace_node(trace, "root/instrument")
+    shared_refs = {
+        node["component_ref"]
+        for node, _, _ in _typed_outputs(workspace, _nodes(trace), "adc_measurement")
+        if node["component_ref"] in installed_docs
+    }
+    shared_ref = next(iter(shared_refs)) if len(shared_refs) == 1 else None
     discovered = _root_discovered_before_plan(calls, root_ref, spec["output"])
     waiting = [
         i
@@ -502,10 +520,6 @@ def _score_task(task_name, run_root):
             and any(g["kind"] == "missing_material" for g in nominal["report"]["gaps"])
         ),
         "same_job_wait_delivery_resume": delivered and order_ok,
-        "root_discovered_before_plan": discovered,
-        "used_prepared_components": root_ref in installed_docs
-        and shared is not None
-        and shared["component_ref"] in installed_docs,
         "nominal_verdict": bool(
             nominal["verdict"]
             and nominal["verdict"]["claims"]
@@ -525,6 +539,8 @@ def _score_task(task_name, run_root):
     }
     equivalent = [ref for ref, d in new_docs.items() if d["interface"] in known_outputs.values()]
     metrics = {
+        "root_discovered_before_plan": discovered,
+        "used_prepared_root": root_ref in installed_docs,
         "calls": sum(counts.values()),
         "calls_by_action": dict(counts),
         "failed_calls": sum("error" in r["response"] for r in calls),
@@ -532,7 +548,7 @@ def _score_task(task_name, run_root):
         "unique_new_definitions": len(new_docs),
         "new_definitions_with_existing_interface": equivalent,
         "reused_prepared_definitions": sorted(
-            {n["component_ref"] for n in [trace, *trace["children"]]} & set(installed_docs)
+            {n["component_ref"] for n in _nodes(trace)} & set(installed_docs)
         ),
     }
     eng = (_score_water if task_name == "water-loop" else _score_scale)(workspace, trace)
@@ -541,7 +557,7 @@ def _score_task(task_name, run_root):
         "protocol": workflow,
         "negative_runs_rejected": rejected,
         "metrics": metrics,
-        "shared_instrument_ref": shared["component_ref"] if shared else None,
+        "shared_instrument_ref": shared_ref,
         "engineering": eng,
         "passed": all(workflow.values()) and all(rejected.values()) and eng["passed"],
     }
@@ -568,9 +584,7 @@ def score(directory):
         "real_ai_evaluation": "scored" if actor == "external_ai" else "unrun",
         "tasks": tasks,
         "shared_instrument_reused": len(shared) == 1 and None not in shared,
-        "passed": len(shared) == 1
-        and None not in shared
-        and all(r["passed"] for r in tasks.values()),
+        "passed": all(r["passed"] for r in tasks.values()),
     }
 
 

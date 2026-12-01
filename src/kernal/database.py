@@ -1,6 +1,9 @@
 """Database tables for one local Noema workspace."""
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS projects(
+    ref TEXT PRIMARY KEY, latest TEXT NOT NULL, status TEXT NOT NULL, target TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS project_status ON projects(status,ref);
 CREATE TABLE IF NOT EXISTS components(
   id TEXT NOT NULL, version TEXT NOT NULL, ref TEXT NOT NULL UNIQUE,
   status TEXT NOT NULL, PRIMARY KEY(id, version));
@@ -47,6 +50,13 @@ CREATE TABLE IF NOT EXISTS executions(
 CREATE TABLE IF NOT EXISTS execution_events(
         seq INTEGER PRIMARY KEY, job TEXT NOT NULL, step TEXT NOT NULL,
         event TEXT NOT NULL, ref TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS execution_budgets(
+    owner TEXT PRIMARY KEY, balance TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS delivery_producers(
+    parent TEXT NOT NULL, step TEXT NOT NULL, draft TEXT NOT NULL, frozen TEXT NOT NULL,
+    PRIMARY KEY(parent,step,draft));
+CREATE TABLE IF NOT EXISTS delivery_receipts(
+    request_key TEXT PRIMARY KEY, result TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS budget_extensions(
         request_key TEXT PRIMARY KEY, execution_ref TEXT NOT NULL, budget_ref TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS event_lookup

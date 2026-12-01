@@ -49,6 +49,19 @@ class QualificationScopeTests(unittest.TestCase):
         self.assertIsNone(scope.intersection(self.store, self.exact, bounded("0", "1", "/missing")))
         self.assertFalse(scope.contains(self.store, asserted, {"inputs": {}}))
 
+    def test_value_scope_accepts_json_spacing_and_preserves_meaning(self):
+        ref = self.exact["inputs"]["reading"]
+        descriptor = self.store.get(ref)
+
+        def variant(raw):
+            return {"inputs": {"reading": self.store.put(dict(descriptor, blob_ref=self.store.blob(raw)))}}
+        same = variant(b'{ "a/b~c" : "1/3", "values" : [0.10000000000000000000010] }')
+        different = variant(b'{ "a/b~c":"1/3", "values":[0.1] }')
+        asserted = {"values": {"reading": ref}}
+        self.assertTrue(scope.contains(self.store, asserted, same))
+        self.assertFalse(scope.contains(self.store, self.exact, same))
+        self.assertFalse(scope.contains(self.store, asserted, different))
+
     def test_touching_closed_intervals_overlap_and_independent_fields_may_overlap(self):
         self.assertTrue(scope.contains(self.store, bounded("0", "0.5"), bounded("1/10", "1/2")))
         self.assertFalse(scope.contains(self.store, bounded("0", "0.5"), bounded("0", "1")))

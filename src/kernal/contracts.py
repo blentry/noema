@@ -48,9 +48,9 @@ def validate(family, value, definition=None):
             for index, branch in enumerate(branches):
                 selectors = branch["properties"]
                 if all(
-                    value.get(key) == selectors[key]["const"]
+                    (key in value) == (key in selectors)
+                    and (key not in selectors or value[key] == selectors[key]["const"])
                     for key in ("mode", "projection")
-                    if key in selectors
                 ):
                     definition = f"{definition}/oneOf/{index}"
                     break

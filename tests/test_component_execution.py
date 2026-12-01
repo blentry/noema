@@ -43,7 +43,7 @@ class ComponentExecutionTests(unittest.TestCase):
 
     def message(self, action, payload, **fields):
         req = {"action": action, "payload": payload, **fields}
-        if action in {"run", "freeze", "submit", "register"} or fields.get("mode") == "change":
+        if action in {"run", "resume", "submit", "register"} or fields.get("mode") in {"freeze", "change"}:
             req["request_key"] = digest(req)
         return dispatch(self.workspace, req, self.directory)
 
@@ -53,14 +53,15 @@ class ComponentExecutionTests(unittest.TestCase):
         return response["result"]
 
     def plan_and_freeze(self, goal, **options):
-        report = self.send("check", {"goal": goal, "exploratory": True, **options}, mode="plan")
+        report = self.send("plan", {"goal": goal, "exploratory": True, **options}, mode="component")
         result = self.send(
-            "freeze",
+            "plan",
             {
                 "report_ref": report["report_ref"],
                 "plan_ref": report["plan_ref"],
                 "budget": {"expansions": 50, "wall_ms": 30000},
             },
+            mode="freeze",
         )
         return report, result["frozen_plan_ref"]
 
@@ -95,7 +96,7 @@ class ComponentExecutionTests(unittest.TestCase):
                 self.submit_calibration(ref, sign, "python_source")["verdict"], "fail"
             )
             self.assertEqual(self.submit_calibration(ref, sign)["verdict"], "pass")
-            self.send("run", {"execution_ref": ref})
+            self.send("resume", {"execution_ref": ref})
             trace = self.send("inspect", {"execution_ref": ref}, projection="trace")["trace"]
             self.assertEqual(trace["children"][0], first)
             self.assertEqual(trace["execution_status"], "succeeded" if sign == 1 else "failed")
@@ -165,7 +166,7 @@ class ComponentExecutionTests(unittest.TestCase):
         _, frozen = self.plan_and_freeze(control_goal("cartpole"))
         job = self.send("run", {"frozen_plan_ref": frozen})
         self.submit_calibration(job["execution_ref"], 1)
-        self.send("run", job)
+        self.send("resume", job)
         trace = self.send("inspect", {"execution_ref": job["execution_ref"]}, projection="trace")
         child = trace["trace"]["children"][1]["component_ref"]
         self.send("register", {"component_ref": child, "status": "withdrawn",
@@ -197,20 +198,20 @@ class ComponentExecutionTests(unittest.TestCase):
         with patch("kernal.execution._bound", side_effect=Problem("environment", "missing tool")):
             job = self.send("run", {"frozen_plan_ref": frozen})
         self.assertEqual(self.send("inspect", job, projection="status")["status"], "waiting")
-        self.send("run", job)
+        self.send("resume", job)
         self.assertEqual(self.send("inspect", job, projection="status")["status"], "succeeded")
 
     def test_goal_evidence_requirements_are_scoped_to_real_outputs(self):
         goal = control_goal("line_follower")
         goal["acceptance"][0]["evidence_kind"] = "empirical"
-        report = self.send("check", {"goal": goal}, mode="plan")
+        report = self.send("plan", {"goal": goal}, mode="component")
         if "plan_ref" not in report:
             self.assertIn("guarantee_shortfall", [g["kind"] for g in report["gaps"]])
             return
         _, frozen = self.plan_and_freeze(goal)
         job = self.send("run", {"frozen_plan_ref": frozen})
         self.submit_calibration(job["execution_ref"], 1)
-        self.send("run", job)
+        self.send("resume", job)
         self.assertEqual(self.send("inspect", job, projection="status")["status"], "failed")
         claims = self.send("inspect", job, projection="verdict")["claims"]
         self.assertIn("unknown", [c["verdict"] for c in claims])
@@ -220,7 +221,7 @@ class ComponentExecutionTests(unittest.TestCase):
         report, frozen = self.plan_and_freeze(goal)
         job = self.send("run", {"frozen_plan_ref": frozen})
         self.send(
-            "check",
+            "plan",
             {
                 "parent_goal_ref": report["goal_ref"],
                 "goal": control_goal("line_follower"),
@@ -228,8 +229,284 @@ class ComponentExecutionTests(unittest.TestCase):
             },
             mode="change",
         )
-        self.assertEqual(self.message("run", job)["error"]["code"], "goal_changed")
+        self.assertEqual(self.message("resume", job)["error"]["code"], "goal_changed")
         self.assertEqual(self.send("inspect", job, projection="status")["status"], "aborted")
+
+    def local_component(self, source, inputs, *, effects, replay=None):
+        output = port("report", "comparison")
+        predicate = {
+            "check_ref": "urn:noema:check:output.present",
+            "parameters": {"port": "report"},
+        }
+        goal = {
+            "target": "Compare test values",
+            "outputs": [output],
+            "acceptance": [dict(predicate, evidence_kind="test", min_grade=1)],
+        }
+        (self.directory / "compute.py").write_text(source)
+        ref = self.send("submit", {"file": "compute.py", "port": port("code", "python_source")})[
+            "blob_ref"
+        ]
+        store = Store(self.workspace)
+        try:
+            vocabulary = store.get(store.snapshot())["vocabularies"]
+        finally:
+            store.close()
+        binding = {"type": "python"}
+        if replay:
+            binding["replay"] = replay
+        component = {
+            "schema": "noema.component/3",
+            "id": "ncap://local.test/lab/compare",
+            "version": "1.0.0",
+            "title": "Compare samples",
+            "summary": "Compare test values",
+            "interface": {"inputs": inputs, "outputs": [output]},
+            "contract": {"pre": [], "post": [predicate]},
+            "vocabulary_refs": vocabulary,
+            "effects": effects,
+            "status": "draft",
+            "license": "MIT",
+            "provenance": {"ref": ref},
+            "realizations": [
+                {
+                    "id": "calc",
+                    "kind": "bound",
+                    "executor_digest": ref,
+                    "binding": binding,
+                    "parameters": {"log": str(self.directory / "effects")},
+                }
+            ],
+        }
+        return goal, component
+
+    def test_late_material_obeys_the_frozen_resource_rule_and_allows_a_replacement(self):
+        def consumable(name, direction):
+            return dict(port(name, "measured_width", direction), resource="consumable")
+
+        goal, component = self.local_component(
+            "def run(inputs, parameters):\n    return {'report': list(inputs.values())}\n",
+            [consumable("one", "in"), consumable("two", "in")],
+            effects=["pure"],
+        )
+        materials = []
+        for i in range(2):
+            file = f"sample-{i}.json"
+            (self.directory / file).write_text(str(i))
+            materials.append(
+                self.send("submit", {"file": file, "port": consumable("sample", "out")})[
+                    "artifact_ref"
+                ]
+            )
+        blocked = self.send(
+            "plan",
+            {
+                "goal": goal,
+                "component": component,
+                "exploratory": True,
+                "material_refs": materials[:1],
+            },
+            mode="component",
+        )
+        self.assertEqual(blocked["status"], "blocked")
+        _, frozen = self.plan_and_freeze(goal, component=component)
+        job = self.send("run", {"frozen_plan_ref": frozen})
+        self.assertEqual(
+            self.send("submit", {**job, "step_id": "two", "artifact_ref": materials[0]})["verdict"],
+            "pass",
+        )
+        self.assertEqual(
+            self.send("submit", {**job, "step_id": "one", "artifact_ref": materials[0]})["verdict"],
+            "fail",
+        )
+        self.assertEqual(
+            self.send("submit", {**job, "step_id": "one", "artifact_ref": materials[1]})["verdict"],
+            "pass",
+        )
+        self.send("resume", job)
+        self.assertEqual(self.send("inspect", job, projection="status")["status"], "succeeded")
+
+    def test_external_effect_recovery_uses_receipts_or_observed_outputs(self):
+        from kernal import execution
+
+        for replay in (None, "idempotent"):
+            log = self.directory / "effects"
+            log.unlink(missing_ok=True)
+            source = (
+                "from pathlib import Path\n"
+                "def run(inputs, parameters, *, action_key=None):\n"
+                "    path = Path(parameters['log'])\n"
+                "    previous = path.read_text().splitlines() if path.exists() else []\n"
+                "    if action_key is None or action_key not in previous:\n"
+                "        with path.open('a') as stream: print(action_key, file=stream)\n"
+                "    return {'report': 1}\n"
+            )
+            goal, component = self.local_component(source, [], effects=["write"], replay=replay)
+            _, frozen = self.plan_and_freeze(goal, component=component)
+            event = execution._event
+
+            def interrupt(store, job, path, kind, record):
+                if kind == "action_result":
+                    raise KeyboardInterrupt
+                return event(store, job, path, kind, record)
+
+            with patch.object(execution, "_event", new=interrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    self.send("run", {"frozen_plan_ref": frozen})
+            job = self.send("run", {"frozen_plan_ref": frozen})
+            status = self.send("inspect", job, projection="status")
+            if replay is None:
+                self.assertEqual(status["status"], "waiting")
+                key = status["stop_reason"].removeprefix("outcome_unknown:")
+                (self.directory / "observed.json").write_text("1")
+                observed = self.send(
+                    "submit", {"file": "observed.json", "port": port("report", "comparison")}
+                )
+                self.send(
+                    "resume",
+                    {
+                        **job,
+                        "observed_action": {
+                            "action_key": key,
+                            "outputs": {"report": observed["artifact_ref"]},
+                        },
+                    },
+                )
+            self.assertEqual(self.send("inspect", job, projection="status")["status"], "succeeded")
+            self.assertEqual(len(log.read_text().splitlines()), 1)
+
+    def test_project_and_mapped_registered_components_share_budget_across_restarts(self):
+        from kernal import projects
+
+        directory = self.directory / "project"
+        directory.mkdir()
+        (directory / "raw.json").write_text('[{"value":10},{"value":11},{"value":12}]')
+        manifest = {
+            "schema": "noema.project/1",
+            "target": "Convert three samples",
+            "outputs": ["kelvin"],
+            "materials": {
+                "readings": {
+                    "type": {
+                        "type": "degrees", "role": "point", "unit": "Cel",
+                        "quantity_kind": "http://qudt.org/vocab/quantitykind/Temperature",
+                        "subject": {"instance": "urn:noema:test:temperature-probe"},
+                    },
+                    "file": "raw.json",
+                }
+            },
+            "checks": [],
+            "steps": [
+                {
+                    "id": "convert",
+                    "component": "ncap://local.noema/transforms/celsius_point_to_kelvin",
+                    "map": True,
+                    "inputs": {"value": "degrees"},
+                    "outputs": {"result": "kelvin"},
+                }
+            ],
+            "budget": {"expansions": 100, "trials": 5, "wall_ms": 50000},
+        }
+        file = directory / "project.json"
+        file.write_text(json.dumps(manifest))
+        store = Store(self.workspace)
+        try:
+            preview = projects.start(store, directory)
+            manifest["budget"]["expansions"] = preview["search"]["examined"] + 1
+            file.write_text(json.dumps(manifest))
+            state = projects.start(store, directory, digest("start project"))
+            self.assertEqual(state["status"], "unknown")
+            self.assertEqual(state["remaining_budget"]["expansions"], 0)
+            self.assertEqual(
+                store.db.execute(
+                    "SELECT count(*) FROM execution_events WHERE event='finished'"
+                ).fetchone()[0],
+                1,
+            )
+        finally:
+            store.close()
+        store = Store(self.workspace)
+        try:
+            resumed = projects.resume(
+                store, state["project_ref"], {"expansions": 2}, digest("two rows")
+            )
+            self.assertEqual(resumed["status"], "partial")
+            self.assertEqual(resumed["remaining_budget"]["expansions"], 0)
+            self.assertEqual(len(store.get(resumed["outputs"]["kelvin"])), 3)
+            self.assertEqual(
+                store.db.execute(
+                    "SELECT count(*) FROM execution_events WHERE event='finished'"
+                ).fetchone()[0],
+                3,
+            )
+        finally:
+            store.close()
+
+    def test_handoff_producer_interrupt_shares_budget_and_preserves_external_intent(self):
+        from kernal import execution
+
+        goal = control_goal("line_follower")
+        _, frozen = self.plan_and_freeze(goal)
+        parent = self.send("run", {"frozen_plan_ref": frozen})
+        before = self.send("inspect", parent, projection="status")["remaining_budget"]
+        source = (
+            "def run(inputs, parameters):\n"
+            "    with open(parameters['log'], 'a') as stream: print('calibrated', file=stream)\n"
+            "    return {'calibration': {'sign': 1}}\n"
+        )
+        _, producer = self.local_component(source, [], effects=["write"])
+        producer["interface"]["outputs"] = [port("calibration", "sensor_calibration")]
+        producer["contract"]["post"][0]["parameters"]["port"] = "calibration"
+        delivery = {**parent, "step_id": "calibration", "component": producer}
+        event = execution._event
+
+        def interrupt(store, job, path, kind, record):
+            if kind == "action_result":
+                raise KeyboardInterrupt
+            return event(store, job, path, kind, record)
+
+        with patch.object(execution, "_event", new=interrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.send("submit", delivery)
+        reply = self.send("submit", delivery)
+        self.assertEqual(reply["verdict"], "fail")
+        trace = self.send("inspect", parent, projection="trace")["trace"]
+        reason = trace["deliveries"][-1]["reason"]
+        stop, key = reason.split("outcome_unknown:")
+        producer_ref = stop.removeprefix("Producer ").removesuffix(": ")
+        self.assertEqual((self.directory / "effects").read_text().splitlines(), ["calibrated"])
+        self.assertEqual(
+            self.send("inspect", parent, projection="status")["remaining_budget"]["expansions"],
+            before["expansions"] - 1,
+        )
+        (self.directory / "observed-calibration.json").write_text('{"sign":1}')
+        observed = self.send(
+            "submit",
+            {
+                "file": "observed-calibration.json",
+                "port": port("calibration", "sensor_calibration"),
+            },
+        )
+        self.send(
+            "resume",
+            {
+                "execution_ref": producer_ref,
+                "observed_action": {
+                    "action_key": key,
+                    "outputs": {"calibration": observed["artifact_ref"]},
+                },
+            },
+        )
+        fresh = {
+            "action": "submit",
+            "request_key": digest("completed handoff"),
+            "payload": delivery,
+        }
+        self.assertEqual(dispatch(self.workspace, fresh)["result"]["verdict"], "pass")
+        self.assertEqual(dispatch(self.workspace, fresh)["result"]["verdict"], "pass")
+        self.send("resume", parent)
+        self.assertEqual(self.send("inspect", parent, projection="status")["status"], "succeeded")
+        self.assertEqual((self.directory / "effects").read_text().splitlines(), ["calibrated"])
 
     def test_local_python_bytes_and_checker_used_by_new_component(self):
         source = b"def run(inputs, parameters):\n    return {'calibration': {'sign': 1}}\n"
@@ -275,9 +552,13 @@ class ComponentExecutionTests(unittest.TestCase):
         }
         _, frozen = self.plan_and_freeze(control_goal("line_follower"))
         job = self.send("run", {"frozen_plan_ref": frozen})
+        before = self.send("inspect", job, projection="status")["remaining_budget"]
         delivery = self.send("submit", {**job, "step_id": "calibration", "component": component})
+        after = self.send("inspect", job, projection="status")["remaining_budget"]
+        self.assertEqual(before["expansions"] - after["expansions"], 1)
+        self.assertLessEqual(after["wall_ms"], before["wall_ms"])
         self.assertEqual(delivery["verdict"], "pass")
-        self.send("run", job)
+        self.send("resume", job)
         self.assertEqual(self.send("inspect", job, projection="status")["status"], "succeeded")
         trace = self.send("inspect", {"execution_ref": job["execution_ref"]}, projection="trace")[
             "trace"

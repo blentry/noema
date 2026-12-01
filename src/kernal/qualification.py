@@ -4,20 +4,13 @@ from __future__ import annotations
 
 import json
 from . import eligibility
-from .eligibility import claim_key, observations_for, typed_material
+from .eligibility import claim_key, observations_for, typed_material, evidence_event as _event
 
 from . import execution, qualification_scope, semantics
 from .registration import validate_cases
 from .store import Problem, digest
 
 FINAL = {"passed", "failed", "regression"}
-
-
-def _event(store, kind, ref):
-    store.db.execute("INSERT OR IGNORE INTO governance_events(kind,ref) VALUES(?,?)", (kind, ref))
-    return store.db.execute(
-        "SELECT seq FROM governance_events WHERE kind=? AND ref=?", (kind, ref)
-    ).fetchone()[0]
 
 
 def _source_closure(store, component, implementation):
@@ -135,7 +128,34 @@ def _record_case(store, run, case, actual):
     else:
         status, verdict = "failed", "fail"
     input_refs = {typed_material(store, ref)["port"]["name"]: ref for ref in case["material_refs"]}
-    scope = actual.get("verified_scope", {"inputs": input_refs})
+    if (
+        kind == "accepted"
+        and case["goal"]["acceptance"]
+        and any(
+            c["check_ref"] == "urn:noema:check:population.success_fraction"
+            for c in case["goal"]["acceptance"]
+        )
+        and actual.get("coverage_certificate", {}).get("method")
+        != "finite_population_hypergeometric"
+    ):
+        status, verdict = "blocked", "unknown"
+        actual = dict(
+            actual,
+            kind="blocked",
+            stage="oracle",
+            code="missing_sampling_design",
+            reason="The population claim requires a certificate bound to the raw sample",
+        )
+    value_names = case["scope"].get("values", {}).keys()
+    point = {
+        kind: refs
+        for kind, refs in (
+            ("values", {n: r for n, r in input_refs.items() if n in value_names}),
+            ("inputs", {n: r for n, r in input_refs.items() if n not in value_names}),
+        )
+        if refs
+    }
+    scope = actual.get("verified_scope", point or {"inputs": {}})
     record = {
         "kind": "qualification_judgment",
         "case_ref": digest(case),
@@ -152,11 +172,44 @@ def _record_case(store, run, case, actual):
         "scope": scope,
         "material_refs": case["material_refs"],
         "epoch_ref": run["epoch_ref"],
+        "dependency_ref": run["dependencies"][case["id"]],
         "registry_key": run["registry_key"],
         "verdict": verdict,
         "positive": not rejected and status == "passed",
         "observed": actual,
     }
+    # Each case outcome indexes the same assurance bundle shape as an actual execution.
+    from .contracts import validate
+
+    case_ref = store.put(case)
+    scope_ref = store.put(scope)
+    evidence = store.put(
+        {"oracle_ref": case["oracle_ref"], "inputs": input_refs, "observation": actual}
+    )
+    statement = (
+        "expected rejection" if rejected else " and ".join(c["check_ref"] for c in record["claims"])
+    )
+    bundle = {
+        "claim": {
+            "statement": statement,
+            "scope": {"subject": case["component_ref"], "conditions": [case_ref, scope_ref]},
+        },
+        "claim_kind": "contract",
+        "axis": case["axis"],
+        "evidence": [
+            {"kind": k, "blob_ref": evidence}
+            for k in sorted({c["evidence_kind"] for c in record["claims"]})
+        ],
+        "judgment": {
+            "checker_ref": case["checker_ref"].removeprefix("urn:noema:check:"),
+            "epoch_ref": run["epoch_ref"],
+            "grade": 2 if verdict in {"pass", "fail"} else 0,
+            "verdict": verdict,
+            "reasons": [actual.get("reason") or actual.get("code") or status],
+        },
+    }
+    validate("assurance", bundle)
+    record["assurance_ref"] = store.put(bundle)
     ref = store.put(record)
     return {
         "id": case["id"],
@@ -192,7 +245,9 @@ def _run_case(store, run, case, frozen):
     from .python_binding import call, checker_entry
 
     checker_source, checker_function, _, binding = checker_entry(store, checker)
-    if {checker_source, *binding.get("modules", {}).values()} & _source_closure(store, component, impl):
+    if {checker_source, *binding.get("modules", {}).values()} & _source_closure(
+        store, component, impl
+    ):
         return dict(
             details,
             kind="regression",
@@ -247,7 +302,7 @@ def _run_case(store, run, case, frozen):
         }
         answer = call(store, checker_source, checker_function, values, params, binding)
     if isinstance(answer, dict):
-        if set(answer) != {"passed", "scope"}:
+        if set(answer) not in ({"passed", "scope"}, {"passed", "scope", "certificate"}):
             raise Problem("invalid_request", "Checker must return passed and a verified scope")
         verified = answer["scope"]
         qualification_scope.validate_scope(
@@ -257,8 +312,71 @@ def _run_case(store, run, case, frozen):
             raise Problem("invalid_request", "Checker's scope exceeds this case declaration")
         if not qualification_scope.contains(store, verified, {"inputs": trace["inputs"]}):
             raise Problem("invalid_request", "Checker's scope excludes the inputs it checked")
+        if "certificate" in answer:
+            from .coverage import affine_certificate, statistical_certificate
+
+            cert = answer["certificate"]
+            if answer["passed"] is not True or not isinstance(cert, dict):
+                raise Problem("invalid_request", "Expected a positive coverage certificate")
+            if cert.get("method") == "integer_affine":
+                checked = affine_certificate(store, case, impl, verified, cert, material_inputs)
+            elif cert.get("method") == "finite_population_hypergeometric":
+                checked = statistical_certificate(
+                    store, case, verified, cert, material_inputs, values
+                )
+            else:
+                raise Problem("invalid_request", "Unsupported coverage certificate")
+            details["coverage_certificate"] = checked
+        elif not qualification_scope.contains(store, {"values": trace["inputs"]}, verified):
+            if set(verified) != {"finite_inputs"} or answer["passed"] is not True:
+                raise Problem(
+                    "invalid_request", "An unsampled domain needs a checkable coverage certificate"
+                )
+            witnesses = []
+            previous = observations_for(
+                store,
+                case["component_ref"],
+                case["realization_id"],
+                store.governance_seq(),
+                case["target"],
+            )
+            for point in verified["finite_inputs"]:
+                if point == trace["inputs"]:
+                    continue
+                witness = next(
+                    (
+                        ref
+                        for ref, item in previous
+                        if item["positive"]
+                        and item["qualification_ref"] == digest(run)
+                        and item["axis"] == case["axis"]
+                        and item["claims"] == case["goal"]["acceptance"]
+                        and item["observed"]["inputs"] == point
+                    ),
+                    None,
+                )
+                if not witness:
+                    raise Problem(
+                        "invalid_request", "Finite-domain certificate is missing a passed point"
+                    )
+                witnesses.append(witness)
+            details["coverage_certificate"] = {
+                "method": "finite_enumeration",
+                "witness_refs": witnesses,
+                "current_execution_ref": exec_ref,
+            }
         details["verified_scope"] = answer["scope"]
         answer = answer["passed"]
+    if case["axis"] == "validation":
+        from .measurement import comparison, dependencies
+
+        details["measurement_dependencies"] = dependencies(store, params["reference"])
+        measured = comparison(store, case, values)
+        answer = measured if answer is True else None
+        details["measurement_comparison"] = {
+            "verdict": "unknown" if answer is None else ("pass" if answer else "fail"),
+            "oracle_ref": case["oracle_ref"],
+        }
     if type(answer) is not bool:
         return dict(
             details,
@@ -327,7 +445,8 @@ def _package_result(store, run):
             ):
                 if (
                     failure["verdict"] != "fail"
-                    or failure["epoch_ref"] != run["epoch_ref"]
+                    or not eligibility.current_basis(store, failure)
+                    or failure.get("axis", "verification") != case["axis"]
                     or (
                         case["target"] == "package" and failure["package_ref"] != run["package_ref"]
                     )
@@ -343,7 +462,15 @@ def _package_result(store, run):
                     counterexamples.add(failed_ref)
         outcomes.append(outcome)
     required = [row["status"] for row in outcomes if row["required"]]
-    environment_matches = run["epoch_ref"] == eligibility.epoch(store)
+    environment_matches = run["epoch_ref"] == eligibility.epoch(store) and all(
+        run["dependencies"][c["id"]]
+        == store.put(
+            eligibility.dependency_manifest(
+                store, c["component_ref"], c["realization_id"], c["checker_ref"]
+            )
+        )
+        for c in package["cases"]
+    )
     if not environment_matches:
         status = "needs_revalidation"
     elif counterexamples or "failed" in required:
@@ -410,6 +537,14 @@ def qualify(store, payload, request_key):
                 "request_key": request_key,
                 "registry_key": store.snapshot(),
                 "epoch_ref": eligibility.epoch(store),
+                "dependencies": {
+                    c["id"]: store.put(
+                        eligibility.dependency_manifest(
+                            store, c["component_ref"], c["realization_id"], c["checker_ref"]
+                        )
+                    )
+                    for c in package["cases"]
+                },
             }
             run_ref = store.put(run)
             with store.transaction():
@@ -417,7 +552,7 @@ def qualify(store, payload, request_key):
                     "INSERT INTO qualification_runs VALUES(?,?,?)",
                     (run_ref, package_ref, request_key),
                 )
-    if eligibility.epoch(store) != run["epoch_ref"]:
+    if _package_result(store, run)["status"] == "needs_revalidation":
         return _package_result(store, run)
     for case in store.get(run["package_ref"])["cases"]:
         row = store.db.execute(

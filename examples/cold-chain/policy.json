@@ -1,0 +1,6 @@
+{
+  "first_tick": 0, "last_tick": 60, "recording_period_ticks": 10,
+  "hard_error_c": "0.20", "threshold_c": "8", "event_threshold_c": "8.4",
+  "event_duration_s": 45, "alarm_deadline_s": 50, "maximum_tick_s": "1.05",
+  "maximum_consecutive_drops": 1, "alarm_latency_s": 5, "covers_event_ends": true
+}

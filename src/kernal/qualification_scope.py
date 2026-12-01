@@ -11,6 +11,45 @@ from .store import Problem
 from .vocabulary import Context
 
 
+def same_value(store, left, right):
+    """Compare decoded JSON under the same pinned interface, preserving JSON scalar types."""
+    if left == right:
+        return True
+    a, b = (store.get(ref) for ref in (left, right))
+    if any(a.get(key) != b.get(key) for key in ("port", "vocabulary_refs", "media_type")):
+        return False
+    if Context(store, None, a["vocabulary_refs"]).encoding(a["port"]["type"]) != "json":
+        return False
+
+    def unique_fields(pairs):
+        if len(pairs) != len(dict(pairs)):
+            raise ValueError("Repeated JSON key")
+        return dict(pairs)
+
+    def equal(x, y):
+        if type(x) in (int, Decimal) and type(y) in (int, Decimal):
+            return x == y
+        if type(x) is not type(y):
+            return False
+        if isinstance(x, dict):
+            return x.keys() == y.keys() and all(equal(x[k], y[k]) for k in x)
+        if isinstance(x, list):
+            return len(x) == len(y) and all(equal(u, v) for u, v in zip(x, y))
+        return x == y
+
+    try:
+        return equal(
+            *(
+                json.loads(
+                    store.read(v["blob_ref"]), parse_float=Decimal, object_pairs_hook=unique_fields
+                )
+                for v in (a, b)
+            )
+        )
+    except (ValueError, ArithmeticError):
+        return False
+
+
 def _bounds(interval):
     return Fraction(interval["min"]), Fraction(interval["max"])
 
@@ -56,14 +95,31 @@ def _satisfies(store, ref, name, scope):
 
 def validate_scope(store, scope, names):
     validate_contract("package", scope, "qualification_scope")
-    referenced = {name for dimension in scope.values() for name in dimension}
+    names = set(names)
+    for point in scope.get("finite_inputs", []):
+        if set(point) != names:
+            raise Problem("invalid_request", "Enumerated points must specify all input ports")
+        validate_scope(store, {"inputs": point}, names)
+    referenced = {
+        name for axis, dimension in scope.items() if axis != "finite_inputs" for name in dimension
+    }
     if extra := referenced - set(names):
         raise Problem("invalid_request", f"Unknown qualification input: {', '.join(sorted(extra))}")
+    for name in scope.get("inputs", {}).keys() & scope.get("values", {}).keys():
+        if not same_value(store, scope["inputs"][name], scope["values"][name]):
+            raise Problem("invalid_request", "Conflicting material value and byte identity")
+    for point in scope.get("finite_inputs", []):
+        if not contains(
+            store, {k: v for k, v in scope.items() if k != "finite_inputs"}, {"inputs": point}
+        ):
+            raise Problem(
+                "invalid_request", "An enumerated point conflicts with the declared conditions"
+            )
     for name, pointer, interval in _ranges(scope):
         lo, hi = _bounds(interval)
         if lo > hi:
             raise Problem("invalid_request", f"Reversed qualification range on {name}{pointer}")
-    for name, ref in scope.get("inputs", {}).items():
+    for name, ref in (scope.get("inputs", {}) | scope.get("values", {})).items():
         material = store.get(ref)
         if not isinstance(material, dict) or material.get("kind") != "material":
             raise Problem(
@@ -77,12 +133,27 @@ def validate_scope(store, scope, names):
 
 def contains(store, outer, inner):
     """Every input in the inner scope must meet every condition in the outer scope."""
+    if "finite_inputs" in inner:
+        points = inner["finite_inputs"]
+        conditions = {k: v for k, v in inner.items() if k != "finite_inputs"}
+        return all(
+            contains(store, outer, {"inputs": point})
+            for point in points
+            if contains(store, conditions, {"inputs": point})
+        )
+    if "finite_inputs" in outer:
+        if inner.get("inputs") not in outer["finite_inputs"]:
+            return False
     fixed = inner.get("inputs", {})
+    values = inner.get("values", {}) | fixed
+    for name, ref in outer.get("values", {}).items():
+        if name not in values or not same_value(store, ref, values[name]):
+            return False
     if any(fixed.get(name) != ref for name, ref in outer.get("inputs", {}).items()):
         return False
     for name in outer.get("subjects", {}).keys() | outer.get("ranges", {}).keys():
-        if name in fixed:
-            if not _satisfies(store, fixed[name], name, outer):
+        if name in values:
+            if not _satisfies(store, values[name], name, outer):
                 return False
             continue
         subject = outer.get("subjects", {}).get(name)
@@ -101,11 +172,21 @@ def contains(store, outer, inner):
 
 def intersection(store, left, right):
     """Return shared conditions, or None on proved disjointness. Unknown relations may overlap."""
+    if "finite_inputs" in left or "finite_inputs" in right:
+        points = left.get("finite_inputs", right.get("finite_inputs"))
+        common = [
+            point
+            for point in points
+            if contains(store, left, {"inputs": point})
+            and contains(store, right, {"inputs": point})
+        ]
+        return {"finite_inputs": common} if common else None
     result = {}
-    for axis in ("inputs", "subjects"):
+    for axis in ("inputs", "subjects", "values"):
         constraints = dict(left.get(axis, {}))
         for name, term in right.get(axis, {}).items():
-            if constraints.setdefault(name, term) != term:
+            prior = constraints.setdefault(name, term)
+            if prior != term and (axis != "values" or not same_value(store, prior, term)):
                 return None
         if constraints:
             result[axis] = constraints
@@ -119,7 +200,9 @@ def intersection(store, left, right):
             if lo > hi:
                 return None
             fields[pointer] = {"min": str(lo), "max": str(hi)}
-    for name, ref in result.get("inputs", {}).items():
+    for name, ref in (result.get("values", {}) | result.get("inputs", {})).items():
+        if name in result.get("values", {}) and not same_value(store, ref, result["values"][name]):
+            return None
         if not _satisfies(store, ref, name, result):
             return None
     return result

@@ -147,55 +147,115 @@
               ]
             }
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "project_ref": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+            },
+            "step": {
+              "$ref": "https://noema.local/schemas/project.schema.json#/$defs/step"
+            }
+          },
+          "required": [
+            "project_ref",
+            "step"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "project_ref": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+            },
+            "check": {
+              "$ref": "https://noema.local/schemas/project.schema.json#/$defs/check"
+            }
+          },
+          "required": [
+            "project_ref",
+            "check"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "project_ref": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "material": {
+              "$ref": "https://noema.local/schemas/project.schema.json#/$defs/material"
+            }
+          },
+          "required": [
+            "project_ref",
+            "name",
+            "material"
+          ],
+          "additionalProperties": false
         }
       ]
     },
     "result": {
       "oneOf": [
         {
-          "type": "object",
-          "properties": {
-            "execution_ref": {
-              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "execution_ref": {
+                  "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+                },
+                "step_id": {
+                  "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
+                },
+                "judgment_ref": {
+                  "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+                },
+                "verdict": {
+                  "enum": [
+                    "pass",
+                    "fail",
+                    "conditional",
+                    "unknown"
+                  ]
+                }
+              },
+              "required": [
+                "execution_ref",
+                "step_id",
+                "judgment_ref",
+                "verdict"
+              ],
+              "additionalProperties": false
             },
-            "step_id": {
-              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
-            },
-            "judgment_ref": {
-              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
-            },
-            "verdict": {
-              "enum": [
-                "pass",
-                "fail",
-                "conditional",
-                "unknown"
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "artifact_ref": {
+                  "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+                },
+                "blob_ref": {
+                  "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+                }
+              },
+              "required": [
+                "artifact_ref",
+                "blob_ref"
               ]
             }
-          },
-          "required": [
-            "execution_ref",
-            "step_id",
-            "judgment_ref",
-            "verdict"
-          ],
-          "additionalProperties": false
+          ]
         },
         {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "artifact_ref": {
-              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
-            },
-            "blob_ref": {
-              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
-            }
-          },
-          "required": [
-            "artifact_ref",
-            "blob_ref"
-          ]
+          "$ref": "https://noema.local/schemas/project.schema.json#/$defs/result"
         }
       ]
     }

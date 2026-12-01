@@ -10,4 +10,4 @@
 | SciPy 控制仿真 | solution verification，记录模型、采样、初值和负对照 |
 | Misra1a | 单数据集数值复现，记录固定数据和模型 |
 
-悬臂梁的 0.205% 是数值解与解析解的差异，属于 solution verification。实物主张仍需设备测量与不确定度证据。正式包提供 SciPy 控制仿真和 Misra1a 数值复现。其余工具记录可从各自原始脚本重放。[实验与环境](../research/2026-11-23-noema-capability-library-architecture/evidence/software/README.md)
+悬臂梁的 0.205% 是数值解与解析解的差异，属于 solution verification。实物主张仍需设备测量与不确定度证据。内置库包含 SciPy 控制仿真、Misra1a、循环水和悬臂梁电子秤的组件定义。工程工具安装完成后，`scripts/accept_library_projects.py` 使用项目入口调用各领域的登记实现并检查独立参考。工作台还会核对叶步骤的工程判据和反例。[项目验收](../../scripts/accept_library_projects.py) · [工作台](../../workbench/README.md) · [实验与环境](../research/2026-11-23-noema-capability-library-architecture/evidence/software/README.md)

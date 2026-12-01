@@ -245,8 +245,78 @@ def _reuse(parents, packages, plans, executions):
     }
 
 
+def dependency_impact(store, ref):
+    """Return immutable uses of an identified dependency in execution and qualification."""
+
+    def uses(value):
+        if isinstance(value, dict):
+            return any(uses(k) or uses(v) for k, v in value.items())
+        if isinstance(value, list):
+            return any(map(uses, value))
+        return isinstance(value, str) and (value == ref or value == "urn:noema:check:" + ref)
+
+    with store.read_transaction():
+        plans, judgments, executions = [], [], []
+        for (plan_ref,) in store.db.execute("SELECT ref FROM frozen_plans ORDER BY ref"):
+            plan = store.get(plan_ref)
+            found = False
+            for path, manifest_ref in plan.get("dependencies", {}).items():
+                manifest = store.get(manifest_ref)
+                if ref != manifest_ref and not uses(manifest):
+                    continue
+                found = True
+                plans.append(
+                    {
+                        "frozen_plan_ref": plan_ref,
+                        "path": path,
+                        "manifest_ref": manifest_ref,
+                        "component_ref": manifest["component_ref"],
+                        "realization_id": manifest["realization_id"],
+                    }
+                )
+            if found:
+                executions.extend(
+                    {"execution_ref": row[0], "frozen_plan_ref": plan_ref}
+                    for row in store.db.execute(
+                        "SELECT ref FROM executions WHERE frozen=? ORDER BY ref", (plan_ref,)
+                    )
+                )
+        for (judgment_ref,) in store.db.execute(
+            "SELECT judgment_ref FROM qualification_observations ORDER BY seq"
+        ):
+            record = store.get(judgment_ref)
+            manifest_ref = record.get("dependency_ref")
+            if manifest_ref and (
+                manifest_ref == ref
+                or uses(store.get(manifest_ref))
+                or ref == record.get("oracle_ref")
+                or ref in record["material_refs"]
+                or uses(record.get("observed", {}).get("measurement_dependencies", {}))
+                or any(store.get(m)["blob_ref"] == ref for m in record["material_refs"])
+            ):
+                judgments.append(
+                    {
+                        "judgment_ref": judgment_ref,
+                        "component_ref": record["component_ref"],
+                        "realization_id": record["realization_id"],
+                        "dependency_ref": manifest_ref,
+                    }
+                )
+        report = {
+            "dependency_ref": ref,
+            "registry_key": store.snapshot(),
+            "event_seq": store.governance_seq(),
+            "plans": plans,
+            "judgments": judgments,
+            "executions": executions,
+        }
+        return dict(report, impact_ref=store.put(report))
+
+
 def impact(store, payload):
     """Read one consistent view and retain it with immutable execution state references."""
+    if "dependency_ref" in payload:
+        return dependency_impact(store, payload["dependency_ref"])
     ref = payload["component_ref"]
     wanted = payload.get("realization_id")
     with store.read_transaction():

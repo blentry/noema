@@ -19,7 +19,7 @@ PORT = {
     "type": "urn:noema:type:sensor_calibration",
     "direction": "out",
 }
-ACTIONS = {"discover", "check", "freeze", "run", "submit", "inspect", "register"}
+ACTIONS = {"discover", "plan", "run", "resume", "submit", "inspect", "register"}
 
 
 async def scenario(send, subject, *, reverse=False):
@@ -29,7 +29,7 @@ async def scenario(send, subject, *, reverse=False):
         nonlocal count
         count += 1
         message = {"action": action, "payload": payload, **fields}
-        if action in {"run", "submit", "freeze", "register"} or fields.get("mode") == "qualify":
+        if action in {"run", "resume", "submit", "register"} or fields.get("mode") in {"freeze", "change"}:
             message["request_key"] = (
                 "sha256:" + sha256(f"{subject}-{reverse}-{count}".encode()).hexdigest()
             )
@@ -45,16 +45,17 @@ async def scenario(send, subject, *, reverse=False):
     root_card = next(card for card in page["cards"] if card["id"].endswith("/" + subject))
     if root_card["qualification"]["status"] != "qualified":
         package, = root_card["qualification"]["package_refs"]
-        checked = await request("check", {"package_ref": package}, mode="qualify")
+        checked = await request("register", {"package_ref": package}, mode="qualify")
         assert checked["status"] == "passed", checked
-    report = await request("check", {"goal": goal, "exploratory": reverse}, mode="plan")
+    report = await request("plan", {"goal": goal, "exploratory": reverse}, mode="component")
     frozen = await request(
-        "freeze",
+        "plan",
         {
             "report_ref": report["report_ref"],
             "plan_ref": report["plan_ref"],
             "budget": {"wall_ms": 20000, "expansions": 100},
         },
+        mode="freeze",
     )
     job = await request("run", {"frozen_plan_ref": frozen["frozen_plan_ref"]})
     if subject != "misra1a":
@@ -68,7 +69,7 @@ async def scenario(send, subject, *, reverse=False):
             {**job, "step_id": waiting["pending_step"], "artifact_ref": upload["artifact_ref"]},
         )
         assert delivery["verdict"] == "pass"
-        await request("run", job)
+        await request("resume", job)
     status = await request("inspect", job, projection="status")
     verdict = await request("inspect", job, projection="verdict")
     trace = (await request("inspect", {"execution_ref": job["execution_ref"]}, projection="trace"))[
@@ -102,7 +103,7 @@ async def author_component(send, directory):
             msg["mode"] = mode
         if projection:
             msg["projection"] = projection
-        if action in {"run", "freeze", "register", "submit"} or mode == "qualify":
+        if action in {"run", "resume", "submit", "register"} or mode in {"freeze", "change"}:
             msg["request_key"] = key(msg)
         reply = await send(msg)
         if "error" in reply:
@@ -175,7 +176,7 @@ async def author_component(send, directory):
             }
         ],
     }
-    checked = await request("check", {"component": draft}, mode="validate")
+    checked = await request("plan", {"component": draft}, mode="validate")
     registered = await request("register", {"component": checked["component"]}, mode="component")
     goal = {
         "target": "Find the area",
@@ -222,18 +223,19 @@ async def author_component(send, directory):
         "cases": [case, dict(case, id="area_system", target="package")],
     }
     package_ref = (await request("register", {"package": package}, mode="package"))["package_ref"]
-    qualified = await request("check", {"package_ref": package_ref}, mode="qualify")
+    qualified = await request("register", {"package_ref": package_ref}, mode="qualify")
     assert qualified["status"] == "passed", qualified
     found = await request("discover", {"output_type": out["type"]}, mode="search")
     assert found["cards"][0]["ref"] == registered["component_ref"]
-    report = await request("check", {"goal": goal}, mode="plan")
+    report = await request("plan", {"goal": goal}, mode="component")
     frozen = await request(
-        "freeze",
+        "plan",
         {
             "report_ref": report["report_ref"],
             "plan_ref": report["plan_ref"],
             "budget": {"expansions": 4, "wall_ms": 5000},
         },
+        mode="freeze",
     )
     job = await request("run", {"frozen_plan_ref": frozen["frozen_plan_ref"]})
     status = await request("inspect", job, projection="status")

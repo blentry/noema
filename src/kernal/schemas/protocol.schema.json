@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://noema.local/schemas/protocol.schema.json",
-  "title": "Noema seven-verb local protocol",
+  "title": "Noema local engineering protocol",
   "oneOf": [
     {
       "$ref": "#/$defs/request"
@@ -412,7 +412,7 @@
               "provide_evidence",
               "resolve_ambiguity",
               "repair_environment",
-              "freeze",
+              "plan.freeze",
               "propose_subgoal",
               "change_goal"
             ]
@@ -610,12 +610,12 @@
         "action": {
           "enum": [
             "discover",
-            "check",
-            "freeze",
             "run",
             "submit",
             "inspect",
-            "register"
+            "register",
+            "plan",
+            "resume"
           ]
         },
         "error": {
@@ -664,12 +664,12 @@
           "not": {
             "enum": [
               "discover",
-              "check",
-              "freeze",
               "run",
               "submit",
               "inspect",
-              "register"
+              "register",
+              "plan",
+              "resume"
             ]
           }
         }
@@ -716,12 +716,6 @@
           "$ref": "protocol/discover.schema.json#/$defs/request"
         },
         {
-          "$ref": "protocol/check.schema.json#/$defs/request"
-        },
-        {
-          "$ref": "protocol/freeze.schema.json#/$defs/request"
-        },
-        {
           "$ref": "protocol/run.schema.json#/$defs/request"
         },
         {
@@ -732,6 +726,12 @@
         },
         {
           "$ref": "protocol/register.schema.json#/$defs/request"
+        },
+        {
+          "$ref": "protocol/plan.schema.json#/$defs/request"
+        },
+        {
+          "$ref": "protocol/resume.schema.json#/$defs/request"
         }
       ]
     },
@@ -739,12 +739,6 @@
       "oneOf": [
         {
           "$ref": "protocol/discover.schema.json#/$defs/response"
-        },
-        {
-          "$ref": "protocol/check.schema.json#/$defs/response"
-        },
-        {
-          "$ref": "protocol/freeze.schema.json#/$defs/response"
         },
         {
           "$ref": "protocol/run.schema.json#/$defs/response"
@@ -757,6 +751,12 @@
         },
         {
           "$ref": "protocol/register.schema.json#/$defs/response"
+        },
+        {
+          "$ref": "protocol/plan.schema.json#/$defs/response"
+        },
+        {
+          "$ref": "protocol/resume.schema.json#/$defs/response"
         }
       ]
     }

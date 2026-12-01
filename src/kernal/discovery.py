@@ -239,6 +239,7 @@ def discover(store, mode, payload, page_size):
         ranked.append(
             (
                 (
+                    name != payload.get("query"),
                     not qualified,
                     -matched,
                     -indexed["composite"],

@@ -47,12 +47,11 @@ def main():
         )
         env = os.environ.copy()
         env.pop("PYTHONPATH", None)
-        subprocess.run(
-            [python, source / "scripts/acceptance.py", "--bin-dir", python.parent],
-            cwd=directory,
-            env=env,
-            check=True,
-        )
+        for script in ("acceptance.py", "accept_projects.py"):
+            command = [python, source / "scripts" / script, "--bin-dir", python.parent]
+            if script == "accept_projects.py":
+                command.extend(["--output", directory / "wheel-projects"])
+            subprocess.run(command, cwd=directory, env=env, check=True)
 
         # The workbench is delivered with the source and needs the local engineering tools.
         subprocess.run(

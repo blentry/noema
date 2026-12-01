@@ -4,6 +4,8 @@
 
 | 对象 | 定义 | 存放 |
 |---|---|---|
+| 项目 | 一个工程目录，含 project.json、材料、步骤源码、验收与参考文件。 | `noema.project/1` |
+| 项目运行 | 一次项目尝试的持久记录，聚合候选路线、固定依赖、产物、判断与预算。 | `project_ref`、SQLite 和内容库 |
 | Goal | 目标、产物、验收、约束和父目标引用。 | goal 命名空间 |
 | Component | 统一的可组合对象，包含 interface、contract、effects、realization 和发布状态。 | `noema.component/3` |
 | Method | Goal 模式到子目标的搜索规则。 | methods 命名空间 |

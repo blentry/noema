@@ -2,6 +2,7 @@
   "component_id": "ncap://workbench.local/mechatronics/measurement",
   "category": "urn:noema:category:mechatronics",
   "function": "run",
+  "dependencies": {"executables": ["kicad-cli", "ngspice", "gcc", "arm-none-eabi-gcc", "qemu-system-arm"]},
   "title": "Sample and calibrate voltage using a simulated RC filter and Cortex-M ADC",
   "inputs": {"signal": "urn:noema:type:voltage_series"},
   "outputs": {"measurement": "urn:noema:type:adc_measurement"}

@@ -1,0 +1,207 @@
+{
+  "schema": "noema.project/1",
+  "target": "Reconstruct cold-chain observations and choose the lowest-cost alarm sampling period",
+  "outputs": [
+    "history",
+    "configuration"
+  ],
+  "materials": {
+    "raw": {
+      "type": {
+        "type": "readings",
+        "subject": {
+          "instance": "urn:noema:cold-chain:probe-01"
+        }
+      },
+      "file": "readings.json"
+    },
+    "anchor": {
+      "type": {
+        "type": "clock_anchor",
+        "subject": {
+          "instance": "urn:noema:cold-chain:clock-01"
+        }
+      },
+      "file": "clock.json"
+    },
+    "spec": {
+      "type": "policy",
+      "file": "policy.json"
+    }
+  },
+  "steps": [
+    {
+      "id": "read",
+      "inputs": {
+        "records": {
+          "type": "readings",
+          "subject": {
+            "instance": "urn:noema:cold-chain:probe-01"
+          }
+        },
+        "anchor": {
+          "type": "clock_anchor",
+          "subject": {
+            "instance": "urn:noema:cold-chain:clock-01"
+          }
+        }
+      },
+      "outputs": {
+        "celsius": {
+          "type": "celsius_points",
+          "subject": {
+            "instance": "urn:noema:cold-chain:probe-01"
+          },
+          "unit": "Cel",
+          "role": "point",
+          "quantity_kind": "http://qudt.org/vocab/quantitykind/Temperature"
+        },
+        "ticks": {
+          "type": "device_ticks",
+          "subject": {
+            "instance": "urn:noema:cold-chain:clock-01"
+          }
+        }
+      },
+      "source": "analysis.py",
+      "function": "prepare",
+      "effects": "pure",
+      "parameters": {
+        "probe_id": {
+          "choices": [
+            "urn:noema:cold-chain:probe-01"
+          ]
+        },
+        "clock_id": {
+          "choices": [
+            "urn:noema:cold-chain:clock-01"
+          ]
+        }
+      }
+    },
+    {
+      "id": "kelvin",
+      "component": "ncap://local.noema/transforms/celsius_point_to_kelvin",
+      "map": true,
+      "inputs": {
+        "value": "celsius_points"
+      },
+      "outputs": {
+        "result": "converted_kelvin"
+      },
+      "effects": "pure"
+    },
+    {
+      "id": "utc",
+      "component": "ncap://local.noema/transforms/device_ticks_to_utc",
+      "map": true,
+      "inputs": {
+        "ticks": "device_ticks",
+        "clock_anchor": "clock_anchor"
+      },
+      "outputs": {
+        "result": "utc_values"
+      },
+      "effects": "pure"
+    },
+    {
+      "id": "history",
+      "inputs": {
+        "policy": "policy",
+        "records": "readings",
+        "kelvin": "converted_kelvin",
+        "utc": "utc_values",
+        "missing": "missing_ticks"
+      },
+      "outputs": {
+        "history": "history"
+      },
+      "source": "analysis.py",
+      "function": "history",
+      "effects": "pure"
+    },
+    {
+      "id": "design",
+      "inputs": {
+        "policy": "policy"
+      },
+      "outputs": {
+        "configuration": "configuration"
+      },
+      "source": "analysis.py",
+      "function": "configure",
+      "effects": "pure",
+      "parameters": {
+        "period_ticks": {
+          "choices": [
+            15,
+            20,
+            30
+          ],
+          "costs": [
+            4,
+            3,
+            2
+          ]
+        }
+      },
+      "constraints": [
+        {
+          "terms": {
+            "period_ticks": 21
+          },
+          "op": "<",
+          "rhs": 450
+        },
+        {
+          "terms": {
+            "period_ticks": 21
+          },
+          "op": "<=",
+          "rhs": 450
+        }
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "recorded-history",
+      "output": "history",
+      "source": "reference.py",
+      "function": "history",
+      "reference": "reference.json"
+    },
+    {
+      "id": "alarm-bound",
+      "output": "configuration",
+      "source": "reference.py",
+      "function": "configuration",
+      "reference": "reference.json",
+      "conditions": [
+        "The recording window spans both event boundaries.",
+        "The declared tick bound, maximum consecutive drops and alarm latency hold throughout the event.",
+        "Each temperature error stays within the declared absolute hard bound.",
+        "True temperature is strictly above event_threshold_c throughout the specified duration."
+      ]
+    },
+    {
+      "id": "heldout-alarm",
+      "output": "configuration",
+      "source": "reference.py",
+      "function": "check_heldout",
+      "holdouts": [
+        "heldout.json"
+      ],
+      "axis": "verification",
+      "conditions": [
+        "Evaluation uses an independent event timeline that was withheld from parameter selection."
+      ]
+    }
+  ],
+  "budget": {
+    "expansions": 5000,
+    "trials": 20,
+    "wall_ms": 60000
+  },
+  "optimize": "cost"
+}

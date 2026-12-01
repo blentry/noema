@@ -134,6 +134,26 @@ class ComponentPlanning(unittest.TestCase):
         with semantics.use(self.store, self.store.snapshot(), self.vocabulary_refs):
             return validate_component(*args, **kwargs)
 
+    def test_complete_assignment_survives_goal_reordering_and_is_the_connection_witness(self):
+        cold, hot = (port(name, "x", "out") for name in ("cold", "hot"))
+        source = component("probe", [], [cold, hot])
+        for alias in ("hot", "other"):
+            second = dict(hot, name=alias)
+            for targets in ([cold, second], [second, cold]):
+                request = dict(goal(cold), outputs=targets)
+                report = self.plan(request, catalog(source))
+                self.assertEqual(report["root"]["goal_outputs"], {"cold": "cold", alias: "hot"})
+                self.assertEqual(
+                    {(c["source"], c["target"]) for c in report["connections"]},
+                    {("root.cold", "goal.cold"), ("root.hot", "goal." + alias)},
+                )
+        ambiguous = dict(goal(cold), outputs=[dict(cold, name="one"), dict(hot, name="two")])
+        self.assertEqual(
+            self.plan(ambiguous, catalog(source), component=source)["gaps"][0]["kind"], "ambiguity"
+        )
+        report = self.plan(goal(cold), catalog(source), excluded_component_refs=[digest(source)])
+        self.assertEqual(report["status"], "blocked")
+
     def test_three_levels_and_distinct_calls_to_same_version(self):
         outer = component(
             "outer",

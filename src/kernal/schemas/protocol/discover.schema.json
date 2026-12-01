@@ -127,6 +127,40 @@
             "payload"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "discover"
+            },
+            "mode": {
+              "const": "waiting"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "cursor": {
+                  "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+                },
+                "target": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            },
+            "request_id": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
+            }
+          },
+          "required": [
+            "action",
+            "mode",
+            "payload"
+          ],
+          "additionalProperties": false
         }
       ]
     },
@@ -223,6 +257,41 @@
             },
             "result": {
               "$ref": "#/$defs/terms_result"
+            }
+          },
+          "required": [
+            "action",
+            "mode",
+            "result"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "discover"
+            },
+            "mode": {
+              "const": "waiting"
+            },
+            "result": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "next_cursor": {
+                  "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+                }
+              },
+              "required": [
+                "items"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [

@@ -33,7 +33,7 @@ def selectors(variants):
 
 class ProtocolContracts(unittest.TestCase):
     def test_each_transport_action_has_matching_requests_responses_and_local_mcp_pointers(self):
-        actions = {"discover", "check", "freeze", "run", "submit", "inspect", "register"}
+        actions = {"discover", "plan", "run", "resume", "submit", "inspect", "register"}
         docs = schemas()
         self.assertEqual({key[9:] for key in docs if key.startswith("protocol/")}, actions)
         branches = 0
@@ -51,12 +51,26 @@ class ProtocolContracts(unittest.TestCase):
                     self.assertTrue(reference.startswith("#/$defs/"), reference)
                     self.assertIn(reference.removeprefix("#/$defs/"), mcp["$defs"])
             branches += len(requests)
-        self.assertEqual(branches, 24)
+        self.assertEqual(branches, 29)
         for document in docs.values():
             Draft202012Validator.check_schema(document)
             resolver = registry().resolver(document["$id"])
             for reference in references(document):
                 resolver.lookup(reference)
+
+    def test_plan_modes_and_resume_validate_against_their_own_branches(self):
+        ref = "sha256:" + "a" * 64
+        freeze = {"mode": "freeze", "payload": {"report_ref": ref, "plan_ref": ref,
+                  "budget": {"expansions": 4, "wall_ms": 250}}, "request_key": ref}
+        for request in (dict(action="plan", **freeze), {"action": "plan", "payload": {"project": "."}},
+                        {"action": "resume", "payload": {"execution_ref": ref}, "request_key": ref}):
+            validate("protocol", request, "request")
+        validate("protocol", {"action":"plan", "mode":"freeze", "result":{
+            "frozen_plan_ref": ref, "goal_ref": ref, "registry_key": ref, "handoff_steps":[]}}, "response")
+        with self.assertRaises(Problem):
+            validate("protocol", {"action":"run","payload":{"execution_ref":ref},"request_key":ref}, "request")
+        with self.assertRaises(Problem):
+            validate("protocol", {"action":"plan","mode":"component","payload":{"project":"."}}, "request")
 
     def test_standalone_mcp_and_protocol_agree_on_discovery_filters(self):
         body = {"mode": "list", "payload": {"qualified_only": True}}

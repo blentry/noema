@@ -1,5 +1,6 @@
 """Carry concrete qualification witnesses through planned component connections."""
 
+from .qualification_scope import same_value
 from .eligibility import observations_for, claim_key, eligibility
 
 
@@ -26,7 +27,14 @@ def assess_call(store, component_ref, realization_id, claims, inputs, *, pending
         observed = observation["observed"]
         sample = observed["inputs"]
         if sample.keys() != inputs.keys() | pending or any(
-            sample[name] != ref for name, ref in inputs.items()
+            (
+                sample[name] != ref
+                and (
+                    name not in observation["scope"].get("values", {})
+                    or not same_value(store, sample[name], ref)
+                )
+            )
+            for name, ref in inputs.items()
         ):
             continue
         support = (
@@ -35,5 +43,5 @@ def assess_call(store, component_ref, realization_id, claims, inputs, *, pending
             else direct
         )
         if support["status"] == "qualified" and ref in support["evidence_refs"]:
-            return support, sample, observed["outputs"]
+            return support, sample | inputs, observed["outputs"]
     return direct, inputs, {}

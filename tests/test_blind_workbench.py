@@ -30,8 +30,8 @@ class BlindScoringTests(unittest.TestCase):
         job, other = "job1", "job2"
         root = "ncap://suite/test/system"
         calls = [
-            event("check", {}, {"report_ref": "r", "status": "partial"}, mode="plan"),
-            event("freeze", {"report_ref": "r"}, {"frozen_plan_ref": "f"}),
+            event("plan", {}, {"report_ref": "r", "status": "partial"}, mode="component"),
+            event("plan", {"report_ref": "r"}, {"frozen_plan_ref": "f"}, mode="freeze"),
             event("run", {"frozen_plan_ref": "f"}, {"execution_ref": job}),
             event(
                 "inspect",
@@ -47,7 +47,7 @@ class BlindScoringTests(unittest.TestCase):
                 projection="trace",
             ),
         ]
-        spec = {"root": root, "withheld": "sample"}
+        spec = {"root": "unrelated prepared assembly", "withheld": "sample"}
         self.assertFalse(scorer._jobs(calls, spec))
         calls.append(
             event(
@@ -82,3 +82,23 @@ class BlindScoringTests(unittest.TestCase):
             self.assertFalse(
                 scorer._used_issued_inputs(where, trace, {"input": "issued.json"}, where)
             )
+
+    def test_deliverable_is_selected_by_artifact_type_across_arbitrary_call_paths(self):
+        from kernal.store import Store
+
+        with TemporaryDirectory() as where:
+            workspace = Path(where)
+            store = Store(workspace)
+            self.addCleanup(store.close)
+            ref = store.put(
+                {
+                    "kind": "material",
+                    "blob_ref": store.put({"value": 4}),
+                    "port": {"type": "urn:noema:type:adc_measurement"},
+                }
+            )
+            leaf = {"step_id": "root/alternative/renamed", "outputs": {"other_name": ref}}
+            trace = {"step_id": "root", "component_id": "new assembly", "children": [leaf]}
+            self.assertEqual(scorer._output(workspace, trace, "adc_measurement"), {"value": 4})
+            with self.assertRaises(scorer.ScoreError):
+                scorer._output(workspace, trace, "adc_measurement", root_only=True)

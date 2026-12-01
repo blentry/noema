@@ -59,49 +59,52 @@
       ]
     },
     "payload": {
-      "type": "object",
-      "properties": {
-        "frozen_plan_ref": {
-          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
-        },
-        "execution_ref": {
-          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
-        },
-        "additional_budget": {
-          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/budget"
-        }
-      },
-      "required": [],
-      "additionalProperties": false,
       "oneOf": [
         {
+          "type": "object",
+          "properties": {
+            "frozen_plan_ref": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+            }
+          },
           "required": [
             "frozen_plan_ref"
-          ]
+          ],
+          "additionalProperties": false
         },
         {
+          "type": "object",
+          "properties": {
+            "project": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
           "required": [
-            "execution_ref"
-          ]
+            "project"
+          ],
+          "additionalProperties": false
         }
-      ],
-      "dependentRequired": {
-        "additional_budget": [
-          "execution_ref"
-        ]
-      }
+      ]
     },
     "result": {
-      "type": "object",
-      "properties": {
-        "execution_ref": {
-          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "execution_ref": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+            }
+          },
+          "required": [
+            "execution_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "$ref": "https://noema.local/schemas/project.schema.json#/$defs/result"
         }
-      },
-      "required": [
-        "execution_ref"
-      ],
-      "additionalProperties": false
+      ]
     }
   }
 }

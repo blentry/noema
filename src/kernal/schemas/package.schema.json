@@ -329,6 +329,30 @@
               "$ref": "https://noema.local/schemas/port.schema.json#/$defs/interval"
             }
           }
+        },
+        "values": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/ref"
+          }
+        },
+        "finite_inputs": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "propertyNames": {
+              "pattern": "^[a-z][a-z0-9_]*$"
+            },
+            "additionalProperties": {
+              "$ref": "#/$defs/ref"
+            },
+            "minProperties": 1
+          }
         }
       }
     }

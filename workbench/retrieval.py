@@ -66,7 +66,7 @@ async def _plan(client, goal, materials, component=None):
     if component:
         payload["component"] = component
     report = await client.request(
-        "check", payload, mode="plan", options={"default_report_budget": 16384}
+        "plan", payload, mode="component", options={"default_report_budget": 16384}
     )
     selected = None
     if report.get("plan_ref"):

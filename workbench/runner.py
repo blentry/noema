@@ -33,7 +33,7 @@ class Client:
             msg["projection"] = projection
         if options:
             msg["options"] = options
-        if action in {"register", "run", "submit", "freeze"} or mode in {"change", "qualify"}:
+        if action in {"register", "run", "resume", "submit"} or mode in {"change", "freeze"}:
             msg["request_key"] = digest(str(uuid.uuid4()))
         started = monotonic()
         response = await self.send(msg)
@@ -60,7 +60,7 @@ class Client:
         return uploaded["artifact_ref"]
 
     async def publish(self, draft):
-        reviewed = await self.request("check", {"component": draft}, mode="validate")
+        reviewed = await self.request("plan", {"component": draft}, mode="validate")
         component, expected_ref = reviewed["component"], reviewed["component_ref"]
         record = await self.request("register", {"component": component}, mode="component")
         if record["component_ref"] != expected_ref:
@@ -187,7 +187,7 @@ async def run_case(
         # A diagnostic or holdout exercises this system with the specified fault.
         # Normal reuse below searches the public library from the Goal alone.
         payload["component"] = root
-    plan = await client.request("check", payload, mode="plan")
+    plan = await client.request("plan", payload, mode="component")
     if fault:
         require(
             plan["status"] == "blocked"
@@ -196,9 +196,9 @@ async def run_case(
         )
         # An open search can still produce a partial route through a different root.
         alternative = await client.request(
-            "check",
+            "plan",
             {"goal": goal, "material_refs": plan_refs, "exploratory": exploratory},
-            mode="plan",
+            mode="component",
         )
         full = await client.request(
             "inspect", {"report_ref": alternative["report_ref"]}, projection="report"
@@ -228,12 +228,13 @@ async def run_case(
     else:
         require(plan["status"] == ("partial" if handoff else "planned"), plan)
     frozen = await client.request(
-        "freeze",
+        "plan",
         {
             "report_ref": plan["report_ref"],
             "plan_ref": plan["plan_ref"],
             "budget": {"wall_ms": 180000, "expansions": 64},
         },
+        mode="freeze",
     )
     job = await client.request("run", {"frozen_plan_ref": frozen["frozen_plan_ref"]})
     if handoff:
@@ -246,7 +247,7 @@ async def run_case(
             "submit", dict(**job, step_id=hand, artifact_ref=refs[hand])
         )
         require(delivery["verdict"] == "pass", delivery)
-        await client.request("run", job)
+        await client.request("resume", job)
     status = await client.request("inspect", job, projection="status")
     trace = (
         await client.request("inspect", {"execution_ref": job["execution_ref"]}, projection="trace")
@@ -298,7 +299,7 @@ async def exercise(client, transport, scenarios=("water", "scale")):
     for name in scenarios:
         scenario = read_scenario(name)
         root, goal, package = await discover_system(client, scenario)
-        result = await client.request("check", {"package_ref": package}, mode="qualify")
+        result = await client.request("register", {"package_ref": package}, mode="qualify")
         require(result["status"] == "passed", result)
         qualifications[name] = result
         variants = [

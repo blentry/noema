@@ -444,26 +444,55 @@ def validate_component(component, catalog) -> None:
         expand(component, catalog, "root", item["id"])
 
 
-def supports(component, goal, *, facts=()):
-    outputs = component["interface"]["outputs"]
-    needed = goal["outputs"]
-    # A name can disambiguate two outputs of the same type, but cannot
-    # override a change of role, object, or range.
-    used = set()
-    for need in needed:
-        choices = [
-            p
-            for p in outputs
-            if p["name"] not in used
-            and compatible(p, need, facts=(*facts, *component["contract"]["post"]))
+def unique_assignment(candidates, tick=None):
+    """Find the unique full one-to-one assignment of requirements to compatible sources."""
+    def matching(forbidden=None):
+        owners = {}
+
+        def augment(target, seen):
+            for source in candidates[target]:
+                if tick:
+                    tick()
+                if source in seen or (target, source) == forbidden:
+                    continue
+                seen.add(source)
+                if source not in owners or augment(owners[source], seen):
+                    owners[source] = target
+                    return True
+            return False
+
+        for target in sorted(candidates, key=lambda name: (len(candidates[name]), name)):
+            if not augment(target, set()):
+                return None
+        return {target: source for source, target in owners.items()}
+
+    assignment = matching()
+    if assignment is None:
+        raise PlanError("interface_mismatch", "No complete compatible output assignment")
+    for target, source in assignment.items():
+        if len(candidates[target]) > 1 and matching((target, source)) is not None:
+            raise PlanError("ambiguity", f"Indistinguishable outputs for {target}")
+    return assignment
+
+
+def supports(component, goal, *, facts=(), tick=None):
+    """Resolve a unique one-to-one assignment for the complete goal interface."""
+    outputs = by_name(component["interface"]["outputs"], "name")
+    candidates = {}
+    for need in goal["outputs"]:
+        options = [
+            name
+            for name, port in outputs.items()
+            if compatible(port, need, facts=(*facts, *component["contract"]["post"]))
         ]
-        if not choices:
-            raise PlanError("interface_mismatch", f"No compatible output for {need['name']}")
-        named = [p for p in choices if p["name"] == need["name"]]
-        if len(named or choices) != 1:
-            raise PlanError("ambiguity", f"Indistinguishable outputs for {need['name']}")
-        used.add((named or choices)[0]["name"])
-    facts = {claim_key(p) for p in component["contract"]["post"]}
+        candidates[need["name"]] = [need["name"]] if need["name"] in options else options
+
+    assignment = unique_assignment(candidates, tick)
+    facts = set(
+        transport_claims(
+            component["contract"]["post"], {source: target for target, source in assignment.items()}
+        )
+    )
     _require(goal["acceptance"], facts, "goal")
     available = {claim_key(p) for p in goal.get("constraints", [])}
     _require(component["contract"]["pre"], available, "root precondition")
@@ -472,6 +501,7 @@ def supports(component, goal, *, facts=()):
         facts | {claim_key(p) for p in component["contract"]["pre"]},
         "goal constraints",
     )
+    return assignment
 
 
 def published_definition(component):

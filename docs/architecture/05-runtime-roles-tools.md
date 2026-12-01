@@ -1,5 +1,13 @@
 # 05 Component 运行、交接与恢复
 
+## 工程目录和项目状态
+
+`run` 固定本次读到的源码、材料和参考。每次路线尝试记录参数、连接、固定依赖、逐项判断、产物及注册组件的执行引用。纯计算可以按固定的实现、参数、材料和依赖复用。项目的三个预算分别限制搜索与执行记账、可尝试路线数和用时。在 `inspect(projection=project)` 检查剩余预算，可通过 `resume` 为同一项目追加预算。
+
+`discover(mode=waiting)` 可在重启后找回待处理项目。一项外部写操作已启动但未能确认结果时，检查它的动作键。实现声明幂等时可以按同一动作键恢复；已有观测结果时，`resume` 可以携带这些产物的摘要供核对。提交的步骤或检查还会写回原项目目录的 project.json，下一次开始同一工程时即可使用。补充步骤的源码路径相对原工程目录。[项目协议](08-protocol-api.md)
+
+## 组件调用
+
 执行从冻结的 Goal、Snapshot 和 Component 调用开始。一个 Component 可直接运行。composite realization 展开其固定 children，并递归记录每层调用。
 
 ## Execution trace

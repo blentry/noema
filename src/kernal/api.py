@@ -16,7 +16,7 @@ from .reports import planning_materials, planning_report
 from .workspace import initialize_workspace
 from .store import Problem, Store, digest
 
-ACTIONS = ("discover", "check", "freeze", "run", "submit", "inspect", "register")
+ACTIONS = ("discover", "plan", "run", "resume", "submit", "inspect", "register")
 
 
 def _upload(store, payload, base):
@@ -44,6 +44,17 @@ def _upload(store, payload, base):
 def _inspect(store, projection, payload):
     from . import execution, governance_views, qualification
 
+    if projection == "project":
+        from . import projects
+
+        return projects.view(projects.read(store, payload["project_ref"]))
+    if projection == "receipt":
+        row = store.db.execute(
+            "SELECT result FROM receipts WHERE key=?", (payload["request_key"],)
+        ).fetchone()
+        if row is None or row[0] is None:
+            raise Problem("reference_unavailable", "No completed receipt for this key")
+        return {"request_key": payload["request_key"], "response": store.get(row[0])}
     if projection == "qualification":
         return qualification.inspect_qualification(store, payload)
     if projection == "impact":
@@ -98,6 +109,51 @@ def _inspect(store, projection, payload):
     raise Problem("reference_unavailable", "Gap is outside this report")
 
 
+def _waiting(store, payload):
+    if "cursor" in payload:
+        page = store.get(payload["cursor"])
+        if page.get("kind") != "waiting_page":
+            raise Problem("invalid_request", "Unknown waiting cursor")
+        items = page["items"]
+    else:
+        items = []
+        for row in store.db.execute(
+            "SELECT ref, latest, target FROM projects WHERE status IN ('waiting','partial','unknown') ORDER BY rowid DESC"
+        ):
+            state = store.get(row["latest"])
+            items.append(
+                {
+                    "kind": "project",
+                    "ref": row["ref"],
+                    "target": row["target"],
+                    "gaps": state["gaps"],
+                }
+            )
+        for row in store.db.execute("SELECT ref,latest,frozen FROM executions ORDER BY rowid DESC"):
+            state = store.get(row["latest"])
+            if state["status"] == "waiting":
+                frozen = store.get(row["frozen"])
+                items.append(
+                    {
+                        "kind": "execution",
+                        "ref": row["ref"],
+                        "target": store.get(frozen["goal_ref"])["target"],
+                        "reason": state.get("reason"),
+                        "pending": state.get("pending_step"),
+                    }
+                )
+        items = [
+            item
+            for item in items
+            if payload.get("target", "").casefold() in item["target"].casefold()
+        ]
+    count = max(1, int(os.environ.get("KERNAL_PAGE_SIZE", "3")))
+    result = {"items": items[:count]}
+    if len(items) > count:
+        result["next_cursor"] = store.put({"kind": "waiting_page", "items": items[count:]})
+    return result
+
+
 def _register(store, mode, payload):
     from . import governance_views, qualification
 
@@ -105,7 +161,10 @@ def _register(store, mode, payload):
         return qualification.disposition(store, payload)
     event = None
     if mode == "component":
-        if "component_ref" in payload:
+        if "project_ref" in payload:
+            from .project_files import promote
+            ref = promote(store, payload)
+        elif "component_ref" in payload:
             ref = payload["component_ref"]
             event = governance_views.lifecycle(store, payload)
         else:
@@ -121,11 +180,30 @@ def _register(store, mode, payload):
     return result
 
 
-def _handle(store, message, uploaded=None):
+def _handle(store, message, uploaded=None, base=None):
     from . import execution
 
     action, p = message["action"], message["payload"]
     mode = message.get("mode", message.get("projection"))
+    if (
+        (action in ("plan","run") and "project" in p)
+        or (action in ("resume","submit") and "project_ref" in p)
+    ):
+        from . import projects
+
+        if action in ("plan", "run"):
+            return projects.start(store, base / p["project"], message.get("request_key"))
+        if action == "resume":
+            return projects.resume(
+                store,
+                p["project_ref"],
+                p.get("additional_budget"),
+                message["request_key"],
+                p.get("observed_action"),
+            )
+        return projects.supplement(store, p)
+    if action == "discover" and mode == "waiting":
+        return _waiting(store, p)
     if action == "discover":
         from . import semantics
 
@@ -140,12 +218,16 @@ def _handle(store, message, uploaded=None):
 
                 return terms(store, p, max(1, int(os.environ.get("KERNAL_PAGE_SIZE", "3"))))
             return discover(store, mode, p, max(1, int(os.environ.get("KERNAL_PAGE_SIZE", "3"))))
-    if action == "check":
+    if action == "register":
         if mode == "qualify":
             from .qualification import qualify
 
             return qualify(store, p, message["request_key"])
-        if mode == "plan":
+        return _register(store, mode, p)
+    if action == "plan":
+        if mode == "freeze":
+            return execution.freeze(store,p)
+        if mode == "component":
             return planning_report(store, p, message.get("options", {}))
         if mode == "validate":
             if "source" in p:
@@ -199,9 +281,7 @@ def _handle(store, message, uploaded=None):
             "goal_ref": ref,
             "diff_ref": store.put({"before": parent, "after": ref, "reason": p["reason"]}),
         }
-    if action == "freeze":
-        return execution.freeze(store, p)
-    if action == "run":
+    if action in ("run","resume"):
         result = execution.run(store, p, message["request_key"])
         store.recent("execution", result["execution_ref"])
         return result
@@ -211,10 +291,10 @@ def _handle(store, message, uploaded=None):
                 return uploaded
             p = {k: v for k, v in p.items() if k not in ("port", "media_type", "file")}
             p["artifact_ref"] = uploaded["artifact_ref"]
-        return execution.submit(store, p)
+        return execution.submit(store, p, request_key=message["request_key"])
     if action == "inspect":
         return _inspect(store, mode, p)
-    return _register(store, mode, p)
+    raise Problem("unknown_action", f"Unknown action {action}")
 
 
 def dispatch(workspace, message, base_dir=None):
@@ -234,7 +314,9 @@ def dispatch(workspace, message, base_dir=None):
             # Executions commit each step independently so a killed process can resume.
             with (
                 store.transaction()
-                if action not in ("run", "discover", "inspect") and message.get("mode") != "qualify"
+                if action not in ("run", "resume", "discover", "inspect")
+                and message.get("mode") != "qualify"
+                and not (action == "submit" and "component" in message["payload"])
                 else nullcontext()
             ):
                 body = {k: v for k, v in message.items() if k != "request_id"}
@@ -252,9 +334,7 @@ def dispatch(workspace, message, base_dir=None):
                         frozen_ref = store.get(execution_state["latest"])["frozen"]
                         frozen = store.get(frozen_ref)
                         upload_payload.setdefault("registry_key", frozen["registry_key"])
-                        upload_payload.setdefault(
-                            "vocabulary_refs", frozen.get("vocabulary_refs", [])
-                        )
+
                     uploaded = _upload(store, upload_payload, base)
                     body = dict(
                         body,
@@ -279,7 +359,7 @@ def dispatch(workspace, message, base_dir=None):
                         store.db.execute(
                             "INSERT INTO receipts(key,request) VALUES(?,?)", (key, fingerprint)
                         )
-                result = _handle(store, message, uploaded)
+                result = _handle(store, message, uploaded, base)
                 envelope = {
                     k: v for k, v in message.items() if k in ("action", "mode", "projection")
                 }

@@ -9,7 +9,7 @@
 | 结果 | Execution 与 Judgment 独立 | 一次用途的结果不会污染 Component 定义 |
 | 发布 | 固定 children、接口、契约、许可和发布判断 | 子版本变化需要重新发布父 Component |
 | 检索 | 意图优先，根卡片折叠 children | 控制 AI 上下文，同时保留叶 Component 召回 |
-| 协议 | 七个动词，Component 使用 register(mode=component) | 保持一个版本化协议面 |
+| 协议 | 项目用 plan、run、submit、resume，组件登记使用 register(mode=component) | 保持一个版本化协议面 |
 
 ## 默认配置
 

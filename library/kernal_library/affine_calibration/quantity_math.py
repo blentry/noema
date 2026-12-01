@@ -145,10 +145,20 @@ def adapt_model(model: Any, input_port: Any, output_port: Any, domain: Any) -> d
     }
 
 
+def _comparable(left, right, domain):
+    """Compare in the left model's coordinates. Bare affine maps use numerical coordinates."""
+    if not any(k in m for m in (left, right) for k in ("input", "output")):
+        return right
+    if any(not {"input", "output"} <= m.keys() for m in (left, right)):
+        raise QuantityMathError("both_model_coordinate_systems_required")
+    return adapt_model(right, left["input"], left["output"], domain)
+
+
 def approximation_bound(model: Any, reference: Any, domain: Any, tolerance: Any = None) -> dict:
     """Exact maximum absolute difference of two affine models on a closed interval."""
     lower, upper = _domain(domain)
     slope, intercept = _model(model, domain)
+    reference = _comparable(model, reference, domain)
     rslope, rintercept = _model(reference, domain)
     errors = [(x, affine_value(slope - rslope, intercept - rintercept, x)) for x in (lower, upper)]
     witness, signed = max(errors, key=lambda pair: abs(pair[1]))
@@ -159,6 +169,8 @@ def approximation_bound(model: Any, reference: Any, domain: Any, tolerance: Any 
     return {
         "assessment": "supported" if threshold is None or bound <= threshold else "counterexample",
         "claim": "affine_difference_bound",
+        "error_coordinate": ({"unit": model["output"]["unit"], "role": "difference"}
+                             if "output" in model else "numerical"),
         "max_error": exact(bound),
         "domain": [exact(lower), exact(upper)],
         "witness": {"x": exact(witness), "signed_error": exact(signed)},
@@ -246,6 +258,7 @@ def propagate_affine(slope: Any, intercept: Any, means: Any, covariance: Any) ->
 
 def _solver_record(left: Any, right: Any, domain: Any, timeout_ms: int, bound: Any = None) -> dict:
     a, b = _model(left, domain)
+    right = _comparable(left, right, domain)
     c, d = _model(right, domain)
     lower, upper = _domain(domain)
     if type(timeout_ms) is not int or timeout_ms < 1:

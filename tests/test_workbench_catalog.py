@@ -36,7 +36,7 @@ class WorkbenchCatalogTests(unittest.IsolatedAsyncioTestCase):
                 version="1.1.0",
                 categories=[*doc["categories"], "urn:noema:category:systems"],
             )
-            approved = (await client.request("check", {"component": draft}, mode="validate"))[
+            approved = (await client.request("plan", {"component": draft}, mode="validate"))[
                 "component"
             ]
             revision = (

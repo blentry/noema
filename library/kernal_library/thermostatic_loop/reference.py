@@ -3,6 +3,22 @@
 import math
 
 
+def _step_balance(model, cfg, cp):
+    ts = model["temperature_c"]
+    if len(ts) != len(model["time_s"]):
+        return False
+    dt = cfg["period_s"]
+    for t0, t1, state, heat, loss in zip(ts[:-1], ts[1:], model["heater_on"],
+                                        model["heater_j"], model["ambient_loss_j"], strict=True):
+        if heat != (cfg["heater_w"] * dt if state else 0):
+            return False
+        if not math.isclose(loss, cfg["loss_w_per_k"] * (t0 - cfg["ambient_c"]) * dt, abs_tol=1e-8):
+            return False
+        if not math.isclose(cfg["water_mass_kg"] * cp * (t1 - t0), heat - loss, rel_tol=0.02, abs_tol=0.005):
+            return False
+    return True
+
+
 def check(outputs, parameters):
     ref, inputs = parameters["reference"], parameters["inputs"]
     stage = ref["stage"]
@@ -20,7 +36,7 @@ def check(outputs, parameters):
         # Liquid-water cp approximation at room temperature, checked against the discrete energy budget.
         work = sum(model["heater_j"]) - sum(model["ambient_loss_j"])
         heat = cfg["water_mass_kg"] * ref["cp_j_kg_k"] * (temperatures[-1] - temperatures[0])
-        return math.isclose(work, heat, rel_tol=0.02) and all(
+        return _step_balance(model, cfg, ref["cp_j_kg_k"]) and math.isclose(work, heat, rel_tol=0.02) and all(
             math.isclose(t * cfg["volts_per_deg_c"], v)
             for t, v in zip(temperatures, signal["voltage_v"], strict=True)
         )

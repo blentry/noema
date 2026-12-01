@@ -31,7 +31,7 @@ async def exercise(send, work):
         nonlocal sequence
         sequence += 1
         message = {"action": action, "payload": payload, **fields}
-        if action in {"submit", "freeze", "run", "register"} or fields.get("mode") == "qualify":
+        if action in {"run", "resume", "submit", "register"} or fields.get("mode") in {"freeze", "change"}:
             message["request_key"] = "sha256:" + sha256(f"semantic-{sequence}".encode()).hexdigest()
         response = await send(message)
         if "error" in response:
@@ -49,7 +49,7 @@ async def exercise(send, work):
         assert len(cards) == 1, page
         if cards[0]["qualification"]["status"] != "qualified":
             package_ref, = cards[0]["qualification"]["package_refs"]
-            result = await request("check", {"package_ref": package_ref}, mode="qualify")
+            result = await request("register", {"package_ref": package_ref}, mode="qualify")
             assert result["status"] == "passed", result
             registry = (await request("discover", {}, mode="describe"))["registry_key"]
         described = await request(
@@ -80,10 +80,10 @@ async def exercise(send, work):
         }
         payload = {"goal": goal, "material_refs": refs, "registry_key": registry}
         options = {"default_report_budget": 32768}
-        report = await request("check", payload, mode="plan", options=options)
+        report = await request("plan", payload, mode="component", options=options)
         if exploratory:
             assert any(g["kind"] == "guarantee_shortfall" for g in report["gaps"]), report
-            report = await request("check", dict(payload, exploratory=True), mode="plan", options=options)
+            report = await request("plan", dict(payload, exploratory=True), mode="component", options=options)
         else:
             assert report["status"] == "planned" and report["purpose"] == "normal", report
         assert report["status"] in {"planned", "partial"}, report
@@ -91,12 +91,13 @@ async def exercise(send, work):
             item["status"] == "direct" for item in report["connections"]
         ), report
         frozen = await request(
-            "freeze",
+            "plan",
             {
                 "report_ref": report["report_ref"],
                 "plan_ref": report["plan_ref"],
                 "budget": {"wall_ms": 15000, "expansions": 100},
             },
+            mode="freeze",
         )
         job = await request("run", {"frozen_plan_ref": frozen["frozen_plan_ref"]})
         if any(g["kind"] == "missing_material" for g in report["gaps"]):
@@ -121,7 +122,7 @@ async def exercise(send, work):
                 },
             )
             assert accepted["verdict"] == "pass", accepted
-            await request("run", job)
+            await request("resume", job)
         status = await request("inspect", job, projection="status")
         assert status["status"] == "succeeded", status
         artifact = await request(
@@ -208,7 +209,7 @@ async def exercise(send, work):
             }
         ],
     }
-    reviewed = await request("check", {"component": consumer}, mode="validate")
+    reviewed = await request("plan", {"component": consumer}, mode="validate")
     published = await request(
         "register", {"component": reviewed["component"]}, mode="component"
     )
@@ -218,7 +219,7 @@ async def exercise(send, work):
     )
     consumer = consumer["component"]
     planned = await request(
-        "check",
+        "plan",
         {
             "goal": {
                 "target": consumer["title"],
@@ -235,17 +236,18 @@ async def exercise(send, work):
             "exploratory": True,
             "registry_key": published["registry_key"],
         },
-        mode="plan",
+        mode="component",
         options={"default_report_budget": 32768},
     )
     assert planned["status"] in {"planned", "partial"}, planned
     frozen = await request(
-        "freeze",
+        "plan",
         {
             "report_ref": planned["report_ref"],
             "plan_ref": planned["plan_ref"],
             "budget": {"wall_ms": 15000, "expansions": 100},
         },
+        mode="freeze",
     )
     consumer_job = await request("run", {"frozen_plan_ref": frozen["frozen_plan_ref"]})
     consumer_status = await request("inspect", consumer_job, projection="status")
@@ -315,9 +317,9 @@ async def exercise(send, work):
         "acceptance": [dict(clock["contract"]["post"][0], evidence_kind="test", min_grade=2)],
     }
     rejected = await request(
-        "check",
+        "plan",
         {"goal": bad_goal, "material_refs": [ticks_ref, bad_anchor_ref], "registry_key": registry, "exploratory": True},
-        mode="plan",
+        mode="component",
         options={"default_report_budget": 32768},
     )
     assert any(gap["kind"] == "interface_mismatch" for gap in rejected["gaps"]), rejected

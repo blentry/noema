@@ -111,6 +111,7 @@
     {
       "call": "thermal",
       "function": "thermal",
+      "dependencies": {"packages": ["CoolProp"]},
       "inputs": {
         "settings": {
           "type": "urn:noema:type:water_loop_settings",
@@ -199,6 +200,7 @@
     {
       "call": "speciation",
       "function": "chemistry",
+      "dependencies": {"executables": ["phreeqc"], "environment_files": ["PHREEQC_DATABASE"], "packages": ["CoolProp"]},
       "inputs": {
         "thermal": "urn:noema:type:water_thermal_trajectory",
         "composition": {
@@ -239,6 +241,7 @@
     {
       "call": "evaluate",
       "function": "assess",
+      "dependencies": {"packages": ["CoolProp"]},
       "inputs": {
         "measurement": "urn:noema:type:adc_measurement",
         "thermal": "urn:noema:type:water_thermal_trajectory",

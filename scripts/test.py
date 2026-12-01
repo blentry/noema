@@ -50,9 +50,12 @@ def main():
     if not result.testsRun or not result.wasSuccessful() or result.skipped:
         return 1
     if args.tier == "core":
-        for script in ("acceptance.py", "accept_semantic_transforms.py"):
+        for script in ("acceptance.py", "accept_semantic_transforms.py", "accept_projects.py"):
             subprocess.run([sys.executable, ROOT / "scripts" / script], cwd=ROOT, check=True)
     if args.tier == "engineering":
+        subprocess.run(
+            [sys.executable, ROOT / "scripts/accept_library_projects.py"], cwd=ROOT, check=True
+        )
         for options in [["doctor"], ["run", "--transport", "both"]]:
             subprocess.run(
                 [sys.executable, ROOT / "scripts/setup-workbench.py", *options],

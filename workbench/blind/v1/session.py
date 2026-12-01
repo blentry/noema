@@ -37,7 +37,7 @@ async def prepare(directory, actor, model, calibrate):
                 scenario = read_scenario(system)
                 root, goal, package = await discover_system(client, scenario)
                 systems[system] = root, goal
-                result = await client.request("check", {"package_ref": package}, mode="qualify")
+                result = await client.request("register", {"package_ref": package}, mode="qualify")
                 if result["status"] != "passed":
                     raise ValueError(f"{system}: {result}")
             (site / "calls.jsonl").rename(site / "preparation.jsonl")

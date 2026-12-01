@@ -28,7 +28,7 @@ class QualificationTests(unittest.TestCase):
         message = {"action": action, "payload": payload}
         if mode:
             message["projection" if action == "inspect" else "mode"] = mode
-        if action in {"run", "submit", "freeze", "register"} or mode == "qualify":
+        if action in {"run", "resume", "submit", "register"} or mode in {"freeze", "change"}:
             message["request_key"] = key or digest(message)
         response = dispatch(self.directory, message)
         if error is not None:
@@ -49,10 +49,10 @@ class QualificationTests(unittest.TestCase):
         target = self.case["component_ref"]
         bad_checker = self.store.blob(b"def check(outputs, parameters):\n    return False\n")
         bad = dict(self.case, checker_ref="urn:noema:check:" + bad_checker)
-        failed = self.request("check", "qualify", {"package_ref": self.suite([bad])})
+        failed = self.request("register", "qualify", {"package_ref": self.suite([bad])})
         failure = failed["cases"][0]["judgment_ref"]
         self.assertEqual(failed["status"], "failed", failed)
-        good = self.request("check", "qualify", {"package_ref": self.suite([self.case])})
+        good = self.request("register", "qualify", {"package_ref": self.suite([self.case])})
         self.assertEqual(good["cases"][0]["status"], "passed")
         self.assertEqual(good["counterexamples"], [failure])
         current = self.request("inspect", "qualification", {"component_ref": target})
@@ -112,7 +112,7 @@ class QualificationTests(unittest.TestCase):
 
         with patch.object(qualification, "_run_case", interrupt):
             with self.assertRaises(KeyboardInterrupt):
-                self.request("check", "qualify", {"package_ref": pkg}, key=digest("suite"))
+                self.request("register", "qualify", {"package_ref": pkg}, key=digest("suite"))
         before = self.request("inspect", "qualification", {"package_ref": pkg})
         self.assertEqual([r["status"] for r in before["cases"]], ["passed", "pending"])
         self.request(
@@ -122,16 +122,16 @@ class QualificationTests(unittest.TestCase):
             key=digest("suite"),
             error="key_conflict",
         )
-        complete = self.request("check", "qualify", {"package_ref": pkg}, key=digest("suite"))
+        complete = self.request("register", "qualify", {"package_ref": pkg}, key=digest("suite"))
         self.assertEqual(complete["status"], "passed", complete)
         self.assertEqual(complete["cases"][0], before["cases"][0])
         self.assertEqual(
-            self.request("check", "qualify", {"package_ref": pkg}, key=digest("suite")),
+            self.request("register", "qualify", {"package_ref": pkg}, key=digest("suite")),
             complete,
         )
         self.assertEqual(
             self.request(
-                "check",
+                "register",
                 "qualify",
                 {
                     "qualification_ref": complete["qualification_ref"],
@@ -147,7 +147,7 @@ class QualificationTests(unittest.TestCase):
     def test_public_execution_cannot_change_qualification_inputs_or_replay_as_project(
         self,
     ):
-        case = self.request("check", "qualify", {"package_ref": self.suite([self.case])})["cases"][
+        case = self.request("register", "qualify", {"package_ref": self.suite([self.case])})["cases"][
             0
         ]
         frozen_ref = case["frozen_plan_ref"]
@@ -158,8 +158,8 @@ class QualificationTests(unittest.TestCase):
             if self.store.get(row[0]).get("plan_ref") == plan_ref
         )
         self.request(
+            "plan",
             "freeze",
-            None,
             {
                 "report_ref": report_ref,
                 "plan_ref": plan_ref,
@@ -169,7 +169,7 @@ class QualificationTests(unittest.TestCase):
         )
         self.request("run", None, {"frozen_plan_ref": frozen_ref}, error="invalid_plan")
         job = {"execution_ref": case["execution_ref"]}
-        self.request("run", None, job, error="invalid_plan")
+        self.request("resume", None, job, error="invalid_plan")
         self.request(
             "submit",
             None,
@@ -182,20 +182,22 @@ class QualificationTests(unittest.TestCase):
         self.package = next(
             p for p in packages if any(c["id"] == "cartpole_plant" for c in p.get("cases", []))
         )
-        self.request("check", "qualify", {"package_ref": digest(self.package)})
+        suite = self.request("register", "qualify", {"package_ref": digest(self.package)})
+        self.assertEqual(suite["status"], "passed", [(c["id"], c["status"], c.get("reason"))
+                                                    for c in suite["cases"] if c["status"] != "passed"])
         plant = next(c for c in self.package["cases"] if c["id"] == "cartpole_plant")
         system = next(c for c in self.package["cases"] if c["id"] == "cartpole")
         report = self.request(
-            "check",
             "plan",
+            "component",
             {
                 "goal": system["goal"],
                 "component": self.store.get(system["component_ref"]),
             },
         )
         frozen = self.request(
+            "plan",
             "freeze",
-            None,
             {
                 "report_ref": report["report_ref"],
                 "plan_ref": report["plan_ref"],
@@ -231,7 +233,7 @@ class QualificationTests(unittest.TestCase):
         delivery = self.store.get(result["judgment_ref"])
         self.assertNotIn("producer_execution_ref", delivery)
 
-        producer = self.request("check", "validate", {"component": draft})["component"]
+        producer = self.request("plan", "validate", {"component": draft})["component"]
         producer_ref = self.request("register", "component", {"component": producer})[
             "component_ref"
         ]
@@ -264,7 +266,7 @@ class QualificationTests(unittest.TestCase):
             "oracle_ref": artifact,
         }
         qualification_result = self.request(
-            "check", "qualify", {"package_ref": self.suite([calibration])}
+            "register", "qualify", {"package_ref": self.suite([calibration])}
         )
         self.assertEqual(qualification_result["status"], "passed", qualification_result)
         result = self.request("submit", None, dict(job, step_id="calibration", component=producer))
@@ -278,12 +280,12 @@ class QualificationTests(unittest.TestCase):
         challenged = [
             dict(case, checker_ref="urn:noema:check:" + checker) for case in (plant, calibration)
         ]
-        failures = self.request("check", "qualify", {"package_ref": self.suite(challenged)})[
+        failures = self.request("register", "qualify", {"package_ref": self.suite(challenged)})[
             "cases"
         ]
         for failure, checked in zip(failures, challenged, strict=True):
             self.assertEqual(failure["status"], "failed", failure)
-            self.request("run", None, job, key=digest(["after-challenge", failure["id"]]))
+            self.request("resume", None, job, key=digest(["after-challenge", failure["id"]]))
             waiting = self.request("inspect", "status", job)
             self.assertIn("challenged", waiting["stop_reason"])
             self.assertIn(self.store.get(checked["component_ref"])["id"], waiting["stop_reason"])
@@ -298,7 +300,7 @@ class QualificationTests(unittest.TestCase):
                     "scope": judgment["scope"],
                 },
             )
-        self.request("run", None, job, key=digest("after-disposition"))
+        self.request("resume", None, job, key=digest("after-disposition"))
         self.assertEqual(self.request("inspect", "status", job)["status"], "succeeded")
 
     def test_scope_requires_checker_attestation_and_cannot_be_enlarged(self):
@@ -335,7 +337,7 @@ class QualificationTests(unittest.TestCase):
                 checker_ref=explicit_scope(repr(exact)),
             )
         )
-        run = self.request("check", "qualify", {"package_ref": self.suite(cases)})
+        run = self.request("register", "qualify", {"package_ref": self.suite(cases)})
         sample, attested, exceeds, narrowed = run["cases"]
         self.assertEqual(
             [c["status"] for c in run["cases"]],
@@ -346,6 +348,44 @@ class QualificationTests(unittest.TestCase):
         self.assertEqual(self.store.get(exceeds["judgment_ref"])["verdict"], "unknown")
         self.assertEqual(self.store.get(narrowed["judgment_ref"])["scope"], exact)
 
+    def test_point_checker_cannot_qualify_an_untested_range(self):
+        source = self.store.read(self.case["checker_ref"].removeprefix("urn:noema:check:"))
+        source += (b"\ncompare = check\ndef check(outputs, parameters):\n"
+                   b"    return {'passed':compare(outputs, parameters), 'scope':parameters['scope']}\n")
+        case = dict(self.case, scope={"ranges":{"request":{"/spec/rhs/decimal":{"min":"16","max":"18"}}}},
+                    checker_ref="urn:noema:check:" + self.store.blob(source))
+        run = self.request("register", "qualify", {"package_ref":self.suite([case])})
+        self.assertEqual(run["status"], "blocked")
+        self.assertIn("unsampled domain", run["cases"][0]["reason"])
+
+    def test_enumeration_requires_an_actual_pass_for_each_input(self):
+        from kernal import semantics
+        import json
+        c = self.case
+        descriptor = self.store.get(c["material_refs"][0])
+        oracle = self.store.get(c["oracle_ref"])
+        with semantics.use(self.store,self.store.snapshot(),descriptor["vocabulary_refs"]):
+            def material(source, value):
+                return self.store.material(self.store.put(value),source["port"],source["media_type"],source["vocabulary_refs"])
+            request = self.store.get(descriptor["blob_ref"])
+            request["spec"]["rhs"]["decimal"] = "18"
+            new_request = material(descriptor,request)
+            expected = json.loads(self.store.read(oracle["blob_ref"]))
+            expected["expected"]["report"]["values"] = ["18"]
+            new_oracle=material(oracle,expected)
+        source = self.store.read(c["checker_ref"].removeprefix("urn:noema:check:"))
+        source += (b"\ncompare = check\ndef check(outputs, parameters):\n"
+                   b"    return {'passed':compare(outputs, parameters), 'scope':parameters['scope']}\n")
+        scope={"finite_inputs":[c["scope"]["inputs"],{"request":new_request}]}
+        all_points=dict(c,id="enumerated",material_refs=[new_request],oracle_ref=new_oracle,
+                        scope=scope,checker_ref="urn:noema:check:"+self.store.blob(source))
+        missing=self.request("register","qualify",{"package_ref":self.suite([all_points])})
+        self.assertEqual(missing["status"],"blocked")
+        full=self.request("register","qualify",{"package_ref":self.suite([c,all_points])})
+        self.assertEqual(full["status"],"passed",full)
+        cert=full["cases"][1]["coverage_certificate"]
+        self.assertEqual(cert["witness_refs"],[full["cases"][0]["judgment_ref"]])
+
     def test_package_only_pass_does_not_qualify_another_implementation_or_claim(self):
         target = self.store.get(self.case["component_ref"])
         source_impl = target["realizations"][0]
@@ -355,7 +395,7 @@ class QualificationTests(unittest.TestCase):
             id="ncap://local.test/math/fixture",
             realizations=[source_impl, dict(source_impl, id="second")],
         )
-        reviewed = self.request("check", "validate", {"component": draft})["component"]
+        reviewed = self.request("plan", "validate", {"component": draft})["component"]
         comp_ref = self.request("register", "component", {"component": reviewed})["component_ref"]
         self.package = dict(
             self.package,
@@ -368,14 +408,14 @@ class QualificationTests(unittest.TestCase):
             ],
         )
         case = dict(self.case, component_ref=comp_ref, realization_id="second", target="package")
-        run = self.request("check", "qualify", {"package_ref": self.suite([case])})
+        run = self.request("register", "qualify", {"package_ref": self.suite([case])})
         self.assertEqual(run["status"], "passed", run)
         self.assertEqual(
             self.request("inspect", "qualification", {"component_ref": comp_ref})["status"],
             "unqualified",
         )
         approved = self.request(
-            "check",
+            "register",
             "qualify",
             {"package_ref": self.suite([dict(case, target="realization")])},
         )
@@ -409,7 +449,7 @@ class QualificationTests(unittest.TestCase):
         empty = dict(self.package)
         empty.pop("cases")
         ref = self.request("register", "package", {"package": empty})["package_ref"]
-        self.request("check", "qualify", {"package_ref": ref}, error="invalid_request")
+        self.request("register", "qualify", {"package_ref": ref}, error="invalid_request")
 
     def test_root_must_keep_all_postconditions_when_goal_only_names_one(self):
         target = self.store.get(self.case["component_ref"])
@@ -420,7 +460,7 @@ class QualificationTests(unittest.TestCase):
             status="draft",
             contract=dict(target["contract"], post=[*target["contract"]["post"], other]),
         )
-        reviewed = self.request("check", "validate", {"component": draft})["component"]
+        reviewed = self.request("plan", "validate", {"component": draft})["component"]
         ref = self.request("register", "component", {"component": reviewed})["component_ref"]
         self.package = dict(
             self.package,
@@ -441,12 +481,12 @@ class QualificationTests(unittest.TestCase):
         )
         case = dict(self.case, component_ref=ref)
         pkg = self.suite([case, extra])
-        self.assertEqual(self.request("check", "qualify", {"package_ref": pkg})["status"], "passed")
+        self.assertEqual(self.request("register", "qualify", {"package_ref": pkg})["status"], "passed")
 
         def plan(goal):
             return self.request(
-                "check",
                 "plan",
+                "component",
                 {"goal": goal, "component": reviewed, "material_refs": case["material_refs"]},
             )
 
@@ -459,12 +499,12 @@ class QualificationTests(unittest.TestCase):
             "plan_ref": report["plan_ref"],
             "budget": {"wall_ms": 30000, "expansions": 10},
         }
-        frozen = self.request("freeze", None, payload)
+        frozen = self.request("plan", "freeze", payload)
         checker = self.store.blob(b"def check(outputs, parameters):\n    return False\n")
         bad = self.suite([dict(extra, checker_ref="urn:noema:check:" + checker)])
-        self.assertEqual(self.request("check", "qualify", {"package_ref": bad})["status"], "failed")
+        self.assertEqual(self.request("register", "qualify", {"package_ref": bad})["status"], "failed")
         self.request(
-            "freeze", None, payload, key=digest("fresh-freeze"), error="guarantee_shortfall"
+            "plan", "freeze", payload, key=digest("fresh-freeze"), error="guarantee_shortfall"
         )
         job = self.request("run", None, {"frozen_plan_ref": frozen["frozen_plan_ref"]})
         state = self.request("inspect", "status", job)
@@ -477,11 +517,11 @@ class QualificationTests(unittest.TestCase):
         same = "urn:noema:check:" + impl["executor_digest"]
         diagnostic = dict(self.case, id="self-check", checker_ref=same)
         package = self.suite([self.case, dict(diagnostic, required=False)])
-        result = self.request("check", "qualify", {"package_ref": package})
+        result = self.request("register", "qualify", {"package_ref": package})
         self.assertEqual([c["status"] for c in result["cases"]], ["passed", "regression"])
         self.assertEqual(result["status"], "passed", result)
         only = self.suite([diagnostic])
-        result = self.request("check", "qualify", {"package_ref": only})
+        result = self.request("register", "qualify", {"package_ref": only})
         self.assertEqual(result["status"], "blocked", result)
 
     def test_expected_rejection_must_match_stage_and_diagnostic(self):
@@ -493,19 +533,19 @@ class QualificationTests(unittest.TestCase):
         oracle = self.store.blob(b"def check(outputs, parameters):\n    return False\n")
         bad["checker_ref"] = "urn:noema:check:" + oracle
         suite = self.suite([self.case, dict(bad, id="does-not-match")])
-        result = self.request("check", "qualify", {"package_ref": suite})
+        result = self.request("register", "qualify", {"package_ref": suite})
         self.assertEqual([c["status"] for c in result["cases"]], ["passed", "passed"])
         judgment = self.store.get(result["cases"][1]["judgment_ref"])
         self.assertFalse(judgment["positive"])
         bad["rejection"]["stage"] = "run"
         self.request(
-            "check",
+            "register",
             "qualify",
             {"package_ref": self.suite([bad])},
             error="invalid_request",
         )
         result = self.request(
-            "check",
+            "register",
             "qualify",
             {"package_ref": self.suite([self.case, dict(bad, id="wrong-stage")])},
         )

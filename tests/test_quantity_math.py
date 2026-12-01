@@ -121,12 +121,20 @@ class QuantityMathTests(unittest.TestCase):
         source = {**model("2", "3"), "input": port(offset="273.15"),
                   "output": port(offset="273.15")}
         target = adapt_model(source, port(), port(), ["273.15", "373.15"])
-        expected = model("2", "-270.15", ["273.15", "373.15"])
+        expected = {**model("2", "-270.15", ["273.15", "373.15"]), "input": port(), "output": port()}
         checked = check_affine_equivalence(target, expected, target["domain"])
         self.assertEqual(checked["result"], "unsat")
         self.assertIn("QF_LRA", checked["query"])
         expected["intercept"] = "-270"
         self.assertEqual(check_affine_equivalence(target, expected, target["domain"])["result"], "sat")
+
+    def test_error_bound_converts_the_reference_output_unit(self):
+        metres = port(kind="length", dimension="L")
+        cm = port(kind="length", dimension="L", scale="0.01")
+        left = {**model(domain=["0", "1"]), "input": metres, "output": metres}
+        right = dict(left, output=cm)
+        self.assertEqual(approximation_bound(left, right, ["0", "1"], "0")["max_error"], "99/100")
+        self.assertEqual(check_approximation_bound(left, right, ["0", "1"], "0")["result"], "sat")
 
     def test_solver_rejects_incorrect_error_bound(self):
         candidate, reference = model("101/100", "-1/5"), model()

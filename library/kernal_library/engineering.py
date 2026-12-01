@@ -60,7 +60,12 @@ def _stage(store, stage, category, source_ref, subject_port=None, subject=None):
         {
             "id": "python",
             "kind": "bound",
-            "binding": {"type": "python", "function": function},
+            "binding": {
+                "type": "python",
+                "function": function,
+                "replay": "idempotent",
+                "dependencies": stage.get("dependencies", {}),
+            },
             "executor_digest": source_ref,
         },
         source_ref,

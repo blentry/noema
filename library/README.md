@@ -10,6 +10,14 @@
 | 两个设备都使用的测量链 | [电压采样](kernal_library/voltage_sampling/) |
 | 设备的整体交付物、固定用例和整机约束 | [恒温循环水](kernal_library/thermostatic_loop/) · [悬臂梁电子秤](kernal_library/beam_scale/) |
 
+## 在项目里使用或试写
+
+项目目录中的 `steps` 可直接引用本机 Python 文件，也可通过 `component` 指定登记 ID。输入和输出按函数端口命名。`map=true` 可将已登记的纯计算逐条应用到同长度的列表，其他输入广播到每次调用。内核也会搜寻快照中可提供所需产物的公开实现。
+
+参与项目计算的已发布实现会在执行时留下组件轨迹。每个项目产物还要通过自己的独立判据。库内按包取得的资格、项目此次的执行结果及真实设备测量各有适用范围。
+
+项目局部计算的函数接收 `(inputs, parameters)` 并返回按输出名组织的字典。项目检查函数收到本次交付物、原始材料、独立参考和所选参数。验收范围用 `conditions` 声明，逐项读取 `supported/conditional/refuted/unknown`。检查器、所用参考和产物均固定到判断。准备跨项目复用时按下一节登记版本。[项目格式](../src/kernal/schemas/project.schema.json) · [冷链步骤与检查器](../examples/cold-chain/)
+
 ## 增加一项能力
 
 1. 就近选择维护位置。能单独维护的实现可以放一个文件，共用实现、规格和测试材料的组件可以放在同一目录。
@@ -19,4 +27,4 @@
 
 ## 查找和验收
 
-`discover` 返回相关组件。卡片上的 `qualification.status` 表示在查询条件下是否有依据，`qualification.package_refs` 给出可供检查的包。向 `check` 提交 `mode=qualify`、新的请求键以及选中的 `package_ref`，即可取得逐用例结果。之后可以用实际材料和工程目标规划，或用 `inspect` 读取资格、变更影响和用途。[外部协议](../docs/architecture/08-protocol-api.md) · [治理规则](../docs/architecture/10-library-governance.md)
+`discover` 返回相关组件。卡片上的 `qualification.status` 表示在查询条件下是否有依据，`qualification.package_refs` 给出可供检查的包。向 `register` 提交 `mode=qualify`、新的请求键以及选中的 `package_ref`，即可取得逐用例结果。之后可以用实际材料和工程目标规划，或用 `inspect` 读取资格、变更影响和用途。[外部协议](../docs/architecture/08-protocol-api.md) · [治理规则](../docs/architecture/10-library-governance.md)

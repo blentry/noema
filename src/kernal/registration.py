@@ -49,21 +49,15 @@ def validate_cases(store, package):
         )
         if not qualification_scope.contains(store, case["scope"], {"inputs": inputs}):
             raise Problem("invalid_request", f"{case['id']}: test material outside declared scope")
+        if any(c.get("axis", case["axis"]) != case["axis"] for c in case["goal"]["acceptance"]):
+            raise Problem("invalid_request", "Qualification and requested claim axes differ")
         kinds = {c["evidence_kind"] for c in case["goal"]["acceptance"]}
         if case["axis"] == "validation":
             if kinds != {"empirical"}:
                 raise Problem("invalid_request", "Reality validation requires empirical evidence")
-            reference = store.get(oracle["blob_ref"])
-            if (
-                not isinstance(reference, dict)
-                or not {"measurement_ref", "uncertainty_ref"} <= reference.keys()
-            ):
-                raise Problem(
-                    "invalid_request",
-                    "Validation requires independent measurement and uncertainty references",
-                )
-            for key in ("measurement_ref", "uncertainty_ref"):
-                store.read(reference[key])
+            from .measurement import comparison
+
+            comparison(store, case)
 
 
 def check_sources(store, component):

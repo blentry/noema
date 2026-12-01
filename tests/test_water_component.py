@@ -61,6 +61,19 @@ class WaterWorkbenchTests(unittest.TestCase):
         self.assertTrue(water.check(result, {"stage": "assess"}))
         self.assertLess(result["water_report"]["max_control_error_k"], 0.65)
 
+    def test_thermal_step_energy_and_liquid_phase(self):
+        from kernal_library.thermostatic_loop import reference
+        cfg = self._settings()
+        inputs = {"settings": cfg, "initial_temperature": 22.0}
+        result = water.thermal(inputs, {})
+        result["thermal"]["temperature_c"][25] = 65.0
+        result["signal"]["voltage_v"][25] = 65.0 * cfg["volts_per_deg_c"]
+        self.assertFalse(water.check(result, {"stage":"thermal"}))
+        self.assertFalse(reference.check(result, {"inputs": inputs,
+            "reference":{"stage":"thermal", "cp_j_kg_k":4180}}))
+        with self.assertRaisesRegex(ValueError, "liquid water"):
+            water.thermal(dict(inputs, settings=dict(cfg,pressure_pa=2000)), {})
+
     def test_slow_sensor_sampling_and_type_roles_fail(self):
         slow = water.thermal(
             {"settings": self._settings("slow-sampling.json"), "initial_temperature": 22.0}, {}

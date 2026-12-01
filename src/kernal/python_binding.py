@@ -2,6 +2,7 @@
 
 import builtins
 import json
+from inspect import Parameter, signature
 from contextlib import redirect_stdout
 from importlib import metadata
 import platform
@@ -22,7 +23,7 @@ def validate_sources(store, realization):
         store.read(ref)
 
 
-def call(store, source_ref, name, inputs, parameters, binding=None):
+def call(store, source_ref, name, inputs, parameters, binding=None, *, action_key=None):
     """Execute local relative imports from this invocation's pinned bytes."""
     binding = binding or {}
     if binding.get("python", platform.python_version()) != platform.python_version():
@@ -75,7 +76,14 @@ def call(store, source_ref, name, inputs, parameters, binding=None):
         sys.modules[package_name] = package
         with redirect_stdout(sys.stderr):
             entry = load("__entry__", source_ref)
-            return getattr(entry, name)(inputs, parameters)
+            function = getattr(entry, name)
+            if action_key is not None:
+                params = signature(function).parameters
+                if "action_key" in params or any(
+                    p.kind == Parameter.VAR_KEYWORD for p in params.values()
+                ):
+                    return function(inputs, parameters, action_key=action_key)
+            return function(inputs, parameters)
     finally:
         for module in modules.values():
             sys.modules.pop(module.__name__, None)
@@ -104,6 +112,8 @@ def checker_entry(store, ref):
                 "type": "python",
                 "function": function,
                 "modules": definition.get("modules", {}),
+                "dependencies": definition.get("dependencies", {}),
+                "packages": definition.get("packages", {}),
             }
             validate_sources(store, {"executor_digest": source, "binding": binding})
             return source, function, evidence, binding

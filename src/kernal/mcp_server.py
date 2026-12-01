@@ -1,4 +1,4 @@
-"""The seven local commands over the MCP stdio transport."""
+"""The local engineering commands over the MCP stdio transport."""
 
 import argparse
 import asyncio
@@ -41,13 +41,13 @@ async def serve(workspace):
 
 
 DESCRIPTIONS = {
+    "plan": "Plan a project or a component use, validate definitions, revise a goal or freeze a component plan.",
+    "resume": "Continue a project or component execution after supplying a step, independent evidence or additional budget.",
     "discover": "Use describe with an empty payload to browse categories. Search Components by query or output_type, or use terms to resolve vocabulary identifiers in a fixed language and snapshot.",
-    "check": "Validate a Goal, Component, or vocabulary package, import a selected local RDF source, plan typed outputs, qualify a pinned Package suite, or change a Goal.",
-    "freeze": "Pin a checked plan, snapshot and execution budget.",
-    "run": "Start a frozen plan or continue an execution.",
+    "run": "Run an engineering project from its directory, or execute a frozen component call.",
     "submit": "Import a local file with a typed output port and its vocabulary context, or deliver material to a waiting step.",
     "inspect": "Inspect a report, gap, execution status, trace, verdict, qualification, impact, usage or artifact.",
-    "register": "Publish a Component or a vocabulary/engineering Package, or record a lifecycle event or a scoped counterexample disposition.",
+    "register": "Publish a Component, qualify or publish a vocabulary/engineering Package, or record a lifecycle event or a scoped counterexample disposition.",
 }
 
 

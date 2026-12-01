@@ -25,7 +25,7 @@ class LocalProtocolTests(unittest.TestCase):
             message["mode"] = mode
         if projection:
             message["projection"] = projection
-        if key or action in {"submit", "register", "freeze", "run"}:
+        if key or action in {"run", "resume", "submit", "register"} or mode in {"freeze", "change"}:
             message["request_key"] = digest(key or message)
         return dispatch(self.workspace, message, self.base)
 
@@ -70,7 +70,7 @@ class LocalProtocolTests(unittest.TestCase):
                 }
             ],
         }
-        approved = self.result("check", {"component": draft}, mode="validate")["component"]
+        approved = self.result("plan", {"component": draft}, mode="validate")["component"]
         old = self.result("discover", {}, mode="describe")["registry_key"]
         first = self.result("register", {"component": approved}, mode="component", key="publish")
         self.assertEqual(
@@ -104,18 +104,19 @@ class LocalProtocolTests(unittest.TestCase):
             "outputs": [port],
             "acceptance": [dict(checked, evidence_kind="test", min_grade=2)],
         }
-        standard = self.result("check", {"goal": goal}, mode="plan")
+        standard = self.result("plan", {"goal": goal}, mode="component")
         self.assertEqual(standard["status"], "blocked")
         self.assertIn("guarantee_shortfall", [gap["kind"] for gap in standard["gaps"]])
-        report = self.result("check", {"goal": goal, "exploratory": True}, mode="plan")
+        report = self.result("plan", {"goal": goal, "exploratory": True}, mode="component")
         self.assertEqual(report["purpose"], "exploratory")
         frozen = self.result(
-            "freeze",
+            "plan",
             {
                 "plan_ref": report["plan_ref"],
                 "report_ref": report["report_ref"],
                 "budget": {"expansions": 10, "wall_ms": 5000},
             },
+            mode="freeze",
         )
         job = self.result("run", {"frozen_plan_ref": frozen["frozen_plan_ref"]})
         status = self.result("inspect", job, projection="status")
@@ -138,7 +139,7 @@ class LocalProtocolTests(unittest.TestCase):
         source = {"name": "calibration", "direction": "out", "type": TYPE + "voltmeter"}
         upload = self.result("submit", {"file": file.name, "port": source})
         payload = {"goal": goal, "material_refs": [upload["artifact_ref"]], "exploratory": True}
-        report = self.result("check", payload, mode="plan", options={"default_report_budget": 32768})
+        report = self.result("plan", payload, mode="component", options={"default_report_budget": 32768})
         self.assertEqual(report["status"], "partial")
         self.assertIn("missing_material", [gap["kind"] for gap in report["gaps"]])
         (reason,) = report["alternative_rejections"]
@@ -156,7 +157,7 @@ class LocalProtocolTests(unittest.TestCase):
             encode({k: v for k, v in report.items() if k != "alternative_rejections"})
         )
         summary = self.result(
-            "check", payload, mode="plan", options={"default_report_budget": compact_bytes}
+            "plan", payload, mode="component", options={"default_report_budget": compact_bytes}
         )
         self.assertNotIn("alternative_rejections", summary)
         self.assertTrue(summary["more_details"])
@@ -165,7 +166,7 @@ class LocalProtocolTests(unittest.TestCase):
         )
         self.assertEqual(report, detailed)
 
-        strict = self.result("check", dict(payload, component=provider), mode="plan")
+        strict = self.result("plan", dict(payload, component=provider), mode="component")
         self.assertEqual(strict["status"], "blocked")
         self.assertNotIn("alternative_rejections", strict)
         fixed = self.result(
@@ -173,7 +174,7 @@ class LocalProtocolTests(unittest.TestCase):
             {"file": file.name, "port": dict(source, type="urn:noema:type:sensor_calibration")},
         )
         resolved = self.result(
-            "check", {"goal": goal, "material_refs": [fixed["artifact_ref"]], "exploratory": True}, mode="plan"
+            "plan", {"goal": goal, "material_refs": [fixed["artifact_ref"]], "exploratory": True}, mode="component"
         )
         self.assertIn(resolved["status"], {"planned", "partial"})
         self.assertNotIn("alternative_rejections", resolved)
@@ -206,11 +207,11 @@ class LocalProtocolTests(unittest.TestCase):
             ],
         }
         partial = self.result(
-            "check", {"goal": goal, "budget": {"expansions": 1, "wall_ms": 5000}}, mode="plan"
+            "plan", {"goal": goal, "budget": {"expansions": 1, "wall_ms": 5000}}, mode="component"
         )
         self.assertEqual(partial["status"], "unknown")
         full = self.result(
-            "check",
+            "plan",
             {
                 "report_ref": partial["report_ref"],
                 "delta": {
@@ -218,7 +219,7 @@ class LocalProtocolTests(unittest.TestCase):
                     "additional_budget": {"expansions": 200, "wall_ms": 5000},
                 },
             },
-            mode="plan",
+            mode="component",
         )
         self.assertEqual(full["gaps"][0]["kind"], "missing_capability")
         gap = self.result(
@@ -230,30 +231,31 @@ class LocalProtocolTests(unittest.TestCase):
         self.assertIn("error", self.call("submit", {"file": "no-file", "port": goal["outputs"][0]}))
         self.assertIn(
             "error",
-            self.call("check", {"goal": goal, "method_refs": [digest("unknown")]}, mode="plan"),
+            self.call("plan", {"goal": goal, "method_refs": [digest("unknown")]}, mode="component"),
         )
 
     def test_budget_extension_resumes_committed_nodes_once(self):
         goal = json.loads(
             (Path(__file__).resolve().parents[1] / "examples/science/misra1a.goal.json").read_text()
         )
-        report = self.result("check", {"goal": goal, "exploratory": True}, mode="plan")
+        report = self.result("plan", {"goal": goal, "exploratory": True}, mode="component")
         frozen = self.result(
-            "freeze",
+            "plan",
             {
                 "plan_ref": report["plan_ref"],
                 "report_ref": report["report_ref"],
                 "budget": {"expansions": 1, "wall_ms": 5000},
             },
+            mode="freeze",
         )
         job = self.result("run", {"frozen_plan_ref": frozen["frozen_plan_ref"]})
         paused = self.result("inspect", job, projection="status")
         self.assertEqual(paused["stop_reason"], "budget_exhausted")
         resume = dict(**job, additional_budget={"expansions": 4, "wall_ms": 5000})
-        self.assertEqual(job, self.result("run", resume, key="resume"))
+        self.assertEqual(job, self.result("resume", resume, key="resume"))
         after = self.result("inspect", job, projection="status")
         self.assertEqual(after["status"], "succeeded")
-        self.assertEqual(job, self.result("run", resume, key="resume"))
+        self.assertEqual(job, self.result("resume", resume, key="resume"))
         self.assertEqual(after, self.result("inspect", job, projection="status"))
 
     def test_edit_one_call_in_project_without_changing_catalog(self):
@@ -262,7 +264,7 @@ class LocalProtocolTests(unittest.TestCase):
                 Path(__file__).resolve().parents[1] / "examples/science/cartpole.goal.json"
             ).read_text()
         )
-        first = self.result("check", {"goal": goal, "exploratory": True}, mode="plan")
+        first = self.result("plan", {"goal": goal, "exploratory": True}, mode="component")
         full = self.result("inspect", {"report_ref": first["report_ref"]}, projection="report")
         root = self.result("discover", {"ref": full["cards"][0]["ref"]}, mode="describe")[
             "component"
@@ -278,7 +280,7 @@ class LocalProtocolTests(unittest.TestCase):
             title="Project calibration",
         )
         edited = self.result(
-            "check",
+            "plan",
             {
                 "report_ref": first["report_ref"],
                 "exploratory": True,
@@ -288,17 +290,18 @@ class LocalProtocolTests(unittest.TestCase):
                     "component": replacement,
                 },
             },
-            mode="plan",
+            mode="component",
         )
         self.assertEqual(edited["scope"]["registry_key"], first["scope"]["registry_key"])
         self.assertNotEqual(edited["plan_ref"], first["plan_ref"])
         frozen = self.result(
-            "freeze",
+            "plan",
             {
                 "report_ref": edited["report_ref"],
                 "plan_ref": edited["plan_ref"],
                 "budget": {"expansions": 30, "wall_ms": 5000},
             },
+            mode="freeze",
         )
         run = self.result("run", {"frozen_plan_ref": frozen["frozen_plan_ref"]})
         trace = self.result(
@@ -316,17 +319,18 @@ class LocalProtocolTests(unittest.TestCase):
         )
         goal["target"] = "The sensor on a real vehicle is calibrated"
         goal["acceptance"][0]["evidence_kind"] = "empirical"
-        report = self.result("check", {"goal": goal}, mode="plan")
+        report = self.result("plan", {"goal": goal}, mode="component")
         if report["status"] == "blocked":
             self.assertEqual(report["gaps"][0]["kind"], "guarantee_shortfall")
             return
         frozen = self.result(
-            "freeze",
+            "plan",
             {
                 "report_ref": report["report_ref"],
                 "plan_ref": report["plan_ref"],
                 "budget": {"expansions": 10, "wall_ms": 5000},
             },
+            mode="freeze",
         )
         run = self.result("run", {"frozen_plan_ref": frozen["frozen_plan_ref"]})
         self.assertNotEqual(self.result("inspect", run, projection="status")["status"], "succeeded")
@@ -347,7 +351,7 @@ class LocalProtocolTests(unittest.TestCase):
             id="ncap://personal.lab/model/broken",
             provenance={"ref": digest("missing file")},
         )
-        err = self.call("check", {"component": draft}, mode="validate")
+        err = self.call("plan", {"component": draft}, mode="validate")
         self.assertEqual(err["error"]["code"], "reference_unavailable")
         self.assertEqual(
             self.result(

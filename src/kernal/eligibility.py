@@ -2,7 +2,7 @@
 
 from importlib.resources import files
 from . import qualification_scope, semantics
-from .environment import runtime_environment
+from .environment import runtime_environment, dependency_manifest
 from .store import Problem, digest
 
 
@@ -16,6 +16,10 @@ def epoch(store):
                 "eligibility_rules": store.blob(
                     files("kernal").joinpath("eligibility.py").read_bytes()
                 ),
+                "coverage_rules": store.blob(files("kernal").joinpath("coverage.py").read_bytes()),
+                "measurement_rules": store.blob(
+                    files("kernal").joinpath("measurement.py").read_bytes()
+                ),
                 "scope_rules": store.blob(
                     files("kernal").joinpath("qualification_scope.py").read_bytes()
                 ),
@@ -25,6 +29,75 @@ def epoch(store):
             }
         )
     return store._qualification_epoch
+
+
+def evidence_event(store, kind, ref):
+    store.db.execute("INSERT OR IGNORE INTO governance_events(kind,ref) VALUES(?,?)", (kind, ref))
+    return store.db.execute(
+        "SELECT seq FROM governance_events WHERE kind=? AND ref=?", (kind, ref)
+    ).fetchone()[0]
+
+
+def current_basis(store, record):
+    if record["epoch_ref"] != epoch(store):
+        return False
+    if "dependency_ref" not in record:
+        return True
+    return record["dependency_ref"] == store.put(
+        dependency_manifest(
+            store, record["component_ref"], record["realization_id"], record.get("checker_ref")
+        )
+    )
+
+
+def record_counterexamples(store, node, inputs, judgments, purpose):
+    """Record definite failures from completed executions in the qualification evidence index."""
+    if purpose not in {"normal", "exploratory"}:
+        return
+    for judgment in judgments:
+        if judgment["verdict"] != "fail":
+            continue
+        claim = store.get(judgment["claim_ref"])
+        if claim["phase"] not in {"post", "goal", "system"}:
+            continue
+        predicate = claim["predicate"]
+        actual_axis = judgment["axis"]
+        if predicate.get("axis", actual_axis) != actual_axis:
+            continue
+        component_ref, realization = node["component_ref"], node["realization_id"]
+        record = {
+            "kind": "execution_counterexample",
+            "component_ref": component_ref,
+            "realization_id": realization,
+            "execution_ref": claim["execution_ref"],
+            "execution_judgment_ref": judgment["judgment_ref"],
+            "assurance_ref": judgment["judgment_ref"],
+            "qualification_ref": None,
+            "package_ref": None,
+            "case_id": None,
+            "axis": actual_axis,
+            "target": "realization",
+            "claims": [
+                dict(
+                    predicate, min_grade=judgment["grade"], evidence_kind=judgment["evidence_kind"]
+                )
+            ],
+            "checker_ref": predicate["check_ref"],
+            "epoch_ref": epoch(store),
+            "dependency_ref": store.put(
+                dependency_manifest(store, component_ref, realization, predicate["check_ref"])
+            ),
+            "scope": {"inputs": dict(inputs)},
+            "material_refs": list(inputs.values()),
+            "positive": False,
+            "verdict": "fail",
+        }
+        ref = store.put(record)
+        seq = evidence_event(store, "execution_counterexample", ref)
+        store.db.execute(
+            "INSERT OR IGNORE INTO qualification_observations VALUES(?,?,?,?,?,?)",
+            (ref, seq, claim["execution_ref"], component_ref, realization, "realization"),
+        )
 
 
 def claim_key(claim):
@@ -119,15 +192,34 @@ def _at_inputs(store, required, dispositions, observations, materials):
             claim_key(c)
             for c in record["claims"]
             if claim_key(c) in required
+            and record.get("axis", "verification")
+            == required[claim_key(c)].get("axis", record.get("axis", "verification"))
             and c.get("min_grade", 0) >= required[claim_key(c)].get("min_grade", 0)
             and c.get("evidence_kind")
             == required[claim_key(c)].get("evidence_kind", c.get("evidence_kind"))
         }
         if not matches or not qualification_scope.contains(store, record["scope"], relevant_scope):
             continue
-        if record["epoch_ref"] != epoch(store):
+        if not current_basis(store, record):
             stale.append(ref)
             continue
+        if record["verdict"] == "pass" and record["positive"]:
+            revoked = []
+            for failed_ref, failure in observations:
+                if failure["verdict"] != "fail" or failure.get("axis") != record.get("axis"):
+                    continue
+                if not matches & {claim_key(c) for c in failure["claims"]}:
+                    continue
+                overlap = qualification_scope.intersection(store, record["scope"], failure["scope"])
+                if (
+                    overlap is not None
+                    and current_basis(store, failure)
+                    and not _disposed(store, failed_ref, overlap, dispositions)
+                ):
+                    revoked.append(failed_ref)
+            if revoked:
+                counterexamples.extend(revoked)
+                continue
         if record["verdict"] == "fail" and not _disposed(store, ref, relevant_scope, dispositions):
             counterexamples.append(ref)
         elif (
@@ -147,7 +239,7 @@ def _at_inputs(store, required, dispositions, observations, materials):
     return {
         "status": status,
         "evidence_refs": evidence,
-        "counterexamples": counterexamples,
+        "counterexamples": sorted(set(counterexamples)),
         "stale_refs": stale,
         "uncovered_claims": [required[key] for key in required if key not in supported],
     }

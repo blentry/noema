@@ -321,7 +321,7 @@ def _report_scoped(store, payload, options, qualification_realization):
                 card(store, store.get(root["component_ref"]), "Matches the requested output")
             )
         if report["status"] in {"planned", "partial"}:
-            report["next_actions"].append("freeze")
+            report["next_actions"].append("plan.freeze")
     if outcome.get("connections"):
         report["connections"] = outcome["connections"]
     if gaps:

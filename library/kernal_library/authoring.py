@@ -69,7 +69,7 @@ class Author:
         license="LicenseRef-Local",
         conversion=False,
     ):
-        effects = {"data": ["read"], "bound": ["exec"], "composite": ["read", "exec"]}
+        effects = {"data": ["read"], "bound": ["pure"], "composite": ["read"]}
         draft = {
             "schema": "noema.component/3",
             "id": identifier,
@@ -166,7 +166,7 @@ class Author:
                 "target": fixture["target"],
                 "axis": fixture["axis"],
                 "material_refs": list(inputs.values()),
-                "scope": {"inputs": inputs},
+                "scope": {"values" if component.get("conversion") else "inputs": inputs},
                 "checker_ref": expected_checker,
                 "oracle_ref": reference,
                 "goal": goal,

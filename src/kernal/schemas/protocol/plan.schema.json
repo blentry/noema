@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://noema.local/schemas/protocol/check.schema.json",
-  "title": "Noema check requests and responses",
+  "$id": "https://noema.local/schemas/protocol/plan.schema.json",
+  "title": "Noema plan requests and responses",
   "oneOf": [
     {
       "$ref": "#/$defs/request"
@@ -17,13 +17,43 @@
           "type": "object",
           "properties": {
             "action": {
-              "const": "check"
-            },
-            "mode": {
-              "const": "validate"
+              "const": "plan"
             },
             "payload": {
-              "$ref": "#/$defs/validate_payload"
+              "$ref": "#/$defs/freeze_payload"
+            },
+            "request_key": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+            },
+            "request_id": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
+            },
+            "mode": {
+              "const": "freeze"
+            }
+          },
+          "required": [
+            "action",
+            "payload",
+            "request_key",
+            "mode"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "plan"
+            },
+            "mode": {
+              "const": "change"
+            },
+            "payload": {
+              "$ref": "#/$defs/change_payload"
+            },
+            "request_key": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
             },
             "request_id": {
               "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
@@ -32,7 +62,8 @@
           "required": [
             "action",
             "mode",
-            "payload"
+            "payload",
+            "request_key"
           ],
           "additionalProperties": false
         },
@@ -40,13 +71,13 @@
           "type": "object",
           "properties": {
             "action": {
-              "const": "check"
-            },
-            "mode": {
               "const": "plan"
             },
+            "mode": {
+              "const": "component"
+            },
             "payload": {
-              "$ref": "#/$defs/plan_payload"
+              "$ref": "#/$defs/component_payload"
             },
             "request_id": {
               "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
@@ -78,16 +109,13 @@
           "type": "object",
           "properties": {
             "action": {
-              "const": "check"
+              "const": "plan"
             },
             "mode": {
-              "const": "change"
+              "const": "validate"
             },
             "payload": {
-              "$ref": "#/$defs/change_payload"
-            },
-            "request_key": {
-              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+              "$ref": "#/$defs/validate_payload"
             },
             "request_id": {
               "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
@@ -96,8 +124,7 @@
           "required": [
             "action",
             "mode",
-            "payload",
-            "request_key"
+            "payload"
           ],
           "additionalProperties": false
         },
@@ -105,26 +132,18 @@
           "type": "object",
           "properties": {
             "action": {
-              "const": "check"
-            },
-            "mode": {
-              "const": "qualify"
+              "const": "plan"
             },
             "payload": {
-              "$ref": "#/$defs/qualify_payload"
+              "$ref": "#/$defs/payload"
             },
             "request_id": {
               "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
-            },
-            "request_key": {
-              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
             }
           },
           "required": [
             "action",
-            "mode",
-            "payload",
-            "request_key"
+            "payload"
           ],
           "additionalProperties": false
         }
@@ -136,39 +155,19 @@
           "type": "object",
           "properties": {
             "action": {
-              "const": "check"
-            },
-            "mode": {
-              "const": "validate"
-            },
-            "result": {
-              "$ref": "#/$defs/validate_result"
-            }
-          },
-          "required": [
-            "action",
-            "mode",
-            "result"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "action": {
-              "const": "check"
-            },
-            "mode": {
               "const": "plan"
             },
             "result": {
-              "$ref": "#/$defs/plan_result"
+              "$ref": "#/$defs/freeze_result"
+            },
+            "mode": {
+              "const": "freeze"
             }
           },
           "required": [
             "action",
-            "mode",
-            "result"
+            "result",
+            "mode"
           ],
           "additionalProperties": false
         },
@@ -176,7 +175,7 @@
           "type": "object",
           "properties": {
             "action": {
-              "const": "check"
+              "const": "plan"
             },
             "mode": {
               "const": "change"
@@ -196,13 +195,13 @@
           "type": "object",
           "properties": {
             "action": {
-              "const": "check"
+              "const": "plan"
             },
             "mode": {
-              "const": "qualify"
+              "const": "component"
             },
             "result": {
-              "$ref": "#/$defs/qualify_result"
+              "$ref": "#/$defs/component_result"
             }
           },
           "required": [
@@ -211,8 +210,60 @@
             "result"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "plan"
+            },
+            "mode": {
+              "const": "validate"
+            },
+            "result": {
+              "$ref": "#/$defs/validate_result"
+            }
+          },
+          "required": [
+            "action",
+            "mode",
+            "result"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "plan"
+            },
+            "result": {
+              "$ref": "#/$defs/result"
+            }
+          },
+          "required": [
+            "action",
+            "result"
+          ],
+          "additionalProperties": false
         }
       ]
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "additionalProperties": false
+    },
+    "result": {
+      "$ref": "https://noema.local/schemas/project.schema.json#/$defs/result"
     },
     "validate_payload": {
       "oneOf": [
@@ -306,88 +357,7 @@
         }
       ]
     },
-    "validate_result": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "goal_ref": {
-              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
-            },
-            "normalized_goal": {
-              "$ref": "https://noema.local/schemas/goal.schema.json"
-            },
-            "status": {
-              "enum": [
-                "ready",
-                "needs_information"
-              ]
-            },
-            "diagnostics": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "path": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "message": {
-                    "type": "string",
-                    "minLength": 1
-                  }
-                },
-                "required": [
-                  "path",
-                  "message"
-                ],
-                "additionalProperties": false
-              }
-            }
-          },
-          "required": [
-            "goal_ref",
-            "normalized_goal",
-            "status",
-            "diagnostics"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "component": {
-              "$ref": "https://noema.local/schemas/noema.component/3"
-            },
-            "component_ref": {
-              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
-            }
-          },
-          "required": [
-            "component",
-            "component_ref"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "package": {
-              "$ref": "https://noema.local/schemas/noema.package/3"
-            },
-            "package_ref": {
-              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
-            }
-          },
-          "required": [
-            "package",
-            "package_ref"
-          ],
-          "additionalProperties": false
-        }
-      ]
-    },
-    "plan_payload": {
+    "component_payload": {
       "oneOf": [
         {
           "type": "object",
@@ -521,9 +491,6 @@
         }
       ]
     },
-    "plan_result": {
-      "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/report"
-    },
     "change_payload": {
       "type": "object",
       "properties": {
@@ -545,6 +512,110 @@
       ],
       "additionalProperties": false
     },
+    "freeze_payload": {
+      "type": "object",
+      "properties": {
+        "report_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "plan_ref": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+        },
+        "budget": {
+          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/budget"
+        }
+      },
+      "required": [
+        "report_ref",
+        "plan_ref",
+        "budget"
+      ],
+      "additionalProperties": false
+    },
+    "validate_result": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "goal_ref": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+            },
+            "normalized_goal": {
+              "$ref": "https://noema.local/schemas/goal.schema.json"
+            },
+            "status": {
+              "enum": [
+                "ready",
+                "needs_information"
+              ]
+            },
+            "diagnostics": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "message": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "path",
+                  "message"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "goal_ref",
+            "normalized_goal",
+            "status",
+            "diagnostics"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "$ref": "https://noema.local/schemas/noema.component/3"
+            },
+            "component_ref": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+            }
+          },
+          "required": [
+            "component",
+            "component_ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "package": {
+              "$ref": "https://noema.local/schemas/noema.package/3"
+            },
+            "package_ref": {
+              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
+            }
+          },
+          "required": [
+            "package",
+            "package_ref"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "component_result": {
+      "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/report"
+    },
     "change_result": {
       "type": "object",
       "properties": {
@@ -565,82 +636,38 @@
       ],
       "additionalProperties": false
     },
-    "qualify_payload": {
-      "oneOf": [
-        {
-          "type": "object",
-          "properties": {
-            "package_ref": {
-              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
-            }
-          },
-          "required": [
-            "package_ref"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "qualification_ref": {
-              "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
-            }
-          },
-          "required": [
-            "qualification_ref"
-          ],
-          "additionalProperties": false
-        }
-      ]
-    },
-    "qualify_result": {
+    "freeze_result": {
       "type": "object",
       "properties": {
-        "qualification_ref": {
+        "frozen_plan_ref": {
           "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
         },
-        "package_ref": {
+        "goal_ref": {
           "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
-        },
-        "status": {
-          "type": "string",
-          "minLength": 1
-        },
-        "cases": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
         },
         "registry_key": {
           "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
         },
-        "epoch_ref": {
-          "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
-        },
-        "environment_matches": {
-          "type": "boolean"
-        },
-        "event_seq": {
-          "type": "integer"
-        },
-        "counterexamples": {
+        "handoff_steps": {
           "type": "array",
           "items": {
-            "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/ref"
-          }
+            "$ref": "https://noema.local/schemas/protocol.schema.json#/$defs/identifier"
+          },
+          "uniqueItems": true
         },
-        "coverage": {
+        "purpose": {
           "enum": [
-            "realizations",
-            "end_to_end"
+            "normal",
+            "exploratory",
+            "qualification"
           ]
         }
       },
       "required": [
-        "package_ref",
-        "status",
-        "cases"
+        "frozen_plan_ref",
+        "goal_ref",
+        "registry_key",
+        "handoff_steps"
       ],
       "additionalProperties": false
     }

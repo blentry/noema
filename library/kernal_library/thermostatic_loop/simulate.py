@@ -17,6 +17,10 @@ FLUID = "IF97::Water"
 
 
 def _enthalpy(temp_c, pressure_pa):
+    from CoolProp.CoolProp import PhaseSI
+
+    if PhaseSI("T", temp_c + 273.15, "P", pressure_pa, FLUID) not in {"liquid", "supercritical_liquid"}:
+        raise ValueError("The thermal model requires liquid water")
     return PropsSI("Hmass", "T", temp_c + 273.15, "P", pressure_pa, FLUID)
 
 
@@ -200,6 +204,24 @@ def _energy_residual(plant):
     return math.fsum(plant["heater_j"]) - math.fsum(plant["ambient_loss_j"]) - stored
 
 
+def _thermal_steps_valid(plant):
+    cfg = plant["settings"]
+    dt = cfg["period_s"]
+    ts = plant["temperature_c"]
+    times = plant["time_s"]
+    if len(ts) != len(times) or times != [i * dt for i in range(len(times))]:
+        return False
+    hs = [_enthalpy(t, cfg["pressure_pa"]) for t in ts]
+    for i, (state, heat, loss) in enumerate(zip(plant["heater_on"], plant["heater_j"],
+                                                 plant["ambient_loss_j"], strict=True)):
+        expected_loss = cfg["loss_w_per_k"] * (ts[i] - cfg["ambient_c"]) * dt
+        if (heat != (cfg["heater_w"] * dt if state else 0)
+                or not math.isclose(loss, expected_loss, abs_tol=1e-8)
+                or abs(cfg["water_mass_kg"] * (hs[i+1] - hs[i]) - heat + loss) >= 0.005):
+            return False
+    return len(plant["heater_on"]) == len(times) - 1
+
+
 def _chem_errors(ions):
     mass_error = max(
         abs(ions[name] - initial) for name, initial in ions["input_mol_per_kg"].items()
@@ -274,7 +296,7 @@ def check(values, parameters):
     if stage == "thermal":
         plant, signal = values["thermal"], values["signal"]
         return (
-            abs(_energy_residual(plant)) < 0.005
+            _thermal_steps_valid(plant) and abs(_energy_residual(plant)) < 0.005
             and plant["time_s"] == signal["time_s"]
             and len(plant["heater_on"]) == len(plant["time_s"]) - 1
         )

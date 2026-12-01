@@ -636,6 +636,7 @@ def plan(
     chosen=None,
     assess=None,
     allow_unqualified=False,
+    excluded_component_refs=(),
 ):
     """Return the best checked root and actionable gaps in a single snapshot."""
     validate("goal", goal)
@@ -659,7 +660,13 @@ def plan(
     materials = materials or {}
     semantic_facts = tuple(semantic_facts)
     search = _Budget(budget or {}, assess, allow_unqualified)
-    catalog = dict(catalog)
+    excluded_component_refs = set(excluded_component_refs)
+    catalog = {
+        key: entry
+        for key, entry in catalog.items()
+        if not excluded_component_refs
+        or digest(published_definition(entry)) not in excluded_component_refs
+    }
     material_sources = search.material_sources
     for material in materials.values():
         if isinstance(material, dict):
@@ -667,6 +674,12 @@ def plan(
             if source:
                 catalog[source["id"], source["version"]] = source
                 material_sources[id(source)] = material["artifact_ref"]
+    if (
+        component is not None
+        and excluded_component_refs
+        and digest(published_definition(component)) in excluded_component_refs
+    ):
+        raise PlanError("environment", "The supplied root is excluded from this search")
     if component is not None and component["status"] != "draft":
         registered = catalog.get((component["id"], component["version"]))
         if registered is None or registered["status"] == "withdrawn":
@@ -753,7 +766,7 @@ def plan(
             ):
                 continue
             try:
-                supports(c, goal, facts=semantic_facts)
+                assignment = supports(c, goal, facts=semantic_facts, tick=search.tick)
                 route = _supply(
                     c,
                     catalog,
@@ -784,12 +797,10 @@ def plan(
                         ),
                     ),
                 )
+                root["goal_outputs"] = assignment
+                outputs = by_name(c["interface"]["outputs"], "name")
                 for required in goal["outputs"]:
-                    output = next(
-                        p
-                        for p in c["interface"]["outputs"]
-                        if compatible(p, required, facts=semantic_facts)
-                    )
+                    output = outputs[assignment[required["name"]]]
                     connections.append(
                         _connection(
                             "root." + output["name"],
