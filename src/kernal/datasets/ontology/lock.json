@@ -1,0 +1,129 @@
+{
+  "noema_core_version": "1.0.0",
+  "noema_modules": [
+    {
+      "id": "noema-core",
+      "version": "1.0.0",
+      "file": "noema-core.ttl",
+      "format": "turtle",
+      "graph": "urn:noema:ontology:noema-core:1.0.0",
+      "sha256": "041cc2eacf0fdc6d3f43074194f9f1c1871654c588abe6770725dd57d04519fc",
+      "source": "Noema project ontology"
+    },
+    {
+      "id": "noema-shapes",
+      "version": "1.0.0",
+      "file": "shapes.ttl",
+      "format": "turtle",
+      "graph": "urn:noema:shapes:1.0.0",
+      "sha256": "403b914a9fcaf3cb39c42d848026289334184fa4cf42fc5aa59fbaf271354c8f",
+      "source": "Noema project shapes"
+    }
+  ],
+  "modules": [
+    {
+      "id": "bfo",
+      "version": "2020",
+      "file": "bfo-2020.owl",
+      "format": "rdf-xml",
+      "graph": "urn:noema:ontology:bfo:2020",
+      "sha256": "cb7e646388f77eb76e534371c0c703452df461d986378edd4a1e884024318329",
+      "source": "https://github.com/BFO-ontology/BFO-2020/blob/9029787b007ac8ac4afa735134db4b9574eda746/21838-2/owl/bfo-2020.owl",
+      "license": "CC-BY-4.0",
+      "ontology_iri": "http://purl.obolibrary.org/obo/bfo.owl",
+      "version_iri": "http://purl.obolibrary.org/obo/bfo/2020/bfo.owl",
+      "imports": []
+    },
+    {
+      "id": "iao",
+      "version": "2022-11-07",
+      "file": "iao.owl",
+      "format": "rdf-xml",
+      "graph": "urn:noema:ontology:iao:2022-11-07",
+      "sha256": "0f2155ff11a9ee31df406edf1bce9b0651c460b1a7dbcdfeb3a45f67db1d9207",
+      "source": "https://github.com/information-artifact-ontology/IAO/blob/0269e68f3e685c512716439caeb2f3ccdf4646d9/iao.owl",
+      "license": "CC-BY-4.0",
+      "ontology_iri": "http://purl.obolibrary.org/obo/iao.owl",
+      "version_iri": "http://purl.obolibrary.org/obo/iao/2022-11-07/iao.owl",
+      "imports": []
+    },
+    {
+      "id": "iof-core",
+      "version": "202603",
+      "file": "iof-core-202603.rdf",
+      "format": "rdf-xml",
+      "graph": "urn:noema:ontology:iof-core:202603",
+      "sha256": "bdd9271a6ed190e6c0ac8a01d2728ccd517ad33913c436b3882679dfcf94cfde",
+      "source": "https://github.com/iofoundry/ontology/blob/0c5af080dba16489db1b5c7a432a34222524c6e9/core/Core.rdf",
+      "license": "MIT",
+      "ontology_iri": "https://spec.industrialontologies.org/ontology/core/Core/",
+      "version_iri": "https://spec.industrialontologies.org/ontology/202603/core/Core/",
+      "imports": [
+        "http://purl.obolibrary.org/obo/bfo/2020/bfo.owl",
+        "https://spec.industrialontologies.org/ontology/202603/core/meta/AnnotationVocabulary/"
+      ]
+    },
+    {
+      "id": "iof-annotation-vocabulary",
+      "version": "202603",
+      "file": "iof-annotation-vocabulary-202603.rdf",
+      "format": "rdf-xml",
+      "graph": "urn:noema:ontology:iof-annotation-vocabulary:202603",
+      "sha256": "26342082a23e629ea27777543b2e400fcd4feee8d6be22dedc72969917b01c00",
+      "source": "https://github.com/iofoundry/ontology/blob/0c5af080dba16489db1b5c7a432a34222524c6e9/core/meta/AnnotationVocabulary.rdf",
+      "license": "MIT",
+      "ontology_iri": "https://spec.industrialontologies.org/ontology/core/meta/AnnotationVocabulary/",
+      "version_iri": "https://spec.industrialontologies.org/ontology/202603/core/meta/AnnotationVocabulary/",
+      "imports": []
+    },
+    {
+      "id": "prov-o",
+      "version": "2013-04-30",
+      "file": "prov-o.owl",
+      "format": "rdf-xml",
+      "graph": "urn:noema:ontology:prov-o:2013-04-30",
+      "sha256": "02a4d7409ee3e1f697a04e4980d8d208a847cc7fa5180ca0d187540abb66919f",
+      "source": "https://www.w3.org/ns/prov-o.owl",
+      "license": "W3C-Software-and-Document-License",
+      "ontology_iri": "http://www.w3.org/ns/prov-o#",
+      "version_iri": "http://www.w3.org/ns/prov-o-20130430",
+      "imports": []
+    },
+    {
+      "id": "qudt-selected",
+      "version": "3.5.4",
+      "file": "../semantic/qudt-selected.ttl",
+      "format": "turtle",
+      "graph": "urn:noema:ontology:qudt:3.5.4",
+      "sha256": "961b476727fe7b0a7c9ecefd4226b74b8cbb5f931cf4fd859b92f14889c73344",
+      "source": "https://github.com/qudt/qudt-public-repo/tree/91870e1e281e5ce048e019eb5871832f2ee69f1d",
+      "license": "CC-BY-4.0"
+    },
+    {
+      "id": "ucum",
+      "version": "2.2",
+      "file": "ucum-2.2-ucum-essence.xml",
+      "format": "ucum-xml",
+      "graph": "urn:noema:ontology:ucum:2.2",
+      "sha256": "dfccea1b5dc284245ebae97edd1dc03c45864da4e87df55bc9851797b4fd0b61",
+      "source": "https://github.com/ucum-org/ucum/tree/d060c6d3dfe3b0deb196c190b8024d95385e0b92",
+      "license": "UCUM-2.2-license"
+    }
+  ],
+  "adapter_standards": [
+    {
+      "id": "sysml-v2",
+      "version": "2.0",
+      "source": "https://www.omg.org/spec/SysML/20250201/"
+    },
+    {
+      "id": "kerML",
+      "version": "1.0",
+      "source": "https://www.omg.org/spec/KerML/20250201/"
+    }
+  ],
+  "optional_interoperability_vocabularies": [
+    "OWL-Time",
+    "P-Plan"
+  ]
+}
