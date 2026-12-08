@@ -1,37 +1,16 @@
-# 02 Goal、Component、Execution 与 Judgment
+# 工作区里保存什么
 
-## 对象
+把命名图想成一页有永久页码的记录。页码是图 IRI，页内每条事实都有主语、关系和对象。例如“这个组件提供质量读数”属于组件修订图，“这次读取使用了哪份文件”属于执行图。相同的组件 IRI 可以出现在多页中；要重现一次选择，需要同时知道组件和修订图。
 
-| 对象 | 定义 | 存放 |
-|---|---|---|
-| 项目 | 一个工程目录，含 project.json、材料、步骤源码、验收与参考文件。 | `noema.project/2` |
-| 项目运行 | 一次项目尝试的持久记录，聚合候选路线、固定依赖、产物、判断与预算。 | `project_ref`、SQLite 和内容库 |
-| 采集与派生 | 采集标识关联同次实验的材料，分区描述预先划定的数据集，派生关系指向已用输入。 | `acquisition_id`、`partition`、`derived_from` |
-| 动作回执 | 一次外部动作的意图、结果或待补观测。 | 按动作身份持久化 |
-| 交付与修订 | 一组选定的调用、产物和固定依赖，以及当前适用的验收声明。 | `delivery_ref`、`revision_ref` |
-| Goal | 目标、产物、验收、约束和父目标引用。 | goal 命名空间 |
-| Component | 统一的可组合对象，包含 interface、contract、effects、realization 和发布状态。 | `noema.component/3` |
-| Method | Goal 模式到子目标的搜索规则。 | methods 命名空间 |
-| Package | 固定词汇依赖、组件引用和对应验收。词汇 Package 可独立登记。 | package 命名空间 |
-| Snapshot | 某一时刻的 Component 版本、摘要及生命周期集合。 | 库快照 |
-| Execution | 一次 Component 调用的实际输入、子调用、输出、资源和状态。 | 追加账本 |
-| Judgment | 对某条 Claim 的检查结论，引用 Execution、证据、检查器和范围。 | 追加账本 |
-| Gap | 当前 Goal 下尚未满足的输入、接口、保证、预算或环境条件。 | 报告与账本 |
+| 存放位置 | 怎样找到 | 能回答的问题 |
+| --- | --- | --- |
+| 发布图 | 作者指定图 IRI；登记图记录用途和规范化摘要 | 发布了哪个目标、知识、本体或模型版本？ |
+| 固定本体及形状图 | 安装包中的模块清单给出图名、文件和 SHA-256 | 这批分类公理和发布检查来自哪里？ |
+| 推理结果、前提与推导图 | 分类返回的 `result_ref`、`evidence_graph`、`reasoning_graph` | 用了哪些图，补出了哪些类型？ |
+| 计划图 | `plan_graph` 同时标识计划根节点和命名图 | 比过哪些候选，选了哪条路线，依赖哪些图？ |
+| 执行图 | 调用方提供的 `execution` IRI | 哪一步用了什么、产生什么？从哪个检查点继续？ |
+| 原始字节 | 图内 `urn:noema:blob:sha256:…`，文件接口接收 `sha256:…` | 能否逐字节取回源码、输入、输出或独立参考？ |
 
-## Component 结构
+工作区目录中的 `dataset/` 保存 Oxigraph 数据集，`objects/` 按 SHA-256 保存原始字节。图摘要使用 RDFC-1.0 规范化后的四元组，包含图身份。字节摘要直接对文件计算，因此给文件加一个换行也会改变引用。工作区首次使用时装入固定本体、发行库中的 JSON-LD 修订和它们引用的文件。[工作区实现](../../src/kernal/graph_workspace.py) · [发行库读取器](../../library/kernal_library/catalog.py)
 
-一个组件有一个概念 ID 和版本。对外接口说明需要什么、产生什么；契约给出前置条件和输出承诺。端口概念按绝对 IRI 引用，组件固定解释其引用所需的词汇包摘要。每个实现使用自己的局部 ID。组合图中的每次调用也有独立的 `call_id`，同一个子组件可以出现多次。[正式 Schema](../../src/kernal/schemas/component.schema.json)
-
-`data` realization 只能提供有类型资料和来源字节。`bound` realization 绑定工具、代码或查询。`composite` realization 固定子 Component 引用、边、参数和局部约束。一个 Component 版本可以有多个 realization。
-
-## 契约推出
-
-composite Component 的父级 interface、contract 和 effects 由子 Component 契约、typed edges、资源规则和系统级约束检查推出。作者声明的根约束必须能被检查器验证。任何不能推出的承诺都保留为 Gap。
-
-## 生命周期
-
-`draft → published → deprecated → withdrawn`。草案能参与当前项目检查。登记后的实现可以被检索。资格记录决定它能否用于当前用途。deprecated Component 可被固定版本引用并显示警告。withdrawn Component 保留历史 Execution 的可读性，禁止新绑定。
-
-## 版本和拆分
-
-概念 ID 表示同一 Component。拆分内部实现时发布新版本，并固定新的子引用和契约摘要。旧 Execution、Judgment 和 Snapshot 继续引用旧版本。子 Component 失效时，父版本保持可读，但不能发布或执行新的调用。
+发布一次只接受一张非空、有绝对 IRI 的图。相同图、相同内容、相同用途可以重复提交；同一图名换内容会被拒绝。发布组件新版本时沿用组件 IRI、换修订图 IRI，并更新版本值。同一组件同一版本不能占用两张知识图。原始材料也能单独发布为知识图。[发布与摘要](../../src/kernal/graph_workspace.py) · [作者示例](03-library-authoring-retrieval.md)

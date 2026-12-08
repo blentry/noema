@@ -1,0 +1,767 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "@vocab": "https://w3id.org/noema/",
+    "n": "https://w3id.org/noema/",
+    "prov": "http://www.w3.org/ns/prov#",
+    "skos": "http://www.w3.org/2004/02/skos/core#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "owl": "http://www.w3.org/2002/07/owl#",
+    "qudt": "http://qudt.org/schema/qudt/",
+    "dct": "http://purl.org/dc/terms/"
+  },
+  "@id": "ncap://workbench.local/water/thermal/version/1.0.0",
+  "@graph": [
+    {
+      "@id": "ncap://workbench.local/water/thermal",
+      "@type": "Component",
+      "version": "1.0.0",
+      "rdfs:label": "Thermostatic circulating water and mineral saturation / thermal",
+      "rdfs:comment": "Thermostatic circulating water and mineral saturation / thermal",
+      "prov:wasDerivedFrom": {
+        "@id": "urn:noema:blob:sha256:41090e04185bc87d5a13b2dc2dfda962bedba1525b2bacd1c9b93ad7eb159879"
+      },
+      "license": "LicenseRef-Local",
+      "status": "published",
+      "effect": [
+        "exec"
+      ],
+      "category": [
+        {
+          "@id": "urn:noema:category:water"
+        }
+      ],
+      "requires": [
+        {
+          "@id": "urn:noema:type:water_loop_settings"
+        },
+        {
+          "@id": "urn:noema:type:temperature"
+        }
+      ],
+      "provides": [
+        {
+          "@id": "urn:noema:type:voltage_series"
+        },
+        {
+          "@id": "urn:noema:type:water_thermal_trajectory"
+        }
+      ],
+      "scope": {
+        "@id": "ncap://workbench.local/water/thermal/version/1.0.0#scope"
+      },
+      "contract": {
+        "@id": "ncap://workbench.local/water/thermal/version/1.0.0#contract"
+      },
+      "evidence": [
+        {
+          "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal"
+        }
+      ],
+      "usesGraph": [
+        {
+          "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+        },
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ],
+      "inputPort": [
+        {
+          "@id": "ncap://workbench.local/water/thermal/version/1.0.0#in/settings",
+          "@type": "Port",
+          "portName": "settings",
+          "concept": {
+            "@id": "urn:noema:type:water_loop_settings"
+          },
+          "direction": "in",
+          "field": [
+            {
+              "@id": "ncap://workbench.local/water/thermal/version/1.0.0#in/settings/field/%2Fambient_c",
+              "@type": "Field",
+              "pointer": "/ambient_c",
+              "role": "point",
+              "valueType": "number",
+              "unitCode": "Cel",
+              "hasUnit": {
+                "@id": "urn:noema:unit:Cel"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Temperature"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/water/thermal/version/1.0.0#in/settings/field/%2Fcapacitance_f",
+              "@type": "Field",
+              "pointer": "/capacitance_f",
+              "valueType": "number",
+              "unitCode": "F",
+              "hasUnit": {
+                "@id": "urn:noema:unit:F"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Capacitance"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/water/thermal/version/1.0.0#in/settings/field/%2Fdeadband_k",
+              "@type": "Field",
+              "pointer": "/deadband_k",
+              "role": "difference",
+              "valueType": "number",
+              "unitCode": "K",
+              "hasUnit": {
+                "@id": "urn:noema:unit:K"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/TemperatureDifference"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/water/thermal/version/1.0.0#in/settings/field/%2Fduration_s",
+              "@type": "Field",
+              "pointer": "/duration_s",
+              "valueType": "number",
+              "unitCode": "s",
+              "hasUnit": {
+                "@id": "urn:noema:unit:s"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Time"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/water/thermal/version/1.0.0#in/settings/field/%2Fheater_w",
+              "@type": "Field",
+              "pointer": "/heater_w",
+              "valueType": "number",
+              "unitCode": "W",
+              "hasUnit": {
+                "@id": "urn:noema:unit:W"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Power"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/water/thermal/version/1.0.0#in/settings/field/%2Fperiod_s",
+              "@type": "Field",
+              "pointer": "/period_s",
+              "valueType": "number",
+              "unitCode": "s",
+              "hasUnit": {
+                "@id": "urn:noema:unit:s"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Time"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/water/thermal/version/1.0.0#in/settings/field/%2Fpressure_pa",
+              "@type": "Field",
+              "pointer": "/pressure_pa",
+              "valueType": "integer",
+              "unitCode": "Pa",
+              "hasUnit": {
+                "@id": "urn:noema:unit:Pa"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Pressure"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/water/thermal/version/1.0.0#in/settings/field/%2Fresistance_ohm",
+              "@type": "Field",
+              "pointer": "/resistance_ohm",
+              "valueType": "number",
+              "unitCode": "Ohm",
+              "hasUnit": {
+                "@id": "urn:noema:unit:Ohm"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Resistance"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/water/thermal/version/1.0.0#in/settings/field/%2Fsettle_after_s",
+              "@type": "Field",
+              "pointer": "/settle_after_s",
+              "valueType": "number",
+              "unitCode": "s",
+              "hasUnit": {
+                "@id": "urn:noema:unit:s"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Time"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/water/thermal/version/1.0.0#in/settings/field/%2Ftarget_c",
+              "@type": "Field",
+              "pointer": "/target_c",
+              "role": "point",
+              "valueType": "number",
+              "unitCode": "Cel",
+              "hasUnit": {
+                "@id": "urn:noema:unit:Cel"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Temperature"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/water/thermal/version/1.0.0#in/settings/field/%2Fwater_mass_kg",
+              "@type": "Field",
+              "pointer": "/water_mass_kg",
+              "valueType": "number",
+              "unitCode": "kg",
+              "hasUnit": {
+                "@id": "urn:noema:unit:kg"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Mass"
+              }
+            }
+          ]
+        },
+        {
+          "@id": "ncap://workbench.local/water/thermal/version/1.0.0#in/initial_temperature",
+          "@type": "Port",
+          "portName": "initial_temperature",
+          "concept": {
+            "@id": "urn:noema:type:temperature"
+          },
+          "direction": "in",
+          "role": "point",
+          "unitCode": "Cel",
+          "hasUnit": {
+            "@id": "urn:noema:unit:Cel"
+          },
+          "quantityKind": {
+            "@id": "http://qudt.org/vocab/quantitykind/Temperature"
+          },
+          "subjectInstance": {
+            "@id": "urn:noema:instance:loop-water-sample"
+          }
+        }
+      ],
+      "outputPort": [
+        {
+          "@id": "ncap://workbench.local/water/thermal/version/1.0.0#out/signal",
+          "@type": "Port",
+          "portName": "signal",
+          "concept": {
+            "@id": "urn:noema:type:voltage_series"
+          },
+          "direction": "out"
+        },
+        {
+          "@id": "ncap://workbench.local/water/thermal/version/1.0.0#out/thermal",
+          "@type": "Port",
+          "portName": "thermal",
+          "concept": {
+            "@id": "urn:noema:type:water_thermal_trajectory"
+          },
+          "direction": "out"
+        }
+      ],
+      "publicationCheck": [
+        {
+          "@id": "ncap://workbench.local/water/thermal/version/1.0.0#publication",
+          "@type": "PublicationCheck",
+          "verdict": "pass",
+          "checkedScope": "typed interface, contract composition and source availability",
+          "prov:wasDerivedFrom": {
+            "@id": "urn:noema:blob:sha256:8d7cee40b44a51349dbe6d2edb3fec4fc6db54a80645d293320a7f62d4c12998"
+          }
+        }
+      ],
+      "entry": {
+        "@id": "ncap://workbench.local/water/thermal/version/1.0.0#entry"
+      },
+      "requiresCheck": {
+        "@id": "ncap://workbench.local/water/thermal/version/1.0.0#check"
+      }
+    },
+    {
+      "@id": "ncap://workbench.local/water/thermal/version/1.0.0#scope",
+      "@type": "Scope",
+      "version": "1.0.0",
+      "caseScope": [
+        {
+          "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/scope"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://workbench.local/water/thermal/version/1.0.0#contract",
+      "@type": "Contract",
+      "version": "1.0.0",
+      "postcondition": [
+        {
+          "@id": "ncap://workbench.local/water/thermal/version/1.0.0#contract/post/0",
+          "@type": "Claim",
+          "predicate": {
+            "@id": "urn:noema:check:sha256:41090e04185bc87d5a13b2dc2dfda962bedba1525b2bacd1c9b93ad7eb159879"
+          },
+          "checker": {
+            "@id": "ncap://workbench.local/water/thermal/version/1.0.0#contract/post/0/binding",
+            "@type": "PythonChecker",
+            "source": {
+              "@id": "urn:noema:blob:sha256:41090e04185bc87d5a13b2dc2dfda962bedba1525b2bacd1c9b93ad7eb159879"
+            },
+            "function": "check"
+          },
+          "hasParameter": [
+            {
+              "@id": "ncap://workbench.local/water/thermal/version/1.0.0#contract/post/0/parameter/stage",
+              "@type": "Parameter",
+              "key": "stage",
+              "value": "thermal"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal",
+      "@type": "QualificationCase",
+      "identifier": "thermal",
+      "version": "1.0.0",
+      "component": {
+        "@id": "ncap://workbench.local/water/thermal"
+      },
+      "usesGraph": {
+        "@id": "ncap://workbench.local/water/thermal/version/1.0.0"
+      },
+      "package": {
+        "@id": "urn:noema:workbench:water"
+      },
+      "target": "realization",
+      "realization": "python",
+      "axis": "verification",
+      "scope": {
+        "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/scope",
+        "@type": "FixedMaterialScope",
+        "version": "1.0.0",
+        "material": [
+          {
+            "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/input/initial_temperature",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:af1a0910efe1eeabddc95a716d94714502db76dad02f4995e1a4feca3d5a7d17"
+            },
+            "mediaType": "application/json",
+            "byteLength": 5,
+            "port": {
+              "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/input/initial_temperature/port",
+              "@type": "Port",
+              "portName": "initial_temperature",
+              "concept": {
+                "@id": "urn:noema:type:temperature"
+              },
+              "direction": "out",
+              "role": "point",
+              "unitCode": "Cel",
+              "hasUnit": {
+                "@id": "urn:noema:unit:Cel"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Temperature"
+              },
+              "subjectInstance": {
+                "@id": "urn:noema:instance:loop-water-sample"
+              }
+            },
+            "usesGraph": [
+              {
+                "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+              },
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          },
+          {
+            "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/input/settings",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:ee3cfa8299a27c074cc03503aab252cf966e8609f3143cf355cb5355732992fd"
+            },
+            "mediaType": "application/json",
+            "byteLength": 293,
+            "port": {
+              "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/input/settings/port",
+              "@type": "Port",
+              "portName": "settings",
+              "concept": {
+                "@id": "urn:noema:type:water_loop_settings"
+              },
+              "direction": "out",
+              "field": [
+                {
+                  "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/input/settings/port/field/%2Fambient_c",
+                  "@type": "Field",
+                  "pointer": "/ambient_c",
+                  "role": "point",
+                  "valueType": "number",
+                  "unitCode": "Cel",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:Cel"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Temperature"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/input/settings/port/field/%2Fcapacitance_f",
+                  "@type": "Field",
+                  "pointer": "/capacitance_f",
+                  "valueType": "number",
+                  "unitCode": "F",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:F"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Capacitance"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/input/settings/port/field/%2Fdeadband_k",
+                  "@type": "Field",
+                  "pointer": "/deadband_k",
+                  "role": "difference",
+                  "valueType": "number",
+                  "unitCode": "K",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:K"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/TemperatureDifference"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/input/settings/port/field/%2Fduration_s",
+                  "@type": "Field",
+                  "pointer": "/duration_s",
+                  "valueType": "number",
+                  "unitCode": "s",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:s"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Time"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/input/settings/port/field/%2Fheater_w",
+                  "@type": "Field",
+                  "pointer": "/heater_w",
+                  "valueType": "number",
+                  "unitCode": "W",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:W"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Power"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/input/settings/port/field/%2Fperiod_s",
+                  "@type": "Field",
+                  "pointer": "/period_s",
+                  "valueType": "number",
+                  "unitCode": "s",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:s"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Time"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/input/settings/port/field/%2Fpressure_pa",
+                  "@type": "Field",
+                  "pointer": "/pressure_pa",
+                  "valueType": "integer",
+                  "unitCode": "Pa",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:Pa"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Pressure"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/input/settings/port/field/%2Fresistance_ohm",
+                  "@type": "Field",
+                  "pointer": "/resistance_ohm",
+                  "valueType": "number",
+                  "unitCode": "Ohm",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:Ohm"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Resistance"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/input/settings/port/field/%2Fsettle_after_s",
+                  "@type": "Field",
+                  "pointer": "/settle_after_s",
+                  "valueType": "number",
+                  "unitCode": "s",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:s"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Time"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/input/settings/port/field/%2Ftarget_c",
+                  "@type": "Field",
+                  "pointer": "/target_c",
+                  "role": "point",
+                  "valueType": "number",
+                  "unitCode": "Cel",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:Cel"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Temperature"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/input/settings/port/field/%2Fwater_mass_kg",
+                  "@type": "Field",
+                  "pointer": "/water_mass_kg",
+                  "valueType": "number",
+                  "unitCode": "kg",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:kg"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Mass"
+                  }
+                }
+              ]
+            },
+            "usesGraph": [
+              {
+                "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+              },
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          }
+        ]
+      },
+      "goal": {
+        "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/goal",
+        "@type": "QualificationGoal",
+        "rdfs:label": "Thermostatic circulating water and mineral saturation / thermal",
+        "provides": [
+          {
+            "@id": "urn:noema:type:voltage_series"
+          },
+          {
+            "@id": "urn:noema:type:water_thermal_trajectory"
+          }
+        ],
+        "outputPort": [
+          {
+            "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/goal/out/signal",
+            "@type": "Port",
+            "portName": "signal",
+            "concept": {
+              "@id": "urn:noema:type:voltage_series"
+            },
+            "direction": "out"
+          },
+          {
+            "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/goal/out/thermal",
+            "@type": "Port",
+            "portName": "thermal",
+            "concept": {
+              "@id": "urn:noema:type:water_thermal_trajectory"
+            },
+            "direction": "out"
+          }
+        ],
+        "acceptance": [
+          {
+            "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/goal/claim/0",
+            "@type": "Claim",
+            "predicate": {
+              "@id": "urn:noema:check:sha256:41090e04185bc87d5a13b2dc2dfda962bedba1525b2bacd1c9b93ad7eb159879"
+            },
+            "checker": {
+              "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/goal/claim/0/binding",
+              "@type": "PythonChecker",
+              "source": {
+                "@id": "urn:noema:blob:sha256:41090e04185bc87d5a13b2dc2dfda962bedba1525b2bacd1c9b93ad7eb159879"
+              },
+              "function": "check"
+            },
+            "hasParameter": [
+              {
+                "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/goal/claim/0/parameter/stage",
+                "@type": "Parameter",
+                "key": "stage",
+                "value": "thermal"
+              }
+            ],
+            "evidenceKind": "test",
+            "minGrade": 2
+          }
+        ],
+        "requires": [
+          {
+            "@id": "urn:noema:type:voltage_series"
+          },
+          {
+            "@id": "urn:noema:type:water_thermal_trajectory"
+          }
+        ],
+        "available": [
+          {
+            "@id": "urn:noema:type:temperature"
+          },
+          {
+            "@id": "urn:noema:type:water_loop_settings"
+          }
+        ],
+        "availablePort": [
+          {
+            "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/input/initial_temperature/port"
+          },
+          {
+            "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/input/settings/port"
+          }
+        ],
+        "scope": {
+          "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/scope"
+        }
+      },
+      "checker": {
+        "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/checker",
+        "@type": "PythonChecker",
+        "source": {
+          "@id": "urn:noema:blob:sha256:0fb797605cb9ade06e00d93d8c2e31e7f40d786affc2f78a8f6740c52ca6fb1a"
+        },
+        "function": "check"
+      },
+      "oracle": {
+        "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/oracle",
+        "@type": "Material",
+        "source": {
+          "@id": "urn:noema:blob:sha256:af681e0f7042eda4a53aba3cda0cf09b894fc555323a80ee9dc5f915ea924fb2"
+        },
+        "mediaType": "application/json",
+        "byteLength": 36,
+        "port": {
+          "@id": "urn:noema:workbench:water:version:1.0.0#case/thermal/oracle/port",
+          "@type": "Port",
+          "portName": "reference",
+          "concept": {
+            "@id": "urn:noema:type:qualification_reference"
+          },
+          "direction": "out"
+        },
+        "usesGraph": [
+          {
+            "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+          }
+        ]
+      },
+      "expectedOutcome": "pass"
+    },
+    {
+      "@id": "ncap://workbench.local/water/thermal/version/1.0.0#entry",
+      "@type": "Bound",
+      "realization": "python",
+      "input": [
+        {
+          "@id": "ncap://workbench.local/water/thermal/version/1.0.0#entry/input/settings",
+          "@type": "PortBinding",
+          "portName": "settings",
+          "dataKey": "settings"
+        },
+        {
+          "@id": "ncap://workbench.local/water/thermal/version/1.0.0#entry/input/initial_temperature",
+          "@type": "PortBinding",
+          "portName": "initial_temperature",
+          "dataKey": "initial_temperature"
+        }
+      ],
+      "output": [
+        {
+          "@id": "ncap://workbench.local/water/thermal/version/1.0.0#entry/output/signal",
+          "@type": "PortBinding",
+          "portName": "signal",
+          "dataKey": "signal"
+        },
+        {
+          "@id": "ncap://workbench.local/water/thermal/version/1.0.0#entry/output/thermal",
+          "@type": "PortBinding",
+          "portName": "thermal",
+          "dataKey": "thermal"
+        }
+      ],
+      "next": {
+        "@id": "ncap://workbench.local/water/thermal/version/1.0.0#check"
+      },
+      "source": {
+        "@id": "urn:noema:blob:sha256:41090e04185bc87d5a13b2dc2dfda962bedba1525b2bacd1c9b93ad7eb159879"
+      },
+      "function": "thermal",
+      "replay": "idempotent",
+      "requiredDistribution": [
+        "CoolProp",
+        "scipy"
+      ]
+    },
+    {
+      "@id": "ncap://workbench.local/water/thermal/version/1.0.0#check",
+      "@type": "Check",
+      "claim": {
+        "@id": "ncap://workbench.local/water/thermal/version/1.0.0#contract/post/0"
+      },
+      "next": {
+        "@id": "ncap://workbench.local/water/thermal/version/1.0.0#final"
+      },
+      "input": [
+        {
+          "@id": "ncap://workbench.local/water/thermal/version/1.0.0#check/input/signal",
+          "@type": "PortBinding",
+          "portName": "signal",
+          "dataKey": "signal"
+        },
+        {
+          "@id": "ncap://workbench.local/water/thermal/version/1.0.0#check/input/thermal",
+          "@type": "PortBinding",
+          "portName": "thermal",
+          "dataKey": "thermal"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://workbench.local/water/thermal/version/1.0.0#final",
+      "@type": "Final"
+    },
+    {
+      "@id": "ncap://workbench.local/water/thermal/version/1.0.0",
+      "@type": "LibraryRevision",
+      "usesGraph": [
+        {
+          "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+        },
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ]
+    }
+  ]
+}

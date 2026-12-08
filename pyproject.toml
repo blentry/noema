@@ -4,13 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kernal"
-version = "0.2.0"
+version = "0.3.0"
 description = "Noema local Component library and execution engine"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "cvc5==1.4.2",
     "jsonschema>=4.23,<5",
     "mcp>=1.12,<2",
+    "owlready2==0.51",
+    "pyoxigraph==0.5.13",
+    "pyshacl[oxigraph]==0.40.2",
     "rdflib>=7.1,<8",
     "scipy==1.18.1",
     "sympy==1.14.0",
@@ -26,7 +29,7 @@ namespaces = false
 include = ["kernal*"]
 
 [tool.setuptools.package-data]
-kernal = ["schemas/*.json", "schemas/protocol/*.json", "datasets/semantic/*"]
+kernal = ["datasets/semantic/*", "datasets/ontology/*"]
 
 [dependency-groups]
 dev = ["ruff>=0.12,<1", "import-linter>=2,<3"]
@@ -47,8 +50,8 @@ root_packages = ["kernal", "kernal_library"]
 [[tool.importlinter.contracts]]
 name = "Vocabulary and planning do not invoke the application or execution"
 type = "forbidden"
-source_modules = ["kernal.vocabulary", "kernal.semantics", "kernal.composition", "kernal.planner"]
-forbidden_modules = ["kernal.api", "kernal.execution", "kernal.cli", "kernal.mcp_server"]
+source_modules = ["kernal.route", "kernal.ontology", "kernal.reasoning", "kernal.sysml"]
+forbidden_modules = ["kernal.api", "kernal.workflow", "kernal.cli", "kernal.mcp_server"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
@@ -57,10 +60,10 @@ type = "independence"
 modules = ["kernal.cli", "kernal.mcp_server"]
 
 [[tool.importlinter.contracts]]
-name = "Planning, execution and eligibility do not dispatch public requests or run qualifications"
+name = "Local execution and qualification are independent of transports"
 type = "forbidden"
-source_modules = ["kernal.reports", "kernal.execution", "kernal.eligibility"]
-forbidden_modules = ["kernal.api", "kernal.qualification", "kernal.workspace"]
+source_modules = ["kernal.workflow", "kernal.assessment"]
+forbidden_modules = ["kernal.api", "kernal.cli", "kernal.mcp_server"]
 allow_indirect_imports = true
 
 [tool.ruff.lint]

@@ -1,192 +1,316 @@
-"""Governance queries distinguish component references, runs and distinct project uses."""
+"""Each published revision and the plans that use it remain independently inspectable."""
 
-from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 from tempfile import TemporaryDirectory
 import unittest
 
-from kernal import governance_views, semantics
-from kernal.contracts import validate
-from kernal.discovery import discover
-from kernal.store import Problem, Store, digest
-from kernal.registration import prepare_component, publish_component, register_package
-from kernal.vocabulary import Context
+from pyoxigraph import Literal, NamedNode, Quad, RdfFormat, Store
 
-CATEGORY = "urn:view-test:category:"
-TYPE = "urn:view-test:type:sample"
+from kernal.governance import disposition, impact, unavailable
+from kernal.graph_workspace import KIND, REGISTRY, jsonld, publish
+from kernal.rdf import NOEMA
+from kernal.workflow import run
+from tests.vocabulary_fixtures import BASE, ProtocolCase, component, document
 
 
-def category(name, *parents):
-    return {"id": CATEGORY + name, "kind": "category", "label": name, "definition": name,
-            "parents": [CATEGORY + p for p in parents]}
+class GovernanceViewsTests(ProtocolCase):
+    def test_new_revision_preserves_old_plan_and_discovery_returns_both_pins(self):
+        v1 = self.publish(self.constant_component("meter", 1))
+        goal = self.goal()
+        plan = self.result("plan", goal=goal)["plan_graph"]
+        v2 = self.publish(self.constant_component("meter", 2, version="2"))
+        self.assertNotEqual(v1["digest"], v2["digest"])
+        cards = self.result("discover", output=BASE + "Report")["candidates"]
+        self.assertEqual(
+            {(c["graph"], tuple(c["version"])) for c in cards},
+            {(v1["graph"], ("1",)), (v2["graph"], ("2",))},
+        )
+        self.assertEqual(self.result("plan", goal=goal)["status"], "selection_required")
+        execution = self.result("run", plan=plan, execution=BASE + "run")
+        self.assertEqual(
+            (execution["status"], execution["data"][BASE + "Report"]), ("completed", 1)
+        )
+        self.assertTrue(self.ask(BASE + "run", f"?run n:usesGraph <{v1['graph']}> ."))
+        self.assertFalse(self.ask(BASE + "run", f"?run n:usesGraph <{v2['graph']}> ."))
+        duplicate = document(
+            BASE + "duplicate",
+            ":meter a n:Component ; n:scope :bench ; n:contract :contract ; n:version '1' .",
+        )
+        self.assertIn("error", self.request("publish", kind="knowledge", document=duplicate))
+        self.assertNotIn(BASE + "duplicate", self.result("inspect")["graphs"])
 
-
-def vocabulary(terms, version="1.0.0", dependencies=()):
-    return {"schema": "noema.package/3", "id": "urn:view-test:vocab", "version": version,
-            "dependencies": list(dependencies), "vocabulary": {"terms": terms}}
-
-
-class GovernanceViewsTests(unittest.TestCase):
-    def setUp(self):
-        self.temp = TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.store = Store(Path(self.temp.name))
-        self.addCleanup(self.store.close)
-        self.vocab = register_package(self.store, vocabulary([
-            category("mechanics"), category("chemistry"), category("measurement", "mechanics", "chemistry"),
-            {"id": TYPE, "kind": "artifact_type", "label": "Sample", "definition": "A sample reading",
-             "encoding": "json"},
-        ]))
-        self.source = self.store.blob(b"def run(inputs,parameters): return {'out': 1}")
-        self.port = {"type": TYPE, "direction": "out", "name": "out"}
-        self.post = {"check_ref": "urn:noema:check:output.present"}
-
-    def publish(self, name, components=(), categories=(), alternate=False):
-        if not components:
-            impl = {"kind": "bound", "id": "first", "binding": {"type": "python", "function": "run"},
-                    "executor_digest": self.source}
-        else:
-            from kernal.composition import pin
-
-            impl = {"kind": "composite", "id": "assembly",
-                    "children": [pin(self.store.get(ref), call_id, chosen)
-                                 for call_id, ref, chosen in components],
-                    "edges": [{"from": f"{components[0][0]}.out", "to": "$out.out", "reason": "unify"}]}
-        draft = {
-            "schema": "noema.component/3", "id": f"ncap://view.test/suite/{name}",
-            "version": "1.0.0", "title": name, "summary": name, "status": "draft",
-            "effects": ["pure"], "categories": list(categories), "vocabulary_refs": [self.vocab],
-            "provenance": {"ref": self.source}, "license": "MIT",
-            "interface": {"inputs": [], "outputs": [self.port]},
-            "contract": {"pre": [], "post": [self.post]}, "realizations": [impl],
+        decision = {
+            "graph": v1["graph"],
+            "state": "withdrawn",
+            "reason": "Uncertain calibration",
+            "request": BASE + "withdraw-v1",
         }
-        if alternate:
-            draft["realizations"].append(dict(impl, id="second"))
-        return publish_component(self.store, prepare_component(self.store, draft))
+        receipt = self.result("disposition", **decision)
+        report = self.result("impact", graph=v1["graph"])
+        self.assertEqual(report["events"], [receipt])
+        self.assertIn(plan, report["plans"])
+        self.assertEqual(report["executions"], [BASE + "run"])
+        self.assertTrue(
+            self.ask(BASE + "run", f"?run n:executesPlan <{plan}> ; n:status 'completed' .")
+        )
+        self.assertIn("error", self.request("run", plan=plan, execution=BASE + "fresh"))
+        replacement = self.result("plan", goal=goal)
+        self.assertEqual(replacement["status"], "ready")
+        self.assertEqual(replacement["candidates"][0]["steps"][0]["graph"], v2["graph"])
+        self.result(
+            "disposition",
+            **{
+                **decision,
+                "state": "active",
+                "reason": "Calibrated",
+                "request": BASE + "restore-v1",
+            },
+        )
+        self.assertEqual(self.result("disposition", **decision), receipt)
+        fresh = self.result("run", plan=plan, execution=BASE + "fresh")
+        self.assertEqual(fresh["data"][BASE + "Report"], 1)
 
-    def test_category_has_multiple_parents_and_does_not_grant_assignment(self):
-        context = Context(self.store)
-        self.assertEqual(context.category_ancestors([CATEGORY + "measurement"]),
-                         {CATEGORY + "measurement", CATEGORY + "mechanics", CATEGORY + "chemistry"})
-        self.assertFalse(context.relation(CATEGORY + "measurement", CATEGORY + "mechanics", "category"))
-        with self.assertRaises(Problem):
-            register_package(self.store, vocabulary([category("a", "b"), category("b", "a")], "2.0.0"))
-        with self.assertRaises(Problem):
-            register_package(self.store, vocabulary([category("a", "unknown")], "3.0.0"))
-        with self.assertRaises(Problem):
-            self.publish("bad", categories=[TYPE])
-        component = self.publish("measurement", categories=[CATEGORY + "measurement"])
-        snapshot = self.store.snapshot()
-        with semantics.use(self.store, snapshot):
-            page = discover(self.store, "list", {"category": CATEGORY + "mechanics"}, 3)
-            self.assertEqual([c["ref"] for c in page["cards"]], [component])
-            self.assertEqual(page["cards"][0]["qualification"]["package_refs"], [])
-            self.assertEqual(page["cards"][0]["qualification"]["status"], "unqualified")
-            page = discover(self.store, "list", {"category": CATEGORY + "chemistry", "qualified_only": True}, 3)
-            self.assertEqual(page["cards"], [])
-            page = discover(self.store, "describe", {"category": CATEGORY + "chemistry"}, 10)
-            self.assertEqual(page["categories"][0]["id"], CATEGORY + "measurement")
-
-    def test_lifecycle_and_recursive_impact_paths(self):
-        shared = self.publish("shared", alternate=True)
-        parent = self.publish("loop", [("instrument", shared, "first")])
-        self.publish("other_implementation", [("instrument", shared, "second")])
-        root = self.publish("lab", [("water", parent, "assembly"), ("run_again", parent, "assembly")])
-        case = {"schema": "noema.package/3", "pins": [
-            {"id": self.store.get(root)["id"], "version": "1.0.0", "digest": root}
-        ]}
-        package_ref = self.store.put(case)
-        self.store.db.execute("INSERT INTO packages VALUES(?)", (package_ref,))
-        old = self.store.snapshot()
-        payload = {"component_ref": shared, "status": "withdrawn", "scope": {},
-                   "reason": "Incorrect calibration."}
-        with self.assertRaises(Problem):
-            governance_views.lifecycle(self.store, dict(payload, evidence_refs=[digest("missing")]))
-        self.assertEqual(self.store.status(self.store.get(shared)["id"], "1.0.0"), "published")
-        event_ref = governance_views.lifecycle(self.store, payload)
-        report = governance_views.impact(self.store, {"component_ref": shared, "realization_id": "first"})
-        validate("protocol", {"action":"inspect", "projection":"impact", "result":report}, "response")
-        validate("protocol", {
-            "action": "inspect", "projection": "usage",
-            "result": governance_views.usage(self.store, {"component_ref": shared}),
-        }, "response")
-        self.assertEqual([e["event_ref"] for e in report["events"]], [event_ref])
-        self.assertEqual(report["events"][0]["previous_status"], "published")
-        self.assertEqual(report["event_seq"], 1)
-        self.assertNotEqual(old, report["registry_key"])
-        self.assertEqual({tuple(p["path"]) for p in report["parents"]}, {
-            ("instrument",), ("water", "instrument"), ("run_again", "instrument")})
-        self.assertEqual({p["package_ref"] for p in report["packages"]}, {package_ref})
-        self.assertEqual(report["reuse"]["package_count"], 0)
-        self.assertEqual(report["reuse"]["affected_package_count"], 1)
-        self.assertEqual(self.store.get(report["impact_ref"])["parents"], report["parents"])
-        with self.assertRaises(Problem):
-            governance_views.lifecycle(self.store, dict(payload, status="deprecated"))
-
-    def test_impact_keeps_project_successes_separate_from_qualification_and_partial_work(self):
-        shared = self.publish("instrument")
-        parent = self.publish("system", [("sensor", shared, "first")])
-        root = {
-            "component_ref": parent, "realization_id": "assembly", "kind": "composite",
-            "children": [{"call_id": "sensor", "component_ref": shared, "realization_id": "first",
-                          "kind": "bound", "children": []}],
-            "inputs": {},
-        }
-        goal_ref = self.store.put({
-            "target": "Measure", "outputs": [self.port], "acceptance": [self.post],
-            "vocabulary_refs": [self.vocab],
-        })
-        jref = self.store.put({"verified": True})
-        for number, (purpose, status) in enumerate([
-            ("normal", "succeeded"), ("normal", "succeeded"),
-            ("qualification", "succeeded"), ("exploratory", "succeeded"),
-            ("normal", "waiting"),
-        ]):
-            plan = self.store.put({
-                "root": root, "goal_ref": goal_ref, "vocabulary_refs": [self.vocab],
-                "project_material_refs": [], "purpose": purpose,
-            })
-            job = digest(["view-test-job", number])
-            state = self.store.put({"status": status, "deliveries": {}})
-            self.store.db.execute("INSERT OR IGNORE INTO frozen_plans VALUES(?)", (plan,))
-            self.store.db.execute("INSERT INTO executions VALUES(?,?,?)", (job, plan, state))
-            if status == "succeeded":
-                record = self.store.put({
-                    "status": status, "realization_id": "first",
-                    "judgments": [{"verdict": "pass", "judgment_ref": jref}],
-                })
-                self.store.db.execute(
-                    "INSERT INTO execution_events(job,step,event,ref) VALUES(?,?,?,?)",
-                    (job, "root/sensor", "finished", record),
-                )
-        report = governance_views.impact(self.store, {"component_ref": shared})
-        self.assertEqual(report["reuse"]["executed_calls"], 2)
-        self.assertEqual(report["reuse"]["distinct_passed_uses"], 1)
-        self.assertEqual(report["reuse"]["root_uses"], [])
-        self.assertEqual(len(report["reuse"]["child_uses"]), 1)
-        self.assertEqual(len(report["executions"]), 5)
-        self.assertEqual(sum(len(p["unfinished_executions"]) for p in report["plans"]), 1)
-
-    def test_use_keys_deduplicate_transport_titles_and_versions_but_keep_objects(self):
-        def key(text, value, object_id, late):
-            port = dict(self.port, subject={"instance": object_id})
-            goal = {"target": text, "outputs": [port], "acceptance": [
-                dict(self.post, min_grade=2, evidence_kind="test")], "vocabulary_refs": [self.vocab]}
-            with semantics.use(self.store, self.store.snapshot()):
-                material_ref = self.store.material(self.store.blob(str(value).encode()), port,
-                                                   "application/json", [self.vocab])
-            frozen = {"goal_ref": self.store.put(goal), "vocabulary_refs": [self.vocab],
-                      "project_material_refs": [] if late else [material_ref], "root": {
-                          "kind": "bound", "children": [],
-                          "inputs": {} if late else {"input": material_ref}}}
-            return governance_views.use_key(
-                self.store, frozen, {"deliveries": {"input": material_ref} if late else {}}
+    def test_publication_preview_reports_a_reusable_component_and_its_evidence(self):
+        old = self.publish(
+            component(
+                "instrument",
+                properties="""
+            :instrument n:evidence :checked ; rdfs:label "Bench instrument" .
+        """,
             )
+        )
+        proposed = component("alternative", properties=":alternative n:requires :Missing .")
+        preview = self.publish(proposed, preview=True)
+        (card,) = preview["reuse_candidates"]
+        self.assertEqual(
+            (card["component"], card["graph"], card["evidence"]),
+            (BASE + "instrument", old["graph"], [BASE + "checked"]),
+        )
+        self.assertEqual(card["witnesses"][0]["path"], [])
+        self.assertNotIn(preview["graph"], self.result("inspect")["graphs"])
 
-        ordinary = key("Find it", 2, "urn:test:one", False)
-        self.assertEqual(ordinary, key("重新描述相同问题", 2, "urn:test:one", True))
-        self.assertNotEqual(ordinary, key("Find it", 2, "urn:test:two", False))
-        self.assertNotEqual(ordinary, key("Find it", 5, "urn:test:one", False))
+
+def release(db, name, pins=()):
+    # All revisions deliberately share the stable identity :sensor.
+    iri = BASE + name
+    declarations = " ".join(f":sensor n:usesGraph <{pin}> ." for pin in pins)
+    graph = document(
+        iri,
+        f"""
+        :sensor a n:Component ; n:scope :lab ; n:contract :spec ; n:version "{name}" .
+        {declarations}
+    """,
+    )
+    return publish(db, jsonld(graph), "knowledge")["graph"]
 
 
-if __name__ == "__main__":
-    unittest.main()
+def load(db, graph, body):
+    db.load(
+        input=f"@prefix n: <{NOEMA}> . @prefix : <{BASE}> . " + body,
+        format=RdfFormat.TURTLE,
+        to_graph=NamedNode(graph),
+    )
+
+
+class DispositionTests(unittest.TestCase):
+    def test_request_replay_after_reactivation_and_database_reopen(self):
+        with TemporaryDirectory() as directory:
+            db = Store(directory)
+            g = release(db, "r1")
+            other = release(db, "r2")
+            original = set(db.quads_for_pattern(None, None, None, NamedNode(g)))
+            request = BASE + "req"
+            reason = 'Misread "K" as "Cel".\nCheck calibration.'
+            quads, first = disposition(db, NamedNode(g), "withdrawn", reason, request)
+            event = NamedNode(first["event"])
+            self.assertEqual({q.graph_name for q in quads}, {event})
+            self.assertEqual(set(quads), set(db.quads_for_pattern(None, None, None, event)))
+            self.assertIn(
+                Quad(event, NamedNode(NOEMA + "request"), NamedNode(request), event), quads
+            )
+            self.assertIn(Quad(event, NamedNode(NOEMA + "reason"), Literal(reason), event), quads)
+            self.assertEqual(first["sequence"], 1)
+            self.assertEqual(unavailable(db), {g})
+            _, active = disposition(db, g, "active", "Calibration verified", BASE + "restore")
+            self.assertEqual(active["sequence"], 2)
+            self.assertEqual(unavailable(db), set())
+            size = len(db)
+            del db
+            db = Store(directory)
+            again, replay = disposition(db, g, "withdrawn", reason, NamedNode(request))
+            self.assertEqual((set(again), replay), (set(quads), first))
+            for graph, state, why in [
+                (g, "active", reason),
+                (other, "withdrawn", reason),
+                (g, "withdrawn", "another reason"),
+            ]:
+                with self.assertRaisesRegex(ValueError, "different arguments"):
+                    disposition(db, graph, state, why, request)
+            report = impact(db, g)
+            self.assertEqual(report["events"], [first, active])
+            self.assertEqual((report["state"], report["unavailable"]), ("active", False))
+            self.assertEqual(original, set(db.quads_for_pattern(None, None, None, NamedNode(g))))
+            self.assertEqual(len(db), size)
+
+    def test_invalid_requests_leave_no_governance_facts(self):
+        db = Store()
+        g = release(db, "valid")
+        ordinary = BASE + "unpublished"
+        load(db, ordinary, ":unpublished n:state n:active .")
+        size = len(db)
+        for args in [
+            (ordinary, "withdrawn", "bad", BASE + "1"),
+            (BASE + "missing", "active", "ok", BASE + "2"),
+            (g, "withdrawn", " ", BASE + "3"),
+            (g, "bogus", "why", BASE + "4"),
+            (g, "active", "why", "relative"),
+        ]:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                disposition(db, *args)
+        self.assertEqual(len(db), size)
+        self.assertEqual(impact(db, g)["events"], [])
+        with self.assertRaisesRegex(ValueError, "Unknown graph"):
+            impact(db, BASE + "missing")
+
+    def test_overlapping_withdrawals_reverse_transitive_pins_across_a_cycle(self):
+        db = Store()
+        leaf, second = release(db, "leaf"), release(db, "second")
+        left = release(db, "left", [leaf, BASE + "assembly"])
+        right = release(db, "right", [leaf, second])
+        assembly = release(db, "assembly", [left, right])
+        another = release(db, "replacement")
+        _, event = disposition(db, leaf, "unavailable", "repair", BASE + "req1")
+        self.assertEqual(unavailable(db), {leaf, left, right, assembly})
+        report = impact(db, leaf)
+        self.assertEqual(report["events"], [event])
+        self.assertEqual(set(report["publications"]), {left, right, assembly})
+        self.assertNotIn(another, report["paths"])
+        self.assertEqual(report["paths"][assembly], [leaf, left, assembly])
+        self.assertEqual(
+            {(e["dependency"], e["user"]) for e in report["edges"]},
+            {(leaf, left), (leaf, right), (left, assembly), (right, assembly), (assembly, left)},
+        )
+        disposition(db, second, "withdrawn", "incorrect reference", BASE + "req2")
+        disposition(db, leaf, "active", "repaired", BASE + "req3")
+        self.assertEqual(unavailable(db), {second, right, assembly, left})
+        self.assertEqual(
+            (impact(db, left)["state"], impact(db, left)["unavailable"]), ("active", True)
+        )
+        disposition(db, second, "active", "corrected", BASE + "req4")
+        self.assertEqual(unavailable(db), set())
+
+    def test_real_executions_remain_inspectable_and_only_selected_pins_count(self):
+        db = Store()
+        part, alternative = release(db, "part"), release(db, "alternative")
+        parent = release(db, "parent", [part])
+        plan, check = BASE + "plan", BASE + "check"
+        load(
+            db,
+            plan,
+            f"""
+            :plan a n:Plan ; n:usesGraph <{parent}> ; n:entry :check ; n:requiresCheck :check ;
+                 n:candidate :chosen, :considered ; n:selected :chosen .
+            :considered n:usesGraph <{alternative}> .
+            :chosen n:usesGraph <{parent}> .
+            :check a n:Check ; n:guardKey "ok" ; n:equals true ; n:next :end .
+            :end a n:Final .
+        """,
+        )
+        db.add(Quad(NamedNode(plan), KIND, Literal("plan"), REGISTRY))
+        runs = {k: BASE + k for k in ("passed", "failed", "paused", "case")}
+        for key, execution in runs.items():
+            run(
+                db,
+                plan,
+                execution,
+                inputs={"ok": key != "failed"},
+                max_steps=1 if key == "paused" else 10,
+            )
+        assessment = BASE + "assessment"
+        load(
+            db,
+            assessment,
+            f""":assessment a n:Assessment ; n:usesGraph <{parent}> ;
+            <http://www.w3.org/ns/prov#used> <{runs["case"]}> .""",
+        )
+        db.add(Quad(NamedNode(assessment), KIND, Literal("assessment"), REGISTRY))
+        historical = {
+            g: set(db.quads_for_pattern(None, None, None, NamedNode(g)))
+            for g in [plan, *runs.values(), assessment]
+        }
+        disposition(db, part, "withdrawn", "precision changed", BASE + "stop")
+        self.assertEqual(unavailable(db), {part, parent, plan, assessment})
+        report = impact(db, part)
+        self.assertEqual(report["plans"], [plan])
+        self.assertEqual(report["executions"], sorted(runs.values()))
+        self.assertEqual(report["assessments"], [assessment])
+        self.assertEqual(report["paths"][plan], [part, parent, plan])
+        self.assertIn({"dependency": plan, "user": runs["passed"]}, report["edges"])
+        usage = report["usage"]
+        self.assertEqual(usage["by_status"], {"completed": 2, "rejected": 1, "limit": 1})
+        self.assertEqual(usage["assessment_executions"], 1)
+        self.assertEqual(usage["accepted_project_executions"], 1)
+        details = {record["execution"]: record for record in usage["runs"]}
+        self.assertTrue(details[runs["passed"]]["accepted"])
+        self.assertFalse(details[runs["failed"]]["accepted"])
+        self.assertIsNone(details[runs["paused"]]["accepted"])
+        self.assertEqual(impact(db, alternative)["executions"], [])
+        for g, before in historical.items():
+            self.assertEqual(before, set(db.quads_for_pattern(None, None, None, NamedNode(g))))
+        self.assertTrue(
+            next(
+                db.quads_for_pattern(
+                    None, NamedNode(NOEMA + "state"), NamedNode(check), NamedNode(runs["passed"])
+                ),
+                None,
+            )
+        )
+
+    def test_concurrent_requests_have_one_history_and_stable_receipts(self):
+        db = Store()
+        g = release(db, "concurrent")
+        requests = [BASE + f"req{i}" for i in range(8)]
+
+        def submit(request):
+            return disposition(db, g, "unavailable", "calibration review", request)[1]
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            receipts = list(pool.map(submit, requests + requests[::-1]))
+        history = impact(db, g)["events"]
+        self.assertEqual([r["sequence"] for r in history], list(range(1, 9)))
+        self.assertEqual({r["request"] for r in history}, set(requests))
+        self.assertEqual(receipts[:8], receipts[8:][::-1])
+
+    def test_ontology_version_import_and_plan_semantic_basis_are_revision_specific(self):
+        db = Store()
+        first, second, importer = [BASE + k for k in ("ontology-v1", "ontology-v2", "extension")]
+        for index, graph in enumerate((first, second), 1):
+            doc = document(
+                graph, f":calibration a owl:Ontology ; owl:versionIRI :release-{index} ."
+            )
+            publish(db, jsonld(doc), "ontology")
+        publish(
+            db,
+            jsonld(document(importer, ":extension a owl:Ontology ; owl:imports :release-1 .")),
+            "ontology",
+        )
+        result = BASE + "classification"
+        load(db, result, ":classification a n:ReasoningResult ; n:usesGraph :extension .")
+        plan = BASE + "plan"
+        load(db, plan, ":plan a n:Plan ; n:semanticBasis :classification .")
+        db.add(Quad(NamedNode(plan), KIND, Literal("plan"), REGISTRY))
+        _, event = disposition(db, first, "withdrawn", "changed units", BASE + "withdraw")
+        self.assertEqual(unavailable(db), {first, importer, plan})
+        self.assertEqual(impact(db, second)["paths"], {})
+        self.assertEqual(impact(db, first)["paths"][plan], [first, importer, result, plan])
+        self.assertEqual(
+            impact(db, plan)["blocked_by"],
+            [
+                {
+                    "graph": first,
+                    "event": event["event"],
+                    "state": "withdrawn",
+                    "path": [first, importer, result, plan],
+                }
+            ],
+        )

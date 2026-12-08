@@ -1,21 +1,76 @@
-# 作者通道和检索
+# 从参考文件到可运行的组件
 
-Component 声明概念 ID、版本、标题和摘要、带类型的接口、前置和后置条件、效果、来源、许可、语义包依赖、状态以及一种或多种实现。内容摘要由内核计算。组合中的每次调用有自己的 `call_id`；引用固定子组件的 ID、版本、定义摘要和接口摘要，可指定实现 ID。组件可以先在项目上下文试用尚未发布的词汇包。[Component Schema](../../src/kernal/schemas/component.schema.json) · [词汇和端口语义](07-interfaces-and-packs.md)
+假设实验室给了一份只有三个字节的文件 `100`，约定它表示 100 克参考值。下面把材料、读取它的组件、要求交付参考值的目标分别发布。所有 `urn:lab:…` 都是本例的标识。文件、元数据和代码都可以由工作区外的作者提供。
 
-项目内的本机源码在 project.json 的 steps 或 checks 中声明，由项目执行保存实际使用的摘要。下文说明怎样将实现登记为可由其他项目发现的组件。[工程目录与步骤](../../library/README.md)
+## 先固定材料
 
-## 登记本机代码
+用 `printf %s 100 > reference-g.json` 生成文件，通过 `blob` 放进工作区。所得摘要是 `sha256:ad57366865126e55649ecb23ae1d48887544976efea46a48eb5d85a6eeb4d306`。将下面内容保存为 `material.jsonld`，以 `knowledge` 发布。最外层的 `@id` 是发布图名，里层节点描述这份材料。单独发布原始资料无需声明可执行组件。[字节与图发布](../../src/kernal/graph_workspace.py)
 
-1. 用 `submit` 提交源码文件路径、表示类型及输出端口。返回的 `blob_ref` 是源码字节的 SHA-256；`artifact_ref` 是带声明语义的材料引用。
-2. 写一个 `status=draft` 的 Component。Python 实现声明 `binding={"type":"python","function":"run"}`，`executor_digest` 填源码的 `blob_ref`。函数签名为 `run(inputs, parameters)`，返回用输出端口名作键的字典。材料按 pinned artifact type 的编码解码为 JSON 值或原始字节。
-3. 可用 `discover(mode=terms)` 查词；`plan(mode=validate)` 可单独校验本地词汇 Package、标准来源或 `payload.component`。组件校验会解析并固定需要的语义包、来源、实现字节、固定子引用、端口与组合契约，返回可登记定义。用 `register(mode=package)` 发布词汇包或工程包，用 `register(mode=component)` 发布组件。执行时针对实际输入运行后置条件和目标验收。
-4. `plan(mode=component)` 同时接受 Goal 和项目草案，传入 `exploratory=true` 可试跑草案或尚待验收的用途。修改已登记版本的内容时发布新的版本号。同一 ID 和版本的内容冲突会返回 `version_conflict`。撤回版本后，历史快照与运行仍可查看。
-5. 要进入普通规划，作者在工程包内固定输入、实现、检查器和参考材料，执行 `register(mode=qualify)`。通过的判断写明每项公开承诺的适用范围。[组件库治理](10-library-governance.md)
+```json
+{
+  "@context": {"@vocab": "https://w3id.org/noema/"},
+  "@id": "urn:lab:reference-material:v1",
+  "@graph": [{
+    "@id": "urn:lab:mass-reference-100g",
+    "@type": "Material",
+    "source": {"@id": "urn:noema:blob:sha256:ad57366865126e55649ecb23ae1d48887544976efea46a48eb5d85a6eeb4d306"},
+    "mediaType": "application/json",
+    "hasUnit": {"@id": "http://qudt.org/vocab/unit/GM"}
+  }]
+}
+```
 
-组件作者在 [组件库](../../library/README.md) 按实现的维护位置放置源码和固定材料。公开类别由词汇标识声明，工程包用固定引用列出成员。
+## 再写读取和检查步骤
 
-## 按需查找
+将下图保存为 `reader.jsonld`，以 `knowledge` 发布。组件的稳定身份是 `urn:lab:read-reference`。它固定材料图，提供一种称量参考记录，从 `Data` 状态读取已固定的字节。运行数据中的局部键叫 `reading`。必过检查比较解码出的数值和整数 100。读到 99 应当拒绝本次结果。
 
-`discover(mode=describe)` 返回根分类和最近工作。`discover(mode=terms)` 可按 ID、语言标签、种类和定义检索词汇包中的术语。分类允许有多个父类，显式的 `category` 筛选包含其后代，`category_hints` 用于排序。同一概念的多语言标签合并到一个词卡，同标签的不同概念仍分开。按输出类型、分类或已有材料搜索时，先看能覆盖目标的根组件。FTS5 负责匹配标题、说明和词条别名。卡片给出接口、语义范围、契约检查名、实现类型与子调用摘要；用 `describe` 加 `ref` 可查看完整定义。游标固定快照和查询条件。规划器另行核对端口和契约，得到搜索截断时返回带原因的报告。
+```json
+{
+  "@context": {"@vocab": "https://w3id.org/noema/"},
+  "@id": "urn:lab:read-reference:v1",
+  "@graph": [
+    {"@id":"urn:lab:read-reference","@type":"Component","version":"1.0.0",
+     "scope":{"@id":"urn:lab:bench"},"contract":{"@id":"urn:lab:reference-contract"},
+     "provides":{"@id":"urn:lab:MassReferenceRecord"},"entry":{"@id":"urn:lab:read:v1"},
+     "usesGraph":{"@id":"urn:lab:reference-material:v1"},
+     "outputPort":{"@id":"urn:lab:out:v1","@type":"Port","portName":"reading",
+       "concept":{"@id":"urn:lab:MassReferenceRecord"},"hasUnit":{"@id":"http://qudt.org/vocab/unit/GM"}},
+     "requiresCheck":{"@id":"urn:lab:equals-100:v1"}},
+    {"@id":"urn:lab:bench","@type":"Scope","description":"本台架以克为单位的参考文件"},
+    {"@id":"urn:lab:reference-contract","@type":"Contract","description":"交付固定文件中的数值，以克解释"},
+    {"@id":"urn:lab:read:v1","@type":"Data","mediaType":"application/json",
+     "source":{"@id":"urn:noema:blob:sha256:ad57366865126e55649ecb23ae1d48887544976efea46a48eb5d85a6eeb4d306"},
+     "resultKey":"reading","next":{"@id":"urn:lab:equals-100:v1"}},
+    {"@id":"urn:lab:equals-100:v1","@type":"Check","guardKey":"reading","equals":100,
+     "next":{"@id":"urn:lab:done:v1"}},
+    {"@id":"urn:lab:done:v1","@type":"Final"}
+  ]
+}
+```
 
-版本化定义、输入、源码和运行结果按摘要保存，SQLite 记录版本、包、索引和提交回执。登记失败时回滚可见记录。[检查和执行协议](08-protocol-api.md)
+复杂组件可以把 `inputPort`、`outputPort` 连到具名 `Port`，用 `portName` 写函数的局部键，用 `concept` 引用可交换的概念。`Bound` 状态的 `source` 指向代码 blob，`function` 指定入口。函数接收输入字典和参数字典；执行器可传入稳定的 `action_key`。普通字典输出按键绑定，二进制输出经摘要校验后保存。独立检查可由 `Check → claim → checker` 引用另一份代码。图中应保留来源、单位、对象、参考材料和适用范围，才能说明检查究竟支持什么。[执行器](../../src/kernal/workflow.py) · [库中带来源和用例的资料组件](../../library/kernal_library/knowledge/statistics-misra1a_data-1.0.0.jsonld)
+
+## 最后交进目标
+
+将下图保存为 `goal.jsonld`，以 `goal` 发布。目标图名是 `plan` 请求的参数。目标需要参考记录，并要求执行指定检查。换一份新材料时应发布新修订，使老计划仍指向当时的事实。
+
+```json
+{
+  "@context": {"@vocab": "https://w3id.org/noema/"},
+  "@id": "urn:lab:goal:v1",
+  "@graph": [{
+    "@id":"urn:lab:deliver-reference","@type":"Goal",
+    "scope":{"@id":"urn:lab:bench"},
+    "requires":{"@id":"urn:lab:MassReferenceRecord"},
+    "requiresCheck":{"@id":"urn:lab:equals-100:v1"}
+  }]
+}
+```
+
+工作区对新来图运行固定的 SHACL 形状。比如 `Goal` 至少需要一个 IRI 形式的 `requires`；组件的 `version` 必须是一个非空字符串，`scope`、`contract` 指向资源。预览请求用 `preview: true`，返回图身份、摘要和适用的复用候选。正式发布后可用 `discover(output=…)` 查看同类提供者及匹配关系的来源图。[形状](../../src/kernal/datasets/ontology/shapes.ttl) · [发现实现](../../src/kernal/library_graph.py) · [本例运行命令](08-protocol-api.md)
+
+## 给同一承诺增加实现
+
+组件的稳定 IRI 指向它承诺交付的结果。若两个算法满足同一契约，可以分别发表实现图。实现节点用 `n:implements` 指向组件，用 `n:componentGraph` 固定契约所在的修订图，再声明自己的 `n:version` 和 `n:entry`。这样，修改算法可以只发布实现的新修订。计划同时固定契约图和所选实现图，交接和验收沿实际选中的路径进行。也可以把整个待编译模块或联立求解任务交给一个实现，在这次调用内完成联合优化。
+
+新术语可用 `skos:altLabel` 提供别名。作者确认两个类的适用范围确实相同，才声明 `owl:equivalentClass`。先用 `publish` 的 `preview` 检查已有候选及其适用范围，再决定引用现有组件、增加实现或发表不同承诺。

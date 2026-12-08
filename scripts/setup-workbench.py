@@ -25,12 +25,12 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("install", help="Install the full native and Python toolchain")
     commands.add_parser("fetch", help="Fetch and verify source materials for offline replay")
-    for name in ("doctor", "run"):
+    for name in ("doctor", "plan", "run"):
         cmd = commands.add_parser(name)
         cmd.add_argument(
             "--output", type=Path, help="New report directory (default: .workbench-runs/...)"
         )
-        if name == "run":
+        if name in {"plan", "run"}:
             cmd.add_argument("--transport", choices=("both", "cli", "mcp"), default="both")
             cmd.add_argument("--scenario", choices=("all", "water", "scale"), default="all")
     args = parser.parse_args()
@@ -46,7 +46,7 @@ def main():
     # Load native runtime paths before launching Python to run the compiled scientific packages.
     environment.activate()
     venv = ROOT / ".venv"
-    if Path(sys.prefix).resolve() != venv.resolve():
+    if args.command in {"doctor", "run"} and Path(sys.prefix).resolve() != venv.resolve():
         interpreter = venv / "bin/python"
         if not interpreter.exists():
             parser.error("Run python3 scripts/setup-workbench.py install first")
@@ -61,8 +61,8 @@ def main():
         directory.mkdir(parents=True, exist_ok=False)
     print(f"Report directory: {directory}", flush=True)
     try:
-        save(directory / "environment.json", environment.inventory())
         if args.command == "doctor":
+            save(directory / "environment.json", environment.inventory())
             from workbench.benchmarks import suite
             from kernal_library.voltage_sampling import simulate as instrument
             from kernal_library.beam_scale import simulate as scale
@@ -79,11 +79,25 @@ def main():
                 results[label] = "pass"
                 print(f"PASS {label}", flush=True)
         else:
-            from workbench.runner import run
+            from workbench.runner import prepare, replay, connect
 
             transports = ("cli", "mcp") if args.transport == "both" else (args.transport,)
             scenarios = ("water", "scale") if args.scenario == "all" else (args.scenario,)
-            results = asyncio.run(run(directory, transports, venv / "bin", scenarios))
+
+            async def exercise():
+                if args.command == "plan":
+                    return await prepare(
+                        directory, transports, Path(sys.executable).parent, scenarios
+                    )
+                reports = {}
+                for transport in transports:
+                    async with connect(transport, directory / transport, venv / "bin") as client:
+                        reports[transport] = {
+                            name: await replay(client, name) for name in scenarios
+                        }
+                return reports
+
+            results = asyncio.run(exercise())
         save(directory / "success.json", {"status": "passed", "checks": results})
     except Exception as error:
         save(

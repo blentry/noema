@@ -1,136 +1,124 @@
 {
-  "schema": "noema.project/2",
-  "target": "Reconstruct cold-chain observations and choose the lowest-cost alarm sampling period",
-  "ports": {
-    "raw": {
-      "type": "readings",
-      "subject": {
-        "instance": "urn:noema:cold-chain:probe-01"
-      }
-    },
-    "anchor": {
-      "type": "clock_anchor",
-      "subject": {
-        "instance": "urn:noema:cold-chain:clock-01"
-      }
-    }
+  "@context": {
+    "@vocab": "https://w3id.org/noema/"
   },
-  "outputs": [
-    "history",
-    "configuration"
-  ],
-  "materials": {
-    "raw": {
-      "type": "raw",
-      "file": "readings.json",
-      "acquisition_id": "trip-log"
-    },
-    "anchor": {
-      "type": "anchor",
-      "file": "clock.json",
-      "acquisition_id": "clock-calibration"
-    },
-    "spec": {
-      "type": "policy",
-      "file": "policy.json",
-      "acquisition_id": "alarm-specification"
-    }
-  },
-  "steps": [
+  "@id": "urn:noema:cold-chain:knowledge:1",
+  "@graph": [
     {
-      "id": "read",
-      "inputs": {
-        "records": "raw",
-        "anchor": "anchor"
+      "@id": "urn:noema:cold-chain:design",
+      "@type": "Component",
+      "version": "1",
+      "scope": {
+        "@id": "urn:noema:cold-chain:trip"
       },
-      "outputs": {
-        "celsius": {
-          "type": "celsius_points",
-          "subject": {
-            "instance": "urn:noema:cold-chain:probe-01"
-          },
-          "unit": "Cel",
-          "role": "point",
-          "quantity_kind": "http://qudt.org/vocab/quantitykind/Temperature"
+      "contract": {
+        "@id": "urn:noema:cold-chain:alarm-contract"
+      },
+      "requires": [
+        {
+          "@id": "urn:noema:cold-chain:raw"
         },
-        "ticks": {
-          "type": "device_ticks",
-          "subject": {
-            "instance": "urn:noema:cold-chain:clock-01"
+        {
+          "@id": "urn:noema:cold-chain:anchor"
+        },
+        {
+          "@id": "urn:noema:cold-chain:spec"
+        }
+      ],
+      "provides": [
+        {
+          "@id": "urn:noema:cold-chain:history"
+        },
+        {
+          "@id": "urn:noema:cold-chain:configuration"
+        }
+      ],
+      "entry": {
+        "@id": "urn:noema:cold-chain:handoff"
+      },
+      "requiresCheck": {
+        "@id": "urn:noema:cold-chain:check"
+      },
+      "inputPort": [
+        {
+          "@type": "Port",
+          "portName": "raw",
+          "concept": {
+            "@id": "urn:noema:cold-chain:raw"
+          }
+        },
+        {
+          "@type": "Port",
+          "portName": "anchor",
+          "concept": {
+            "@id": "urn:noema:cold-chain:anchor"
+          }
+        },
+        {
+          "@type": "Port",
+          "portName": "spec",
+          "concept": {
+            "@id": "urn:noema:cold-chain:spec"
           }
         }
-      },
-      "source": "analysis.py",
-      "function": "prepare",
-      "effects": "pure",
-      "parameters": {
-        "probe_id": {
-          "choices": [
-            "urn:noema:cold-chain:probe-01"
-          ]
+      ],
+      "outputPort": [
+        {
+          "@type": "Port",
+          "portName": "history",
+          "concept": {
+            "@id": "urn:noema:cold-chain:history"
+          }
         },
-        "clock_id": {
-          "choices": [
-            "urn:noema:cold-chain:clock-01"
-          ]
+        {
+          "@type": "Port",
+          "portName": "configuration",
+          "concept": {
+            "@id": "urn:noema:cold-chain:configuration"
+          }
         }
+      ]
+    },
+    {
+      "@id": "urn:noema:cold-chain:handoff",
+      "@type": "External",
+      "resultKey": "missing",
+      "next": {
+        "@id": "urn:noema:cold-chain:solve"
       }
     },
     {
-      "id": "kelvin",
-      "component": "ncap://local.noema/transforms/celsius_point_to_kelvin",
-      "map": true,
-      "inputs": {
-        "value": "celsius_points"
+      "@id": "urn:noema:cold-chain:solve",
+      "@type": "Bound",
+      "source": {
+        "@id": "urn:noema:blob:sha256:3ebb05b0ca0a9a87ad2891146ac01565c0ed08ff213905ac4b00326d75acb7b9"
       },
-      "outputs": {
-        "result": "converted_kelvin"
-      },
-      "effects": "pure"
-    },
-    {
-      "id": "utc",
-      "component": "ncap://local.noema/transforms/device_ticks_to_utc",
-      "map": true,
-      "inputs": {
-        "ticks": "device_ticks",
-        "clock_anchor": "anchor"
-      },
-      "outputs": {
-        "result": "utc_values"
-      },
-      "effects": "pure"
-    },
-    {
-      "id": "history",
-      "inputs": {
-        "policy": "policy",
-        "records": "raw",
-        "kelvin": "converted_kelvin",
-        "utc": "utc_values",
-        "missing": "missing_ticks",
-        "anchor": "anchor"
-      },
-      "outputs": {
-        "history": "history"
-      },
-      "source": "analysis.py",
-      "function": "history",
-      "effects": "pure"
-    },
-    {
-      "id": "design",
-      "inputs": {
-        "policy": "policy"
-      },
-      "outputs": {
-        "configuration": "configuration"
-      },
-      "source": "analysis.py",
-      "function": "configure",
-      "effects": "pure",
+      "module": [
+        {
+          "name": "analysis",
+          "source": {
+            "@id": "urn:noema:blob:sha256:9d58d08e23e2937b8148c5c0bc2c6ada1d16b5dcfd441ce2719ab351a22bd4f7"
+          }
+        },
+        {
+          "name": "reference",
+          "source": {
+            "@id": "urn:noema:blob:sha256:24a6e3d7b2e285cec131134066a17bd37a943130adab89e3b170307533b584c4"
+          }
+        },
+        {
+          "name": "convert",
+          "source": {
+            "@id": "urn:noema:blob:sha256:baddd689c71a529012a5ae3b18e38c8cce2e915f2c3b909d5456bccf1ac7d785"
+          }
+        }
+      ],
+      "function": "solve",
       "parameters": {
-        "period_ticks": {
+        "@type": "@json",
+        "@value": {
+          "probe_id": "urn:noema:cold-chain:probe-01",
+          "clock_id": "urn:noema:cold-chain:clock-01",
           "choices": [
             15,
             20,
@@ -143,64 +131,100 @@
           ]
         }
       },
-      "constraints": [
+      "input": [
         {
-          "terms": {
-            "period_ticks": 21
-          },
-          "op": "<",
-          "rhs": 450
+          "portName": "raw",
+          "dataKey": "raw"
         },
         {
-          "terms": {
-            "period_ticks": 21
-          },
-          "op": "<=",
-          "rhs": 450
-        }
-      ]
-    }
-  ],
-  "checks": [
-    {
-      "id": "recorded-history",
-      "output": "history",
-      "source": "reference.py",
-      "function": "history",
-      "reference": "reference.json"
-    },
-    {
-      "id": "alarm-bound",
-      "output": "configuration",
-      "source": "reference.py",
-      "function": "configuration",
-      "reference": "reference.json",
-      "conditions": [
-        "The recording window spans both event boundaries.",
-        "The declared tick bound, maximum consecutive drops and alarm latency hold throughout the event.",
-        "Each temperature error stays within the declared absolute hard bound.",
-        "True temperature is strictly above event_threshold_c throughout the specified duration."
-      ],
-      "accept_conditional": true
-    },
-    {
-      "id": "heldout-alarm",
-      "output": "configuration",
-      "source": "reference.py",
-      "function": "check_heldout",
-      "holdouts": [
+          "portName": "spec",
+          "dataKey": "spec"
+        },
         {
-          "file": "heldout.json",
-          "acquisition_id": "independent-alarm-timeline"
+          "portName": "anchor",
+          "dataKey": "anchor"
+        },
+        {
+          "portName": "missing",
+          "dataKey": "missing"
         }
       ],
-      "axis": "verification"
+      "next": {
+        "@id": "urn:noema:cold-chain:timeline"
+      }
+    },
+    {
+      "@id": "urn:noema:cold-chain:timeline",
+      "@type": "Data",
+      "source": {
+        "@id": "urn:noema:blob:sha256:a46c43859f9501c9d8d46cb7f941eaa04e3a13786ed49c66762722d36ad39c71"
+      },
+      "mediaType": "application/json",
+      "resultKey": "heldout",
+      "next": {
+        "@id": "urn:noema:cold-chain:check"
+      }
+    },
+    {
+      "@id": "urn:noema:cold-chain:check",
+      "@type": "Check",
+      "source": {
+        "@id": "urn:noema:blob:sha256:3ebb05b0ca0a9a87ad2891146ac01565c0ed08ff213905ac4b00326d75acb7b9"
+      },
+      "module": [
+        {
+          "name": "analysis",
+          "source": {
+            "@id": "urn:noema:blob:sha256:9d58d08e23e2937b8148c5c0bc2c6ada1d16b5dcfd441ce2719ab351a22bd4f7"
+          }
+        },
+        {
+          "name": "reference",
+          "source": {
+            "@id": "urn:noema:blob:sha256:24a6e3d7b2e285cec131134066a17bd37a943130adab89e3b170307533b584c4"
+          }
+        },
+        {
+          "name": "convert",
+          "source": {
+            "@id": "urn:noema:blob:sha256:baddd689c71a529012a5ae3b18e38c8cce2e915f2c3b909d5456bccf1ac7d785"
+          }
+        }
+      ],
+      "function": "verify",
+      "input": [
+        {
+          "portName": "raw",
+          "dataKey": "raw"
+        },
+        {
+          "portName": "spec",
+          "dataKey": "spec"
+        },
+        {
+          "portName": "anchor",
+          "dataKey": "anchor"
+        },
+        {
+          "portName": "history",
+          "dataKey": "history"
+        },
+        {
+          "portName": "configuration",
+          "dataKey": "configuration"
+        },
+        {
+          "portName": "heldout",
+          "dataKey": "heldout"
+        }
+      ],
+      "next": {
+        "@id": "urn:noema:cold-chain:done"
+      }
+    },
+    {
+      "@id": "urn:noema:cold-chain:done",
+      "@type": "Final"
     }
-  ],
-  "budget": {
-    "expansions": 5000,
-    "trials": 20,
-    "wall_ms": 60000
-  },
-  "optimize": "cost"
+  ]
 }

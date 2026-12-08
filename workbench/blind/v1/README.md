@@ -1,43 +1,21 @@
-# 给外部 AI 的工程盲测
+# 工程盲测
 
-v1 有两道留出题。水浴采用新的水量、热损失和组成，电子秤更换梁截面、模量、应变计和载荷，其中 1137 g 高于 900 g 标定点。参与者领取一个任务的 brief 和 materials，只使用公开工具。模型、输入和评判范围分别见 [水浴任务](water-loop/brief.md) 和 [电子秤任务](beam-scale/brief.md)。
-
-## 准备和记录
-
-从仓库根目录运行，一次性工具和题库可用 `python3 scripts/setup-workbench.py install`、`python3 scripts/setup-workbench.py fetch` 准备。
+每个参与者领取一份题面和材料。水浴有慢采样和电荷不平衡两个负例。称重任务用零点和 900 g 标定，另有反接桥路负例。几何、载荷、采样时钟、离子组成以及评分程序保存在本目录。
 
 ```sh
-.venv/bin/python -m workbench.blind.v1.session prepare .workbench-runs/blind-session --model '实际模型和版本'
+.venv/bin/python -m workbench.blind.v1.session prepare /tmp/blind --model '模型和版本'
+echo '{"action":"discover","output":"urn:noema:type:water_loop_report"}' |
+  .venv/bin/python -m workbench.blind.v1.session call /tmp/blind water-loop
 ```
 
-准备程序为两题各建立一个完整实验库。每个工作区登记同一份组件库。准备程序按目标产物找到整机，使用卡片的包引用发起基准资格用例。每题的 `starting-snapshot.json` 固定参与者开始前已有的组件，`preparation.jsonl` 保存准备调用和判断。两道留出题有自己的材料，模型可以通过探索计划检查已有组件在这些新条件下是否工作。模型只接收 brief、材料和调用方式，评分表留给评测者。`session call` 将标准输入中的一条正式 JSON 请求发给相应工作区的 CLI，打印响应，并将这次调用写入 `calls.jsonl`。模型可以先查询内核支持的操作。
+准备程序为每题建立一个工作区，保存 `starting-catalog.json` 和单独的准备记录。参与者通过 `session call` 向 CLI 发送请求，也可在同一工作区使用 MCP，把每次调用的完整 `request`、`response` 保存到该题的 `calls.jsonl`。每个变体使用独立的执行 IRI。执行初始数据以输入概念 IRI 为键；题面的材料名与 IRI 对照见对应 scenario.json 的 `input_concepts`。
+
+补料流程需要在调用整机前放置一个 `External` 状态，`resultKey` 填题目要求保留的材料名。用 `publish` 发布包含该状态、整机 `Invoke` 和所用组件版本 `usesGraph` 的知识图，再发布并规划目标。`run` 返回等待请求的 IRI。以同一个 `plan`、`execution` 和 `answer={"request":"…","value":…}` 调用 `resume`。每份答复、输入内容和最终判断均可从执行图复核。参与者自建的组件应声明输入输出概念和状态的端口绑定，供评分器追溯产物。
 
 ```sh
-echo '{"action":"discover","mode":"describe","payload":{}}' |
-  .venv/bin/python -m workbench.blind.v1.session call .workbench-runs/blind-session water-loop
+.venv/bin/python -m workbench.blind.v1.score /tmp/blind
 ```
 
-第二题将最后一个参数改为 `beam-scale`。若使用自己的 MCP 客户端，也可连接这两个准备好的工作区，按同样的 JSONL 结构记录每条请求和完整响应。查询终态、整棵 trace 和 verdict 时分别使用协议要求的引用字段。保留运行目录中的原始对象文件和会话记录即可离线复核。
+评分器把调用与执行图核对，按固定材料的 JSON 值识别正常和故障工况，报告材料原文件的 SHA-256。它从实际发生的状态事件和固定版本依赖追踪输出，独立复算温度、能量、石膏饱和度或梁挠度、桥路电压、ADC 标定。两题都结束后还报告实际采用的共享测量组件。空会话保留为未测，缺失或不一致的证据会产生不完整结果。水浴独立复算需要本地 CoolProp 和 PHREEQC。
 
-## 评分
-
-```sh
-.venv/bin/python -m workbench.blind.v1.score .workbench-runs/blind-session
-```
-
-每题分别报告工程交付、材料交接和组件复用。
-
-- **发现与复用。** 记录第一次规划前是否检索到已有整机、是否实际选用预装定义，以及两题是否共享测量组件的固定摘要。这些数据用于比较工作量和复用方式。额外报告按动作划分的调用次数、失败请求、新发布定义数、具有相同接口的新定义数。接口相同只是一项重复实现的线索。
-- **交接与反例。** 交接前的部分计划、等待记录、补件和最后成功必须属于同一执行。本次运行使用的材料原始字节必须与题面一致。三种故障必须落在预期的工程检查上。
-- **工程交付。** 水浴按指定温度窗检查控制误差，独立复算焓差、开关决策，并在新的 PHREEQC 进程中核对离子守恒和饱和指数。电子秤将解析梁挠度和应变与两档有限元结果比较，核对独立桥路公式，并按两点标定和原始 ADC 码复算克数、检查留出质量误差。评分器按交付物的登记类型查找工程材料，允许自建整机和自定调用名。两题都需读取本次运行的用途判断。
-
-## 校准评分器
-
-固定客户端以 MCP 完成相同工作流，可以校准题面和评分器。它生成的会话会写入 `actor=deterministic`，评分输出保留 `real_ai_evaluation=unrun`。真实 AI 盲测的调用和成绩另存一次新会话。
-
-```sh
-.venv/bin/python -m workbench.blind.v1.session calibrate .workbench-runs/blind-calibration
-.venv/bin/python -m workbench.blind.v1.score .workbench-runs/blind-calibration
-```
-
-冷链记录器的四轮交叉评测使用有界时钟和丢样条件检验报警配置，分别记录首次交付和复用的成本。[冷链项目与交叉评测](../../../examples/cold-chain/README.md)
+[水浴题面](water-loop/brief.md) · [电子秤题面](beam-scale/brief.md)

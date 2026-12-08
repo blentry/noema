@@ -1,0 +1,349 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "@vocab": "https://w3id.org/noema/",
+    "n": "https://w3id.org/noema/",
+    "prov": "http://www.w3.org/ns/prov#",
+    "skos": "http://www.w3.org/2004/02/skos/core#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "owl": "http://www.w3.org/2002/07/owl#",
+    "qudt": "http://qudt.org/schema/qudt/",
+    "dct": "http://purl.org/dc/terms/"
+  },
+  "@id": "ncap://local.noema/math/solve_integer/version/1.0.0",
+  "@graph": [
+    {
+      "@id": "ncap://local.noema/math/solve_integer",
+      "@type": "Component",
+      "version": "1.0.0",
+      "rdfs:label": "Solve integer",
+      "rdfs:comment": "Solve integer",
+      "prov:wasDerivedFrom": {
+        "@id": "urn:noema:blob:sha256:061136b3f1322ed557527450476e11c065eb85f10d1cb708a21ede4d5ac141b7"
+      },
+      "license": "LicenseRef-Local",
+      "status": "published",
+      "effect": [
+        "pure"
+      ],
+      "category": [
+        {
+          "@id": "urn:noema:category:math"
+        }
+      ],
+      "requires": [
+        {
+          "@id": "urn:noema:type:solve_integer_request"
+        }
+      ],
+      "provides": [
+        {
+          "@id": "urn:noema:type:solve_integer_report"
+        }
+      ],
+      "scope": {
+        "@id": "ncap://local.noema/math/solve_integer/version/1.0.0#scope"
+      },
+      "contract": {
+        "@id": "ncap://local.noema/math/solve_integer/version/1.0.0#contract"
+      },
+      "evidence": [
+        {
+          "@id": "urn:noema:package:math:version:1.0.0#case/solve_integer"
+        }
+      ],
+      "usesGraph": [
+        {
+          "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+        },
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ],
+      "inputPort": [
+        {
+          "@id": "ncap://local.noema/math/solve_integer/version/1.0.0#in/request",
+          "@type": "Port",
+          "portName": "request",
+          "concept": {
+            "@id": "urn:noema:type:solve_integer_request"
+          },
+          "direction": "in"
+        }
+      ],
+      "outputPort": [
+        {
+          "@id": "ncap://local.noema/math/solve_integer/version/1.0.0#out/report",
+          "@type": "Port",
+          "portName": "report",
+          "concept": {
+            "@id": "urn:noema:type:solve_integer_report"
+          },
+          "direction": "out"
+        }
+      ],
+      "publicationCheck": [
+        {
+          "@id": "ncap://local.noema/math/solve_integer/version/1.0.0#publication",
+          "@type": "PublicationCheck",
+          "verdict": "pass",
+          "checkedScope": "typed interface, contract composition and source availability",
+          "prov:wasDerivedFrom": {
+            "@id": "urn:noema:blob:sha256:37013f8f12f842790e9903a6aba8b3e12bc550bdeb64987a796c1f9cfdf4abe6"
+          }
+        }
+      ],
+      "entry": {
+        "@id": "ncap://local.noema/math/solve_integer/version/1.0.0#entry"
+      },
+      "requiresCheck": {
+        "@id": "ncap://local.noema/math/solve_integer/version/1.0.0#check"
+      }
+    },
+    {
+      "@id": "ncap://local.noema/math/solve_integer/version/1.0.0#scope",
+      "@type": "Scope",
+      "version": "1.0.0",
+      "caseScope": [
+        {
+          "@id": "urn:noema:package:math:version:1.0.0#case/solve_integer/scope"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://local.noema/math/solve_integer/version/1.0.0#contract",
+      "@type": "Contract",
+      "version": "1.0.0",
+      "postcondition": [
+        {
+          "@id": "ncap://local.noema/math/solve_integer/version/1.0.0#contract/post/0",
+          "@type": "Claim",
+          "predicate": {
+            "@id": "urn:noema:check:sha256:d105cba61d4b63859c087ea3f49685b833070cc923d2e3afbdd59c7011855eca"
+          },
+          "checker": {
+            "@id": "ncap://local.noema/math/solve_integer/version/1.0.0#contract/post/0/binding",
+            "@type": "PythonChecker",
+            "source": {
+              "@id": "urn:noema:blob:sha256:86df79836cd9b7a6169b9720d607447fdac2ad57fa6b9cb7ce6f4e9bf8dd978a"
+            },
+            "function": "solved",
+            "evidenceKind": "test"
+          }
+        }
+      ]
+    },
+    {
+      "@id": "urn:noema:package:math:version:1.0.0#case/solve_integer",
+      "@type": "QualificationCase",
+      "identifier": "solve_integer",
+      "version": "1.0.0",
+      "component": {
+        "@id": "ncap://local.noema/math/solve_integer"
+      },
+      "usesGraph": {
+        "@id": "ncap://local.noema/math/solve_integer/version/1.0.0"
+      },
+      "package": {
+        "@id": "urn:noema:package:math"
+      },
+      "target": "realization",
+      "realization": "python",
+      "axis": "verification",
+      "scope": {
+        "@id": "urn:noema:package:math:version:1.0.0#case/solve_integer/scope",
+        "@type": "FixedMaterialScope",
+        "version": "1.0.0",
+        "material": [
+          {
+            "@id": "urn:noema:package:math:version:1.0.0#case/solve_integer/input/request",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:39c22f5fc114dd2e1ebfdebb5b5e9b182709b26d70016426fa038646ed2c2a5b"
+            },
+            "mediaType": "application/json",
+            "byteLength": 107,
+            "port": {
+              "@id": "urn:noema:package:math:version:1.0.0#case/solve_integer/input/request/port",
+              "@type": "Port",
+              "portName": "request",
+              "concept": {
+                "@id": "urn:noema:type:solve_integer_request"
+              },
+              "direction": "out"
+            },
+            "usesGraph": [
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          }
+        ]
+      },
+      "goal": {
+        "@id": "urn:noema:package:math:version:1.0.0#case/solve_integer/goal",
+        "@type": "QualificationGoal",
+        "rdfs:label": "Solve integer",
+        "provides": [
+          {
+            "@id": "urn:noema:type:solve_integer_report"
+          }
+        ],
+        "outputPort": [
+          {
+            "@id": "urn:noema:package:math:version:1.0.0#case/solve_integer/goal/out/report",
+            "@type": "Port",
+            "portName": "report",
+            "concept": {
+              "@id": "urn:noema:type:solve_integer_report"
+            },
+            "direction": "out"
+          }
+        ],
+        "acceptance": [
+          {
+            "@id": "urn:noema:package:math:version:1.0.0#case/solve_integer/goal/claim/0",
+            "@type": "Claim",
+            "predicate": {
+              "@id": "urn:noema:check:sha256:d105cba61d4b63859c087ea3f49685b833070cc923d2e3afbdd59c7011855eca"
+            },
+            "checker": {
+              "@id": "urn:noema:package:math:version:1.0.0#case/solve_integer/goal/claim/0/binding",
+              "@type": "PythonChecker",
+              "source": {
+                "@id": "urn:noema:blob:sha256:86df79836cd9b7a6169b9720d607447fdac2ad57fa6b9cb7ce6f4e9bf8dd978a"
+              },
+              "function": "solved",
+              "evidenceKind": "test"
+            },
+            "evidenceKind": "test",
+            "minGrade": 2
+          }
+        ],
+        "requires": [
+          {
+            "@id": "urn:noema:type:solve_integer_report"
+          }
+        ],
+        "available": [
+          {
+            "@id": "urn:noema:type:solve_integer_request"
+          }
+        ],
+        "availablePort": [
+          {
+            "@id": "urn:noema:package:math:version:1.0.0#case/solve_integer/input/request/port"
+          }
+        ],
+        "scope": {
+          "@id": "urn:noema:package:math:version:1.0.0#case/solve_integer/scope"
+        }
+      },
+      "checker": {
+        "@id": "urn:noema:package:math:version:1.0.0#case/solve_integer/checker",
+        "@type": "PythonChecker",
+        "source": {
+          "@id": "urn:noema:blob:sha256:9c00c591e3a09d866b6103a12dbc8cee5520209bbd7367a9e1f076f43d45503e"
+        },
+        "function": "check"
+      },
+      "oracle": {
+        "@id": "urn:noema:package:math:version:1.0.0#case/solve_integer/oracle",
+        "@type": "Material",
+        "source": {
+          "@id": "urn:noema:blob:sha256:680f9ec2ea67df5624c5f42c355396f6030d7c3fa0bdd8d5e824fee4a3473e92"
+        },
+        "mediaType": "application/json",
+        "byteLength": 82,
+        "port": {
+          "@id": "urn:noema:package:math:version:1.0.0#case/solve_integer/oracle/port",
+          "@type": "Port",
+          "portName": "reference",
+          "concept": {
+            "@id": "urn:noema:type:qualification_reference"
+          },
+          "direction": "out"
+        },
+        "usesGraph": [
+          {
+            "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+          },
+          {
+            "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+          }
+        ]
+      },
+      "expectedOutcome": "pass"
+    },
+    {
+      "@id": "ncap://local.noema/math/solve_integer/version/1.0.0#entry",
+      "@type": "Bound",
+      "realization": "python",
+      "input": [
+        {
+          "@id": "ncap://local.noema/math/solve_integer/version/1.0.0#entry/input/request",
+          "@type": "PortBinding",
+          "portName": "request",
+          "dataKey": "request"
+        }
+      ],
+      "output": [
+        {
+          "@id": "ncap://local.noema/math/solve_integer/version/1.0.0#entry/output/report",
+          "@type": "PortBinding",
+          "portName": "report",
+          "dataKey": "report"
+        }
+      ],
+      "next": {
+        "@id": "ncap://local.noema/math/solve_integer/version/1.0.0#check"
+      },
+      "source": {
+        "@id": "urn:noema:blob:sha256:b7091bcd2c1205f4f4b39bde0347ddafed27a3ad18bb0fe052767512445d3bdd"
+      },
+      "function": "run",
+      "package": [
+        {
+          "@id": "ncap://local.noema/math/solve_integer/version/1.0.0#entry/dependency/sympy",
+          "@type": "PythonDistribution",
+          "name": "sympy",
+          "version": "1.14.0"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://local.noema/math/solve_integer/version/1.0.0#check",
+      "@type": "Check",
+      "claim": {
+        "@id": "ncap://local.noema/math/solve_integer/version/1.0.0#contract/post/0"
+      },
+      "next": {
+        "@id": "ncap://local.noema/math/solve_integer/version/1.0.0#final"
+      },
+      "input": [
+        {
+          "@id": "ncap://local.noema/math/solve_integer/version/1.0.0#check/input/report",
+          "@type": "PortBinding",
+          "portName": "report",
+          "dataKey": "report"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://local.noema/math/solve_integer/version/1.0.0#final",
+      "@type": "Final"
+    },
+    {
+      "@id": "ncap://local.noema/math/solve_integer/version/1.0.0",
+      "@type": "LibraryRevision",
+      "usesGraph": [
+        {
+          "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+        },
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ]
+    }
+  ]
+}

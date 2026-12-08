@@ -1,0 +1,563 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "@vocab": "https://w3id.org/noema/",
+    "n": "https://w3id.org/noema/",
+    "prov": "http://www.w3.org/ns/prov#",
+    "skos": "http://www.w3.org/2004/02/skos/core#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "owl": "http://www.w3.org/2002/07/owl#",
+    "qudt": "http://qudt.org/schema/qudt/",
+    "dct": "http://purl.org/dc/terms/"
+  },
+  "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0",
+  "@graph": [
+    {
+      "@id": "ncap://local.noema/mechatronics/cartpole_summary",
+      "@type": "Component",
+      "version": "1.0.0",
+      "rdfs:label": "Measure the inverted pendulum response",
+      "rdfs:comment": "Measure the inverted pendulum response",
+      "prov:wasDerivedFrom": {
+        "@id": "urn:noema:blob:sha256:34cd5cff1eac0d1d7b668fe117779a0c6b69fe9dab3354befa80c474db2597eb"
+      },
+      "license": "LicenseRef-Local",
+      "status": "published",
+      "effect": [
+        "pure"
+      ],
+      "category": [
+        {
+          "@id": "urn:noema:category:mechatronics"
+        }
+      ],
+      "requires": [
+        {
+          "@id": "urn:noema:type:trajectory"
+        }
+      ],
+      "provides": [
+        {
+          "@id": "urn:noema:type:cartpole_report"
+        }
+      ],
+      "scope": {
+        "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#scope"
+      },
+      "contract": {
+        "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#contract"
+      },
+      "evidence": [
+        {
+          "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary"
+        },
+        {
+          "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary_nominal"
+        }
+      ],
+      "usesGraph": [
+        {
+          "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+        },
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ],
+      "inputPort": [
+        {
+          "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#in/trace",
+          "@type": "Port",
+          "portName": "trace",
+          "concept": {
+            "@id": "urn:noema:type:trajectory"
+          },
+          "direction": "in",
+          "subjectType": {
+            "@id": "urn:noema:subject:cartpole"
+          }
+        }
+      ],
+      "outputPort": [
+        {
+          "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#out/report",
+          "@type": "Port",
+          "portName": "report",
+          "concept": {
+            "@id": "urn:noema:type:cartpole_report"
+          },
+          "direction": "out",
+          "subjectType": {
+            "@id": "urn:noema:subject:cartpole"
+          }
+        }
+      ],
+      "publicationCheck": [
+        {
+          "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#publication",
+          "@type": "PublicationCheck",
+          "verdict": "pass",
+          "checkedScope": "typed interface, contract composition and source availability",
+          "prov:wasDerivedFrom": {
+            "@id": "urn:noema:blob:sha256:45c130c9c17ef92b3610c2088ba9e6107656f86ac10c4323592e7c5d4bdcbf17"
+          }
+        }
+      ],
+      "entry": {
+        "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#entry"
+      },
+      "requiresCheck": {
+        "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#check"
+      }
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#scope",
+      "@type": "Scope",
+      "version": "1.0.0",
+      "caseScope": [
+        {
+          "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary/scope"
+        },
+        {
+          "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary_nominal/scope"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#contract",
+      "@type": "Contract",
+      "version": "1.0.0",
+      "postcondition": [
+        {
+          "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#contract/post/0",
+          "@type": "Claim",
+          "predicate": {
+            "@id": "urn:noema:check:sha256:e7c875babba3ed81bf23b9acabbafa515550d562b662f78814e801c234284f2f"
+          },
+          "checker": {
+            "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#contract/post/0/binding",
+            "@type": "PythonChecker",
+            "source": {
+              "@id": "urn:noema:blob:sha256:0b1e5f3cb00ebe8315042ae3b137e679cf0b466a86800aa0c88b00463dfb74fd"
+            },
+            "function": "cartpole",
+            "evidenceKind": "simulation"
+          }
+        }
+      ]
+    },
+    {
+      "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary",
+      "@type": "QualificationCase",
+      "identifier": "cartpole_summary",
+      "version": "1.0.0",
+      "component": {
+        "@id": "ncap://local.noema/mechatronics/cartpole_summary"
+      },
+      "usesGraph": {
+        "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0"
+      },
+      "package": {
+        "@id": "urn:noema:package:mechatronics"
+      },
+      "target": "realization",
+      "realization": "python",
+      "axis": "verification",
+      "scope": {
+        "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary/scope",
+        "@type": "FixedMaterialScope",
+        "version": "1.0.0",
+        "material": [
+          {
+            "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary/input/trace",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:dc54090a912fe4ba6652f908b3a0d91ffcbbd0f647fc41b7a8153a7f8dcc982e"
+            },
+            "mediaType": "application/json",
+            "byteLength": 4567,
+            "port": {
+              "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary/input/trace/port",
+              "@type": "Port",
+              "portName": "trace",
+              "concept": {
+                "@id": "urn:noema:type:trajectory"
+              },
+              "direction": "out",
+              "subjectType": {
+                "@id": "urn:noema:subject:cartpole"
+              }
+            },
+            "usesGraph": [
+              {
+                "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+              },
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          }
+        ]
+      },
+      "goal": {
+        "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary/goal",
+        "@type": "QualificationGoal",
+        "rdfs:label": "Measure the inverted pendulum response",
+        "provides": [
+          {
+            "@id": "urn:noema:type:cartpole_report"
+          }
+        ],
+        "outputPort": [
+          {
+            "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary/goal/out/report",
+            "@type": "Port",
+            "portName": "report",
+            "concept": {
+              "@id": "urn:noema:type:cartpole_report"
+            },
+            "direction": "out",
+            "subjectType": {
+              "@id": "urn:noema:subject:cartpole"
+            }
+          }
+        ],
+        "acceptance": [
+          {
+            "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary/goal/claim/0",
+            "@type": "Claim",
+            "predicate": {
+              "@id": "urn:noema:check:sha256:e7c875babba3ed81bf23b9acabbafa515550d562b662f78814e801c234284f2f"
+            },
+            "checker": {
+              "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary/goal/claim/0/binding",
+              "@type": "PythonChecker",
+              "source": {
+                "@id": "urn:noema:blob:sha256:0b1e5f3cb00ebe8315042ae3b137e679cf0b466a86800aa0c88b00463dfb74fd"
+              },
+              "function": "cartpole",
+              "evidenceKind": "simulation"
+            },
+            "evidenceKind": "simulation",
+            "minGrade": 2
+          }
+        ],
+        "requires": [
+          {
+            "@id": "urn:noema:type:cartpole_report"
+          }
+        ],
+        "available": [
+          {
+            "@id": "urn:noema:type:trajectory"
+          }
+        ],
+        "availablePort": [
+          {
+            "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary/input/trace/port"
+          }
+        ],
+        "scope": {
+          "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary/scope"
+        }
+      },
+      "checker": {
+        "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary/checker",
+        "@type": "PythonChecker",
+        "source": {
+          "@id": "urn:noema:blob:sha256:7d23cde141874f22bef662c592c5f8a62684c5cc6762d330d58994695777d106"
+        },
+        "function": "check",
+        "module": [
+          {
+            "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary/checker/module/reference",
+            "@type": "PythonModule",
+            "name": "reference",
+            "source": {
+              "@id": "urn:noema:blob:sha256:9c00c591e3a09d866b6103a12dbc8cee5520209bbd7367a9e1f076f43d45503e"
+            }
+          }
+        ],
+        "evidenceKind": "test"
+      },
+      "oracle": {
+        "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary/oracle",
+        "@type": "Material",
+        "source": {
+          "@id": "urn:noema:blob:sha256:afc88d6d79efd87cd34652fb5abc6a10c4d906453beef87e5057898744ef882b"
+        },
+        "mediaType": "application/json",
+        "byteLength": 101,
+        "port": {
+          "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary/oracle/port",
+          "@type": "Port",
+          "portName": "reference",
+          "concept": {
+            "@id": "urn:noema:type:qualification_reference"
+          },
+          "direction": "out"
+        },
+        "usesGraph": [
+          {
+            "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+          },
+          {
+            "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+          }
+        ]
+      },
+      "expectedOutcome": "pass"
+    },
+    {
+      "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary_nominal",
+      "@type": "QualificationCase",
+      "identifier": "cartpole_summary_nominal",
+      "version": "1.0.0",
+      "component": {
+        "@id": "ncap://local.noema/mechatronics/cartpole_summary"
+      },
+      "usesGraph": {
+        "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0"
+      },
+      "package": {
+        "@id": "urn:noema:package:mechatronics"
+      },
+      "target": "realization",
+      "realization": "python",
+      "axis": "verification",
+      "scope": {
+        "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary_nominal/scope",
+        "@type": "FixedMaterialScope",
+        "version": "1.0.0",
+        "material": [
+          {
+            "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary_nominal/input/trace",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:33a7ee98a785db19cc88abe7b0a94a66f77be8dc2933d204ded86af91e024518"
+            },
+            "mediaType": "application/json",
+            "byteLength": 22228,
+            "port": {
+              "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary_nominal/input/trace/port",
+              "@type": "Port",
+              "portName": "trace",
+              "concept": {
+                "@id": "urn:noema:type:trajectory"
+              },
+              "direction": "out",
+              "subjectType": {
+                "@id": "urn:noema:subject:cartpole"
+              }
+            },
+            "usesGraph": [
+              {
+                "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+              },
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          }
+        ]
+      },
+      "goal": {
+        "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary_nominal/goal",
+        "@type": "QualificationGoal",
+        "rdfs:label": "Measure the inverted pendulum response",
+        "provides": [
+          {
+            "@id": "urn:noema:type:cartpole_report"
+          }
+        ],
+        "outputPort": [
+          {
+            "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary_nominal/goal/out/report",
+            "@type": "Port",
+            "portName": "report",
+            "concept": {
+              "@id": "urn:noema:type:cartpole_report"
+            },
+            "direction": "out",
+            "subjectType": {
+              "@id": "urn:noema:subject:cartpole"
+            }
+          }
+        ],
+        "acceptance": [
+          {
+            "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary_nominal/goal/claim/0",
+            "@type": "Claim",
+            "predicate": {
+              "@id": "urn:noema:check:sha256:e7c875babba3ed81bf23b9acabbafa515550d562b662f78814e801c234284f2f"
+            },
+            "checker": {
+              "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary_nominal/goal/claim/0/binding",
+              "@type": "PythonChecker",
+              "source": {
+                "@id": "urn:noema:blob:sha256:0b1e5f3cb00ebe8315042ae3b137e679cf0b466a86800aa0c88b00463dfb74fd"
+              },
+              "function": "cartpole",
+              "evidenceKind": "simulation"
+            },
+            "evidenceKind": "simulation",
+            "minGrade": 2
+          }
+        ],
+        "requires": [
+          {
+            "@id": "urn:noema:type:cartpole_report"
+          }
+        ],
+        "available": [
+          {
+            "@id": "urn:noema:type:trajectory"
+          }
+        ],
+        "availablePort": [
+          {
+            "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary_nominal/input/trace/port"
+          }
+        ],
+        "scope": {
+          "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary_nominal/scope"
+        }
+      },
+      "checker": {
+        "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary_nominal/checker",
+        "@type": "PythonChecker",
+        "source": {
+          "@id": "urn:noema:blob:sha256:7d23cde141874f22bef662c592c5f8a62684c5cc6762d330d58994695777d106"
+        },
+        "function": "check",
+        "module": [
+          {
+            "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary_nominal/checker/module/reference",
+            "@type": "PythonModule",
+            "name": "reference",
+            "source": {
+              "@id": "urn:noema:blob:sha256:9c00c591e3a09d866b6103a12dbc8cee5520209bbd7367a9e1f076f43d45503e"
+            }
+          }
+        ],
+        "evidenceKind": "test"
+      },
+      "oracle": {
+        "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary_nominal/oracle",
+        "@type": "Material",
+        "source": {
+          "@id": "urn:noema:blob:sha256:af433c2b54b6dc34c50d2df309c8f84e6ec550e5c71d6ab79dc6c99f1a830baf"
+        },
+        "mediaType": "application/json",
+        "byteLength": 155,
+        "port": {
+          "@id": "urn:noema:package:mechatronics:version:1.0.0#case/cartpole_summary_nominal/oracle/port",
+          "@type": "Port",
+          "portName": "reference",
+          "concept": {
+            "@id": "urn:noema:type:qualification_reference"
+          },
+          "direction": "out"
+        },
+        "usesGraph": [
+          {
+            "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+          },
+          {
+            "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+          }
+        ]
+      },
+      "expectedOutcome": "pass"
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#entry",
+      "@type": "Bound",
+      "realization": "python",
+      "input": [
+        {
+          "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#entry/input/trace",
+          "@type": "PortBinding",
+          "portName": "trace",
+          "dataKey": "trace"
+        }
+      ],
+      "output": [
+        {
+          "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#entry/output/report",
+          "@type": "PortBinding",
+          "portName": "report",
+          "dataKey": "report"
+        }
+      ],
+      "parameters": {
+        "@type": "@json",
+        "@value": {
+          "subject": "cartpole"
+        }
+      },
+      "next": {
+        "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#check"
+      },
+      "source": {
+        "@id": "urn:noema:blob:sha256:a35aba2e516854fcef6b0014bbe67b9707991a35531789742f510307473ef043"
+      },
+      "function": "measure",
+      "package": [
+        {
+          "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#entry/dependency/numpy",
+          "@type": "PythonDistribution",
+          "name": "numpy",
+          "version": "2.5.5"
+        },
+        {
+          "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#entry/dependency/scipy",
+          "@type": "PythonDistribution",
+          "name": "scipy",
+          "version": "1.18.1"
+        }
+      ],
+      "hasParameter": [
+        {
+          "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#entry/parameter/subject",
+          "@type": "Parameter",
+          "key": "subject",
+          "value": "cartpole"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#check",
+      "@type": "Check",
+      "claim": {
+        "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#contract/post/0"
+      },
+      "next": {
+        "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#final"
+      },
+      "input": [
+        {
+          "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#check/input/report",
+          "@type": "PortBinding",
+          "portName": "report",
+          "dataKey": "report"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0#final",
+      "@type": "Final"
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/cartpole_summary/version/1.0.0",
+      "@type": "LibraryRevision",
+      "usesGraph": [
+        {
+          "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+        },
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ]
+    }
+  ]
+}

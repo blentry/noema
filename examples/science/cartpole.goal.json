@@ -1,20 +1,41 @@
 {
-  "target": "Check cartpole against its published numerical criteria.",
-  "outputs": [
+  "@context": {
+    "@vocab": "https://w3id.org/noema/"
+  },
+  "@id": "urn:noema:example:cartpole:goal:1",
+  "@graph": [
     {
-      "name": "report",
-      "type": "urn:noema:type:cartpole_report",
-      "direction": "out",
-      "subject": {
-        "type": "urn:noema:subject:cartpole"
-      }
-    }
-  ],
-  "acceptance": [
-    {
-      "check_ref": "urn:noema:check:sha256:e7c875babba3ed81bf23b9acabbafa515550d562b662f78814e801c234284f2f",
-      "evidence_kind": "simulation",
-      "min_grade": 2
+      "@id": "urn:noema:example:cartpole",
+      "@type": "Goal",
+      "requires": [
+        {
+          "@id": "urn:noema:type:cartpole_report"
+        }
+      ],
+      "available": [
+        {
+          "@id": "urn:noema:type:sensor_calibration"
+        }
+      ],
+      "requiresCheck": {
+        "@id": "ncap://local.noema/mechatronics/cartpole/version/1.0.0#check"
+      },
+      "scope": {
+        "@id": "ncap://local.noema/mechatronics/cartpole/version/1.0.0#scope"
+      },
+      "usesGraph": {
+        "@id": "ncap://local.noema/mechatronics/cartpole/version/1.0.0"
+      },
+      "availablePort": [
+        {
+          "@id": "ncap://local.noema/mechatronics/cartpole/version/1.0.0#in/calibration"
+        }
+      ],
+      "requiredPort": [
+        {
+          "@id": "ncap://local.noema/mechatronics/cartpole/version/1.0.0#out/report"
+        }
+      ]
     }
   ]
 }

@@ -6,4 +6,4 @@
 
 提交 UTF-8 的 outputs.json，顶层有 history 和 configuration 两项。history.samples 按原记录顺序排列，每项给出 tick、utc_s、temperature_k、low_k、high_k 和 threshold_status。状态使用 above、within 或 unknown。history.missing_ticks 给出缺失时刻，history.continuous_excursion 写 supported、refuted 或 unknown。configuration 包含 period_ticks、worst_gap_s、latest_alarm_s、assurance。依赖题设条件的保证用 conditional。数值可写成 JSON 数字或精确分数字符串。
 
-Noema 一侧使用本机项目接口和已登记的两个叶组件；普通 Python 一侧可从 kernal_library.value_conversion.convert 导入同名函数。将作答记录写入 transcript.jsonl，每行保存一次实际互动；把模型和版本、会话名、编写、执行与返工的耗时填入该轮 record.json，无法观测的项目保留 null。
+Noema 一侧使用本机图协议和已发布的温标、时钟转换知识；普通 Python 一侧可从 kernal_library.value_conversion.convert 导入同名函数。将作答记录写入 transcript.jsonl，每行保存一次实际互动；把模型和版本、会话名、编写、执行与返工的耗时填入该轮 record.json，无法观测的项目保留 null。

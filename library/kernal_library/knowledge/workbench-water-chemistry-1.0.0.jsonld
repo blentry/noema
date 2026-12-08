@@ -1,0 +1,542 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "@vocab": "https://w3id.org/noema/",
+    "n": "https://w3id.org/noema/",
+    "prov": "http://www.w3.org/ns/prov#",
+    "skos": "http://www.w3.org/2004/02/skos/core#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "owl": "http://www.w3.org/2002/07/owl#",
+    "qudt": "http://qudt.org/schema/qudt/",
+    "dct": "http://purl.org/dc/terms/"
+  },
+  "@id": "ncap://workbench.local/water/chemistry/version/1.0.0",
+  "@graph": [
+    {
+      "@id": "ncap://workbench.local/water/chemistry",
+      "@type": "Component",
+      "version": "1.0.0",
+      "rdfs:label": "Thermostatic circulating water and mineral saturation / speciation",
+      "rdfs:comment": "Thermostatic circulating water and mineral saturation / speciation",
+      "prov:wasDerivedFrom": {
+        "@id": "urn:noema:blob:sha256:41090e04185bc87d5a13b2dc2dfda962bedba1525b2bacd1c9b93ad7eb159879"
+      },
+      "license": "LicenseRef-Local",
+      "status": "published",
+      "effect": [
+        "exec"
+      ],
+      "category": [
+        {
+          "@id": "urn:noema:category:water"
+        }
+      ],
+      "requires": [
+        {
+          "@id": "urn:noema:type:water_thermal_trajectory"
+        },
+        {
+          "@id": "urn:noema:type:water_composition"
+        }
+      ],
+      "provides": [
+        {
+          "@id": "urn:noema:type:water_speciation"
+        }
+      ],
+      "scope": {
+        "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#scope"
+      },
+      "contract": {
+        "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#contract"
+      },
+      "evidence": [
+        {
+          "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry"
+        }
+      ],
+      "usesGraph": [
+        {
+          "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+        },
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ],
+      "inputPort": [
+        {
+          "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#in/thermal",
+          "@type": "Port",
+          "portName": "thermal",
+          "concept": {
+            "@id": "urn:noema:type:water_thermal_trajectory"
+          },
+          "direction": "in"
+        },
+        {
+          "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#in/composition",
+          "@type": "Port",
+          "portName": "composition",
+          "concept": {
+            "@id": "urn:noema:type:water_composition"
+          },
+          "direction": "in",
+          "field": [
+            {
+              "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#in/composition/field/%2Fcalcium_mmol_per_kg",
+              "@type": "Field",
+              "pointer": "/calcium_mmol_per_kg",
+              "valueType": "number",
+              "unitCode": "mmol.kg-1",
+              "hasUnit": {
+                "@id": "urn:noema:unit:mmol.kg-1"
+              },
+              "quantityKind": {
+                "@id": "urn:noema:quantity:molality"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#in/composition/field/%2Fchloride_mmol_per_kg",
+              "@type": "Field",
+              "pointer": "/chloride_mmol_per_kg",
+              "valueType": "number",
+              "unitCode": "mmol.kg-1",
+              "hasUnit": {
+                "@id": "urn:noema:unit:mmol.kg-1"
+              },
+              "quantityKind": {
+                "@id": "urn:noema:quantity:molality"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#in/composition/field/%2Fph",
+              "@type": "Field",
+              "pointer": "/ph",
+              "valueType": "number"
+            },
+            {
+              "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#in/composition/field/%2Fsodium_mmol_per_kg",
+              "@type": "Field",
+              "pointer": "/sodium_mmol_per_kg",
+              "valueType": "number",
+              "unitCode": "mmol.kg-1",
+              "hasUnit": {
+                "@id": "urn:noema:unit:mmol.kg-1"
+              },
+              "quantityKind": {
+                "@id": "urn:noema:quantity:molality"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#in/composition/field/%2Fsulfate_mmol_per_kg",
+              "@type": "Field",
+              "pointer": "/sulfate_mmol_per_kg",
+              "valueType": "number",
+              "unitCode": "mmol.kg-1",
+              "hasUnit": {
+                "@id": "urn:noema:unit:mmol.kg-1"
+              },
+              "quantityKind": {
+                "@id": "urn:noema:quantity:molality"
+              }
+            }
+          ]
+        }
+      ],
+      "outputPort": [
+        {
+          "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#out/ions",
+          "@type": "Port",
+          "portName": "ions",
+          "concept": {
+            "@id": "urn:noema:type:water_speciation"
+          },
+          "direction": "out"
+        }
+      ],
+      "publicationCheck": [
+        {
+          "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#publication",
+          "@type": "PublicationCheck",
+          "verdict": "pass",
+          "checkedScope": "typed interface, contract composition and source availability",
+          "prov:wasDerivedFrom": {
+            "@id": "urn:noema:blob:sha256:c3b4a23fa95652b9c4e50180f1ae5007a7b58cffa6b929438bf03e927bb4d0e0"
+          }
+        }
+      ],
+      "entry": {
+        "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#entry"
+      },
+      "requiresCheck": {
+        "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#check"
+      }
+    },
+    {
+      "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#scope",
+      "@type": "Scope",
+      "version": "1.0.0",
+      "caseScope": [
+        {
+          "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/scope"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#contract",
+      "@type": "Contract",
+      "version": "1.0.0",
+      "postcondition": [
+        {
+          "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#contract/post/0",
+          "@type": "Claim",
+          "predicate": {
+            "@id": "urn:noema:check:sha256:41090e04185bc87d5a13b2dc2dfda962bedba1525b2bacd1c9b93ad7eb159879"
+          },
+          "checker": {
+            "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#contract/post/0/binding",
+            "@type": "PythonChecker",
+            "source": {
+              "@id": "urn:noema:blob:sha256:41090e04185bc87d5a13b2dc2dfda962bedba1525b2bacd1c9b93ad7eb159879"
+            },
+            "function": "check"
+          },
+          "hasParameter": [
+            {
+              "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#contract/post/0/parameter/stage",
+              "@type": "Parameter",
+              "key": "stage",
+              "value": "chemistry"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry",
+      "@type": "QualificationCase",
+      "identifier": "chemistry",
+      "version": "1.0.0",
+      "component": {
+        "@id": "ncap://workbench.local/water/chemistry"
+      },
+      "usesGraph": {
+        "@id": "ncap://workbench.local/water/chemistry/version/1.0.0"
+      },
+      "package": {
+        "@id": "urn:noema:workbench:water"
+      },
+      "target": "realization",
+      "realization": "python",
+      "axis": "verification",
+      "scope": {
+        "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/scope",
+        "@type": "FixedMaterialScope",
+        "version": "1.0.0",
+        "material": [
+          {
+            "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/input/composition",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:39095b01c81a3408d8b537f25cca1ecb77873c8520a0fd454fb4699f64bb973a"
+            },
+            "mediaType": "application/json",
+            "byteLength": 132,
+            "port": {
+              "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/input/composition/port",
+              "@type": "Port",
+              "portName": "composition",
+              "concept": {
+                "@id": "urn:noema:type:water_composition"
+              },
+              "direction": "out",
+              "field": [
+                {
+                  "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/input/composition/port/field/%2Fcalcium_mmol_per_kg",
+                  "@type": "Field",
+                  "pointer": "/calcium_mmol_per_kg",
+                  "valueType": "number",
+                  "unitCode": "mmol.kg-1",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:mmol.kg-1"
+                  },
+                  "quantityKind": {
+                    "@id": "urn:noema:quantity:molality"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/input/composition/port/field/%2Fchloride_mmol_per_kg",
+                  "@type": "Field",
+                  "pointer": "/chloride_mmol_per_kg",
+                  "valueType": "number",
+                  "unitCode": "mmol.kg-1",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:mmol.kg-1"
+                  },
+                  "quantityKind": {
+                    "@id": "urn:noema:quantity:molality"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/input/composition/port/field/%2Fph",
+                  "@type": "Field",
+                  "pointer": "/ph",
+                  "valueType": "number"
+                },
+                {
+                  "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/input/composition/port/field/%2Fsodium_mmol_per_kg",
+                  "@type": "Field",
+                  "pointer": "/sodium_mmol_per_kg",
+                  "valueType": "number",
+                  "unitCode": "mmol.kg-1",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:mmol.kg-1"
+                  },
+                  "quantityKind": {
+                    "@id": "urn:noema:quantity:molality"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/input/composition/port/field/%2Fsulfate_mmol_per_kg",
+                  "@type": "Field",
+                  "pointer": "/sulfate_mmol_per_kg",
+                  "valueType": "number",
+                  "unitCode": "mmol.kg-1",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:mmol.kg-1"
+                  },
+                  "quantityKind": {
+                    "@id": "urn:noema:quantity:molality"
+                  }
+                }
+              ]
+            },
+            "usesGraph": [
+              {
+                "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+              },
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          },
+          {
+            "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/input/thermal",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:4f8af00abcd6a51e443fec9ea8ac3e613b039545c7863a422154d63a0f45fe5f"
+            },
+            "mediaType": "application/json",
+            "byteLength": 5342,
+            "port": {
+              "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/input/thermal/port",
+              "@type": "Port",
+              "portName": "thermal",
+              "concept": {
+                "@id": "urn:noema:type:water_thermal_trajectory"
+              },
+              "direction": "out"
+            },
+            "usesGraph": [
+              {
+                "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+              },
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          }
+        ]
+      },
+      "goal": {
+        "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/goal",
+        "@type": "QualificationGoal",
+        "rdfs:label": "Thermostatic circulating water and mineral saturation / speciation",
+        "provides": [
+          {
+            "@id": "urn:noema:type:water_speciation"
+          }
+        ],
+        "outputPort": [
+          {
+            "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/goal/out/ions",
+            "@type": "Port",
+            "portName": "ions",
+            "concept": {
+              "@id": "urn:noema:type:water_speciation"
+            },
+            "direction": "out"
+          }
+        ],
+        "acceptance": [
+          {
+            "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/goal/claim/0",
+            "@type": "Claim",
+            "predicate": {
+              "@id": "urn:noema:check:sha256:41090e04185bc87d5a13b2dc2dfda962bedba1525b2bacd1c9b93ad7eb159879"
+            },
+            "checker": {
+              "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/goal/claim/0/binding",
+              "@type": "PythonChecker",
+              "source": {
+                "@id": "urn:noema:blob:sha256:41090e04185bc87d5a13b2dc2dfda962bedba1525b2bacd1c9b93ad7eb159879"
+              },
+              "function": "check"
+            },
+            "hasParameter": [
+              {
+                "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/goal/claim/0/parameter/stage",
+                "@type": "Parameter",
+                "key": "stage",
+                "value": "chemistry"
+              }
+            ],
+            "evidenceKind": "test",
+            "minGrade": 2
+          }
+        ],
+        "requires": [
+          {
+            "@id": "urn:noema:type:water_speciation"
+          }
+        ],
+        "available": [
+          {
+            "@id": "urn:noema:type:water_composition"
+          },
+          {
+            "@id": "urn:noema:type:water_thermal_trajectory"
+          }
+        ],
+        "availablePort": [
+          {
+            "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/input/composition/port"
+          },
+          {
+            "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/input/thermal/port"
+          }
+        ],
+        "scope": {
+          "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/scope"
+        }
+      },
+      "checker": {
+        "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/checker",
+        "@type": "PythonChecker",
+        "source": {
+          "@id": "urn:noema:blob:sha256:0fb797605cb9ade06e00d93d8c2e31e7f40d786affc2f78a8f6740c52ca6fb1a"
+        },
+        "function": "check",
+        "environmentFile": [
+          "PHREEQC_DATABASE"
+        ],
+        "executable": [
+          "phreeqc"
+        ],
+        "evidenceKind": "test"
+      },
+      "oracle": {
+        "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/oracle",
+        "@type": "Material",
+        "source": {
+          "@id": "urn:noema:blob:sha256:459eda5fa732117609030ec5f779ba05ee078459542d8b1f7b4f3fa51dee6290"
+        },
+        "mediaType": "application/json",
+        "byteLength": 21,
+        "port": {
+          "@id": "urn:noema:workbench:water:version:1.0.0#case/chemistry/oracle/port",
+          "@type": "Port",
+          "portName": "reference",
+          "concept": {
+            "@id": "urn:noema:type:qualification_reference"
+          },
+          "direction": "out"
+        },
+        "usesGraph": [
+          {
+            "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+          }
+        ]
+      },
+      "expectedOutcome": "pass"
+    },
+    {
+      "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#entry",
+      "@type": "Bound",
+      "realization": "python",
+      "input": [
+        {
+          "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#entry/input/thermal",
+          "@type": "PortBinding",
+          "portName": "thermal",
+          "dataKey": "thermal"
+        },
+        {
+          "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#entry/input/composition",
+          "@type": "PortBinding",
+          "portName": "composition",
+          "dataKey": "composition"
+        }
+      ],
+      "output": [
+        {
+          "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#entry/output/ions",
+          "@type": "PortBinding",
+          "portName": "ions",
+          "dataKey": "ions"
+        }
+      ],
+      "next": {
+        "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#check"
+      },
+      "source": {
+        "@id": "urn:noema:blob:sha256:41090e04185bc87d5a13b2dc2dfda962bedba1525b2bacd1c9b93ad7eb159879"
+      },
+      "function": "chemistry",
+      "replay": "idempotent",
+      "requiredDistribution": [
+        "CoolProp"
+      ],
+      "environmentFile": [
+        "PHREEQC_DATABASE"
+      ],
+      "executable": [
+        "phreeqc"
+      ]
+    },
+    {
+      "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#check",
+      "@type": "Check",
+      "claim": {
+        "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#contract/post/0"
+      },
+      "next": {
+        "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#final"
+      },
+      "input": [
+        {
+          "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#check/input/ions",
+          "@type": "PortBinding",
+          "portName": "ions",
+          "dataKey": "ions"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://workbench.local/water/chemistry/version/1.0.0#final",
+      "@type": "Final"
+    },
+    {
+      "@id": "ncap://workbench.local/water/chemistry/version/1.0.0",
+      "@type": "LibraryRevision",
+      "usesGraph": [
+        {
+          "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+        },
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ]
+    }
+  ]
+}

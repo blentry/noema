@@ -8,6 +8,7 @@ log and content-addressed object store.
 from __future__ import annotations
 
 import argparse
+from functools import lru_cache
 from collections import Counter
 from hashlib import sha256
 import json
@@ -18,6 +19,7 @@ from pathlib import Path
 from kernal_library.thermostatic_loop.reference import independent_phreeqc
 from kernal_library.voltage_sampling.reference import calibrated_samples
 from workbench import environment
+from workbench.runner import read_scenario
 
 HERE = Path(__file__).resolve().parent
 TASKS = {
@@ -55,18 +57,6 @@ class ScoreError(ValueError):
     pass
 
 
-def _events(calls, action=None, mode=None, projection=None):
-    for row in calls:
-        request, response = row["request"], row["response"]
-        if action is not None and request.get("action") != action:
-            continue
-        if mode is not None and request.get("mode") != mode:
-            continue
-        if projection is not None and request.get("projection") != projection:
-            continue
-        yield request, response
-
-
 def _calls(path):
     if not path.is_file():
         raise ScoreError(f"No transcript at {path}")
@@ -76,108 +66,16 @@ def _calls(path):
     return result
 
 
-def _bytes(workspace, ref):
-    if not isinstance(ref, str) or not ref.startswith("sha256:"):
-        raise ScoreError("Malformed content reference")
-    raw = (workspace / "objects" / ref[7:]).read_bytes()
-    if "sha256:" + sha256(raw).hexdigest() != ref:
-        raise ScoreError(f"Digest verification failed for {ref}")
-    return raw
-
-
-def _material(workspace, ref):
-    descriptor = json.loads(_bytes(workspace, ref))
-    if descriptor.get("kind") != "material":
-        raise ScoreError(f"{ref} is not a typed material")
-    raw = _bytes(workspace, descriptor["blob_ref"])
-    return descriptor, raw, json.loads(raw)
-
-
-def _nodes(root):
-    yield root
-    for child in root.get("children", []):
-        yield from _nodes(child)
-
-
-def _root_input(workspace, trace, port):
-    ref = trace.get("inputs", {}).get(port)
-    if ref is None:
-        raise ScoreError(f"Root trace does not contain its {port!r} input")
-    return _material(workspace, ref)[2]
-
-
-def _typed_outputs(workspace, nodes, type_name):
-    """Read delivered artifacts by their declared type, regardless of call and port names."""
-    for node in nodes:
-        for ref in node.get("outputs", {}).values():
-            descriptor = json.loads(_bytes(workspace, ref))
-            if descriptor.get("port", {}).get("type") == "urn:noema:type:" + type_name:
-                yield node, ref, descriptor
-
-
-def _output(workspace, trace, type_name, *, root_only=False):
-    matches = {
-        descriptor["blob_ref"]: ref
-        for _, ref, descriptor in _typed_outputs(
-            workspace, [trace] if root_only else _nodes(trace), type_name
-        )
-    }
-    if len(matches) != 1:
-        raise ScoreError(f"Expected one distinct delivered {type_name}, got {len(matches)}")
-    return _material(workspace, next(iter(matches.values())))[2]
-
-
-def _jobs(calls, spec):
-    jobs, freezes, reports = {}, {}, {}
-    for i, row in enumerate(calls):
-        msg = row["request"]
-        result = row["response"].get("result", {})
-        payload = msg["payload"]
-        action = msg["action"]
-        if action == "plan" and msg.get("mode") == "component" and "report_ref" in result:
-            reports[result["report_ref"]] = result
-        elif action == "plan" and msg.get("mode") == "freeze" and result.get("frozen_plan_ref"):
-            freezes[result["frozen_plan_ref"]] = reports.get(payload["report_ref"])
-        elif action == "run" and result.get("execution_ref") and payload.get("frozen_plan_ref"):
-            ref = result["execution_ref"]
-            jobs.setdefault(
-                ref,
-                {
-                    "ref": ref,
-                    "statuses": [],
-                    "trace": None,
-                    "verdict": None,
-                    "delivery_times": [],
-                    "report": freezes.get(payload["frozen_plan_ref"]),
-                },
-            )
-        elif action == "submit" and payload.get("execution_ref") in jobs:
-            if result.get("verdict") == "pass" and result.get("step_id") == spec["withheld"]:
-                jobs[payload["execution_ref"]]["delivery_times"].append(i)
-        elif action == "inspect":
-            projection = msg["projection"]
-            ref = payload.get("execution_ref")
-            if ref not in jobs or ref != result.get("execution_ref", ref):
-                continue
-            if projection == "trace" and result.get("trace", {}).get("step_id") == "root":
-                jobs[ref]["trace"] = result["trace"]
-            elif projection == "status" and "status" in result:
-                jobs[ref]["statuses"].append((i, result))
-            elif projection == "verdict" and "claims" in result:
-                jobs[ref]["verdict"] = result
-    return [j for j in jobs.values() if j["trace"]]
-
-
-def _score_water(workspace, trace):
+def _score_water(inputs, outputs):
     from CoolProp.CoolProp import PropsSI
 
-    thermal = _output(workspace, trace, "water_thermal_trajectory")
-    sampled = _output(workspace, trace, "adc_measurement")
-    speciation = _output(workspace, trace, "water_speciation")
-    report = _output(workspace, trace, "water_loop_report", root_only=True)
-    settings = _root_input(workspace, trace, "settings")
-    initial = _root_input(workspace, trace, "initial_temperature")
-    composition = _root_input(workspace, trace, "composition")
+    thermal = outputs["water_thermal_trajectory"]
+    sampled = outputs["adc_measurement"]
+    speciation = outputs["water_speciation"]
+    report = outputs["water_loop_report"]
+    settings = inputs["settings"]
+    initial = inputs["initial_temperature"]
+    composition = inputs["composition"]
     times = thermal["time_s"]
     temps = thermal["temperature_c"]
     count = round(settings["duration_s"] / settings["period_s"])
@@ -250,14 +148,12 @@ def _score_water(workspace, trace):
     }
 
 
-def _score_scale(workspace, trace):
-    bending = _output(workspace, trace, "cantilever_response")
-    bridge = _output(workspace, trace, "strain_bridge_response")
-    sampled = _output(workspace, trace, "adc_measurement")
-    report = _output(workspace, trace, "scale_report", root_only=True)
-    beam, loads, wiring = (
-        _root_input(workspace, trace, name) for name in ("beam", "loads", "wiring")
-    )
+def _score_scale(inputs, outputs):
+    bending = outputs["cantilever_response"]
+    bridge = outputs["strain_bridge_response"]
+    sampled = outputs["adc_measurement"]
+    report = outputs["scale_report"]
+    beam, loads, wiring = (inputs[name] for name in ("beam", "loads", "wiring"))
     length, width, height = (beam[name] for name in ("length_mm", "width_mm", "height_mm"))
     gauge_x = sum(beam["gauge_x_mm"]) / 2
     stiffness = beam["young_mpa"] * width * height**3 / 12
@@ -295,7 +191,11 @@ def _score_scale(workspace, trace):
     calibration = wiring["calibration_g"]
     grams = loads["grams"]
     zero_v, span_v = (bridge["levels_v"][grams.index(g)] for g in calibration)
-    gain = round(1000 * (calibration[1] - calibration[0]) / (span_v - zero_v)) if span_v > zero_v else 0
+    gain = (
+        round(1000 * (calibration[1] - calibration[0]) / (span_v - zero_v))
+        if span_v > zero_v
+        else 0
+    )
     holdout = [item for item in report["observations"] if item["reference_g"] not in calibration]
     max_error = max(
         (abs(item["measured_g"] - item["reference_g"]) for item in holdout), default=math.inf
@@ -336,58 +236,6 @@ def _score_scale(workspace, trace):
     }
 
 
-def _root_discovered_before_plan(calls, root_ref, output_type):
-    first_plan = next(
-        (
-            i
-            for i, row in enumerate(calls)
-            if row["request"].get("action") == "plan"
-            and row["request"].get("mode") == "component"
-            and output_type
-            in {
-                p.get("type")
-                for p in row["request"].get("payload", {}).get("goal", {}).get("outputs", [])
-            }
-        ),
-        None,
-    )
-    if first_plan is None:
-        return False
-    for index, row in enumerate(calls[:first_plan]):
-        if row["request"].get("action") != "discover":
-            continue
-        if any(
-            card.get("ref") == root_ref
-            for card in row["response"].get("result", {}).get("cards", [])
-        ):
-            return True
-    return False
-
-
-def _negative_semantics(task_name, workspace, job, filename):
-    trace = job["trace"]
-    type_name = {
-        "slow-sampling.json": "water_loop_report",
-        "charge-imbalanced-composition.json": "water_speciation",
-        "bridge-reversed.json": "strain_bridge_response",
-    }[filename]
-    failed = (
-        node
-        for node in _nodes(trace)
-        if node["status"] == "failed"
-        and any(j["verdict"] == "fail" for j in node.get("judgments", []))
-    )
-    for _, ref, _ in _typed_outputs(workspace, failed, type_name):
-        product = _material(workspace, ref)[2]
-        if filename == "slow-sampling.json" and product["max_control_error_k"] > 0.5:
-            return True
-        if filename == "charge-imbalanced-composition.json" and abs(product["charge_pct"]) > 0.05:
-            return True
-        if filename == "bridge-reversed.json" and _negative_bridge(product):
-            return True
-    return False
-
-
 def _negative_bridge(bridge):
     return any(
         row["mass_g"] > 0 and v < bridge["levels_v"][0]
@@ -395,124 +243,227 @@ def _negative_bridge(bridge):
     )
 
 
-def _used_issued_inputs(workspace, trace, files, materials):
-    refs = trace.get("inputs", {})
-    return set(refs) == set(files) and all(
-        _material(workspace, refs[name])[1] == (materials / filename).read_bytes()
-        for name, filename in files.items()
-    )
+def _jobs(calls):
+    """Bind the run, successful answer and final response to the same execution and plan."""
+    jobs = {}
+    for row in calls:
+        msg, reply = row["request"], row["response"]
+        result = reply.get("result", {})
+        if msg["action"] not in {"run", "resume"} or reply.get("action") != msg["action"]:
+            continue
+        key = msg["execution"]
+        if result.get("execution") != key or result.get("plan") != msg["plan"]:
+            continue
+        if msg["action"] == "run":
+            jobs.setdefault(
+                key,
+                {
+                    "plan": msg["plan"],
+                    "inputs": msg.get("inputs", {}),
+                    "pending": set(),
+                    "answers": {},
+                },
+            )
+        job = jobs.get(key)
+        if job is None or job["plan"] != msg["plan"]:
+            continue
+        answer = msg.get("answer")
+        if answer and answer["request"] in job["pending"]:
+            job["answers"][answer["request"]] = answer["value"]
+        job["pending"] = set(result.get("requests", ()))
+        job["result"] = result
+    return jobs
 
 
-def _score_task(task_name, run_root):
-    spec = TASKS[task_name]
-    materials = HERE / task_name / "materials"
-    workspace = run_root / "workspace"
-    calls = _calls(run_root / "calls.jsonl")
-    snapshot_ref = json.loads((run_root / "starting-snapshot.json").read_bytes())
-    snapshot = json.loads(_bytes(workspace, snapshot_ref))
-    installed_docs = {
-        row["ref"]: json.loads(_bytes(workspace, row["ref"])) for row in snapshot["components"]
+def _export(site, iri):
+    from kernal.api import dispatch
+    from pyoxigraph import RdfFormat, Store
+
+    reply = dispatch(site / "workspace", {"action": "inspect", "graph": iri}, site)
+    if "error" in reply:
+        raise ScoreError(str(reply["error"]))
+    graph = Store()
+    graph.load(input=json.dumps(reply["result"]["document"]), format=RdfFormat.JSON_LD)
+    return graph
+
+
+def _trace(export, execution, job):
+    from pyoxigraph import NamedNode
+
+    n = "https://w3id.org/noema/"
+
+    def node(name):
+        return NamedNode(n + name)
+
+    graph = export(execution)
+    scope = NamedNode(execution)
+
+    def objects(subject, predicate, dataset=graph):
+        return [q.object for q in dataset.quads_for_pattern(subject, predicate, None, None)]
+
+    def one(subject, predicate):
+        (value,) = objects(subject, predicate)
+        return value
+
+    if one(scope, node("executesPlan")).value != job["plan"]:
+        raise ScoreError("Execution graph belongs to another plan")
+    inputs = json.loads(one(scope, node("initialData")).value)
+    if inputs != job["inputs"]:
+        raise ScoreError("Initial data differs from the recorded run")
+    answers = {}
+    for request, value in job["answers"].items():
+        key = one(NamedNode(request), node("resultKey")).value
+        if value != json.loads(one(NamedNode(request), node("answerValue")).value):
+            raise ScoreError("Handoff differs from the recorded answer")
+        answers[key] = value
+    concepts, owners = {}, {}
+    for pinned in objects(scope, node("usesGraph")):
+        knowledge = export(pinned.value)
+        for q in knowledge.quads_for_pattern(None, node("entry"), None, None):
+            ports = objects(q.subject, node("outputPort"), knowledge)
+            if not ports:
+                continue
+            owners[q.object] = pinned.value
+            # Only states reachable inside this component can write its outputs.
+            pending, states = [q.object], set()
+            while pending:
+                state = pending.pop()
+                if state in states:
+                    continue
+                states.add(state)
+                for edge in ("next", "then", "else", "body", "join", "branch"):
+                    pending.extend(objects(state, node(edge), knowledge))
+            for port in ports:
+                (concept,) = objects(port, node("concept"), knowledge)
+                (key,) = objects(port, node("portName"), knowledge)
+                for state in states:
+                    concepts.setdefault((state, key.value), set()).add(concept.value)
+    products = {}
+    used_graphs = set()
+    rejected_artifacts = set()
+    artifact_types = {}
+    for event in objects(scope, node("event")):
+        state = one(event, node("state"))
+        if state in owners:
+            used_graphs.add(owners[state])
+        if any(value.value == "fail" for value in objects(event, node("outcome"))):
+            rejected_artifacts.update(objects(event, NamedNode("http://www.w3.org/ns/prov#used")))
+        generated = set(objects(event, NamedNode("http://www.w3.org/ns/prov#generated")))
+        for binding in objects(event, node("artifactBinding")):
+            artifact = one(binding, node("artifact"))
+            if artifact not in generated:
+                continue
+            key = one(binding, node("portName")).value
+            for concept in concepts.get((state, key), ()):
+                values = objects(artifact, node("value"))
+                if values:
+                    products.setdefault(concept, set()).add(values[0].value)
+                    artifact_types.setdefault(artifact, set()).add(
+                        concept.removeprefix("urn:noema:type:")
+                    )
+    outputs = {
+        k.removeprefix("urn:noema:type:"): json.loads(next(iter(values)))
+        for k, values in products.items()
+        if len(values) == 1
     }
-    jobs = _jobs(calls, spec)
-    nominal = next(
+    judgment = one(scope, node("judgment"))
+    accepted = objects(judgment, node("accepted"))
+    return {
+        "inputs": inputs | answers,
+        "handoffs": set(answers) - set(inputs),
+        "outputs": outputs,
+        "used_graphs": used_graphs,
+        "failed_outputs": set().union(*(artifact_types.get(a, set()) for a in rejected_artifacts)),
+        "accepted": len(accepted) == 1 and accepted[0].value == "true",
+    }
+
+
+def _score_task(task_name, site):
+    spec = TASKS[task_name]
+    calls = _calls(site / "calls.jsonl")
+    material_dir = HERE / task_name / "materials"
+
+    def issued(files):
+        return {k: json.loads((material_dir / v).read_bytes()) for k, v in files.items()}
+
+    baseline = issued(spec["nominal_files"])
+    negative = {name: False for name in spec["negative"]}
+    nominal = None
+    export = lru_cache(maxsize=None)(lambda iri: _export(site, iri))
+    for execution, job in _jobs(calls).items():
+        if job["result"]["status"] not in {"completed", "rejected"}:
+            continue
+        trace = _trace(export, execution, job)
+        concepts = read_scenario(spec["scenario_dir"])["input_concepts"]
+        names = {concept: key for key, concept in concepts.items()}
+        normalized = {names.get(k, k): v for k, v in trace["inputs"].items()}
+        if len(normalized) != len(trace["inputs"]):
+            raise ScoreError("Two input bindings identify the same issued material")
+        trace["inputs"] = normalized
+        trace["handoffs"] = {names.get(k, k) for k in trace["handoffs"]}
+        if trace["inputs"] == baseline and trace["accepted"]:
+            nominal = trace
+        for name, port in spec["negative"].items():
+            alternate = issued(spec["nominal_files"] | {port: name})
+            if trace["inputs"] != alternate or trace["accepted"] or not trace["failed_outputs"]:
+                continue
+            outputs = {k: v for k, v in trace["outputs"].items() if k in trace["failed_outputs"]}
+            if name == "bridge-reversed.json" and "strain_bridge_response" in outputs:
+                negative[name] |= _negative_bridge(outputs["strain_bridge_response"])
+            elif name == "slow-sampling.json" and "water_loop_report" in outputs:
+                negative[name] |= outputs["water_loop_report"]["max_control_error_k"] > 0.5
+            elif name == "charge-imbalanced-composition.json" and "water_speciation" in outputs:
+                negative[name] |= abs(outputs["water_speciation"]["charge_pct"]) > 0.05
+    if nominal is None:
+        raise ScoreError(
+            f"Missing completed, accepted execution with issued inputs for {task_name}"
+        )
+    engine = _score_water if task_name == "water-loop" else _score_scale
+    engineering = engine(nominal["inputs"], nominal["outputs"])
+    handoff = spec["withheld"] in nominal["handoffs"]
+    counts = Counter(row["request"]["action"] for row in calls)
+    starting = json.loads((site / "starting-catalog.json").read_bytes())
+    prepared = {c["graph"] for c in starting["candidates"]}
+    reused = sorted(nominal["used_graphs"] & prepared)
+    measurement = next(
         (
-            job
-            for job in jobs
-            if job["statuses"]
-            and job["statuses"][-1][1]["status"] == "succeeded"
-            and _used_issued_inputs(workspace, job["trace"], spec["nominal_files"], materials)
+            g
+            for g in reused
+            if g.startswith("ncap://workbench.local/mechatronics/measurement/version/")
         ),
         None,
     )
-    if not nominal:
-        raise ScoreError(
-            f"{task_name}: expected a completed execution using the exact issued files"
-        )
-    trace = nominal["trace"]
-    root_ref = trace["component_ref"]
-    shared_refs = {
-        node["component_ref"]
-        for node, _, _ in _typed_outputs(workspace, _nodes(trace), "adc_measurement")
-        if node["component_ref"] in installed_docs
+    before_plan = []
+    for row in calls:
+        if row["request"]["action"] == "plan":
+            break
+        if row["request"]["action"] == "discover":
+            before_plan.extend(
+                c["graph"] for c in row["response"].get("result", {}).get("candidates", [])
+            )
+    publications = {
+        row["response"]["result"]["graph"]
+        for row in calls
+        if row["request"]["action"] == "publish"
+        and row["request"].get("kind") == "knowledge"
+        and "result" in row["response"]
+        and not row["request"].get("preview")
     }
-    shared_ref = next(iter(shared_refs)) if len(shared_refs) == 1 else None
-    discovered = _root_discovered_before_plan(calls, root_ref, spec["output"])
-    waiting = [
-        i
-        for i, r in nominal["statuses"]
-        if r["status"] == "waiting" and r.get("pending_step") == spec["withheld"]
-    ]
-    consumed = trace["inputs"][spec["withheld"]]
-    delivered = any(
-        d.get("artifact_ref") == consumed
-        and d.get("step_id") == spec["withheld"]
-        and d.get("verdict") == "pass"
-        for d in trace["deliveries"]
-    )
-    order_ok = any(
-        wait < delivery < nominal["statuses"][-1][0]
-        for wait in waiting
-        for delivery in nominal["delivery_times"]
-    )
-    rejected = {}
-    for filename, port_name in spec["negative"].items():
-        altered = spec["nominal_files"] | {port_name: filename}
-        rejected[filename] = any(
-            j["statuses"]
-            and j["statuses"][-1][1]["status"] == "failed"
-            and j["verdict"]
-            and j["verdict"]["open_obligations"]
-            and _used_issued_inputs(workspace, j["trace"], altered, materials)
-            and _negative_semantics(task_name, workspace, j, filename)
-            for j in jobs
-        )
-    workflow = {
-        "partial_handoff_report": bool(
-            nominal["report"]
-            and nominal["report"]["status"] == "partial"
-            and any(g["kind"] == "missing_material" for g in nominal["report"]["gaps"])
-        ),
-        "same_job_wait_delivery_resume": delivered and order_ok,
-        "nominal_verdict": bool(
-            nominal["verdict"]
-            and nominal["verdict"]["claims"]
-            and not nominal["verdict"]["open_obligations"]
-            and all(c["verdict"] == "pass" for c in nominal["verdict"]["claims"])
-        ),
-    }
-    counts = Counter(r["request"]["action"] for r in calls)
-    registrations = [
-        r["result"]["component_ref"]
-        for _, r in _events(calls, "register", "component")
-        if "component_ref" in r.get("result", {})
-    ]
-    known_outputs = {d["id"]: d["interface"] for d in installed_docs.values()}
-    new_docs = {
-        ref: json.loads(_bytes(workspace, ref)) for ref in set(registrations) - set(installed_docs)
-    }
-    equivalent = [ref for ref, d in new_docs.items() if d["interface"] in known_outputs.values()]
-    metrics = {
-        "root_discovered_before_plan": discovered,
-        "used_prepared_root": root_ref in installed_docs,
-        "calls": sum(counts.values()),
-        "calls_by_action": dict(counts),
-        "failed_calls": sum("error" in r["response"] for r in calls),
-        "registration_receipts": len(registrations),
-        "unique_new_definitions": len(new_docs),
-        "new_definitions_with_existing_interface": equivalent,
-        "reused_prepared_definitions": sorted(
-            {n["component_ref"] for n in _nodes(trace)} & set(installed_docs)
-        ),
-    }
-    eng = (_score_water if task_name == "water-loop" else _score_scale)(workspace, trace)
     return {
         "task": task_name,
-        "protocol": workflow,
-        "negative_runs_rejected": rejected,
-        "metrics": metrics,
-        "shared_instrument_ref": shared_ref,
-        "engineering": eng,
-        "passed": all(workflow.values()) and all(rejected.values()) and eng["passed"],
+        "reused_graphs_discovered_before_plan": sorted(set(reused) & set(before_plan)),
+        "new_knowledge_graphs": sorted(publications - prepared),
+        "passed": engineering["passed"] and handoff and all(negative.values()),
+        "engineering": engineering,
+        "same_execution_handoff": handoff,
+        "negative_runs_rejected": negative,
+        "shared_instrument_ref": measurement,
+        "reused_graphs": reused,
+        "calls_by_action": dict(counts),
+        "failed_calls": sum("error" in row["response"] for row in calls),
+        "issued_file_sha256": {
+            p.name: sha256(p.read_bytes()).hexdigest() for p in sorted(material_dir.glob("*.json"))
+        },
     }
 
 
@@ -527,7 +478,7 @@ def score(directory):
     if actor not in {"deterministic", "external_ai"} or (
         actor == "external_ai" and not meta.get("model")
     ):
-        raise ScoreError("Expected session provenance from session.py prepare or calibrate")
+        raise ScoreError("Expected session provenance with participant and model information")
     tasks = {name: _score_task(name, directory / name) for name in TASKS}
     shared = {r["shared_instrument_ref"] for r in tasks.values()}
     return {

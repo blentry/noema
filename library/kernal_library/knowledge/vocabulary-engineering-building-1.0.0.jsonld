@@ -1,0 +1,43 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "@vocab": "https://w3id.org/noema/",
+    "n": "https://w3id.org/noema/",
+    "prov": "http://www.w3.org/ns/prov#",
+    "skos": "http://www.w3.org/2004/02/skos/core#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "owl": "http://www.w3.org/2002/07/owl#",
+    "qudt": "http://qudt.org/schema/qudt/",
+    "dct": "http://purl.org/dc/terms/"
+  },
+  "@id": "urn:noema:vocabulary:engineering:building:version:1.0.0",
+  "@graph": [
+    {
+      "@id": "urn:noema:vocabulary:engineering:building",
+      "@type": "Vocabulary",
+      "version": "1.0.0",
+      "definesTerm": [
+        {
+          "@id": "urn:noema:type:building_heating_problem"
+        },
+        {
+          "@id": "urn:noema:type:building_heating_answer"
+        }
+      ]
+    },
+    {
+      "@id": "urn:noema:type:building_heating_problem",
+      "@type": "ArtifactType",
+      "rdfs:label": "building problem",
+      "skos:definition": "Fixed engineering case materials for building.",
+      "encoding": "json"
+    },
+    {
+      "@id": "urn:noema:type:building_heating_answer",
+      "@type": "ArtifactType",
+      "rdfs:label": "building answer",
+      "skos:definition": "Engineering result report for the problem family for building.",
+      "encoding": "json"
+    }
+  ]
+}

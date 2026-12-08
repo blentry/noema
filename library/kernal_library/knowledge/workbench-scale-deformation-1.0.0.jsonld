@@ -1,0 +1,692 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "@vocab": "https://w3id.org/noema/",
+    "n": "https://w3id.org/noema/",
+    "prov": "http://www.w3.org/ns/prov#",
+    "skos": "http://www.w3.org/2004/02/skos/core#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "owl": "http://www.w3.org/2002/07/owl#",
+    "qudt": "http://qudt.org/schema/qudt/",
+    "dct": "http://purl.org/dc/terms/"
+  },
+  "@id": "ncap://workbench.local/scale/deformation/version/1.0.0",
+  "@graph": [
+    {
+      "@id": "ncap://workbench.local/scale/deformation",
+      "@type": "Component",
+      "version": "1.0.0",
+      "rdfs:label": "Verify a strain-gauge cantilever weighing instrument / deformation",
+      "rdfs:comment": "Verify a strain-gauge cantilever weighing instrument / deformation",
+      "prov:wasDerivedFrom": {
+        "@id": "urn:noema:blob:sha256:602c121a012a34b3b3c370c43a91e50bf55a5aa39fdb5d68caaeae1f9f486a50"
+      },
+      "license": "LicenseRef-Local",
+      "status": "published",
+      "effect": [
+        "exec"
+      ],
+      "category": [
+        {
+          "@id": "urn:noema:category:scale"
+        }
+      ],
+      "requires": [
+        {
+          "@id": "urn:noema:type:quadratic_brick_models"
+        },
+        {
+          "@id": "urn:noema:type:cantilever_geometry"
+        },
+        {
+          "@id": "urn:noema:type:weighing_load_sweep"
+        }
+      ],
+      "provides": [
+        {
+          "@id": "urn:noema:type:cantilever_response"
+        }
+      ],
+      "scope": {
+        "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#scope"
+      },
+      "contract": {
+        "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#contract"
+      },
+      "evidence": [
+        {
+          "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation"
+        }
+      ],
+      "usesGraph": [
+        {
+          "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+        },
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ],
+      "inputPort": [
+        {
+          "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#in/meshes",
+          "@type": "Port",
+          "portName": "meshes",
+          "concept": {
+            "@id": "urn:noema:type:quadratic_brick_models"
+          },
+          "direction": "in"
+        },
+        {
+          "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#in/beam",
+          "@type": "Port",
+          "portName": "beam",
+          "concept": {
+            "@id": "urn:noema:type:cantilever_geometry"
+          },
+          "direction": "in",
+          "field": [
+            {
+              "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#in/beam/field/%2Fgauge_x_mm",
+              "@type": "Field",
+              "pointer": "/gauge_x_mm",
+              "valueType": "array",
+              "unitCode": "mm",
+              "hasUnit": {
+                "@id": "urn:noema:unit:mm"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Length"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#in/beam/field/%2Fheight_mm",
+              "@type": "Field",
+              "pointer": "/height_mm",
+              "valueType": "number",
+              "unitCode": "mm",
+              "hasUnit": {
+                "@id": "urn:noema:unit:mm"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Length"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#in/beam/field/%2Flength_mm",
+              "@type": "Field",
+              "pointer": "/length_mm",
+              "valueType": "number",
+              "unitCode": "mm",
+              "hasUnit": {
+                "@id": "urn:noema:unit:mm"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Length"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#in/beam/field/%2Fmesh_sizes_mm",
+              "@type": "Field",
+              "pointer": "/mesh_sizes_mm",
+              "valueType": "array",
+              "unitCode": "mm",
+              "hasUnit": {
+                "@id": "urn:noema:unit:mm"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Length"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#in/beam/field/%2Fpoisson",
+              "@type": "Field",
+              "pointer": "/poisson",
+              "valueType": "number"
+            },
+            {
+              "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#in/beam/field/%2Fwidth_mm",
+              "@type": "Field",
+              "pointer": "/width_mm",
+              "valueType": "number",
+              "unitCode": "mm",
+              "hasUnit": {
+                "@id": "urn:noema:unit:mm"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Length"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#in/beam/field/%2Fyoung_mpa",
+              "@type": "Field",
+              "pointer": "/young_mpa",
+              "valueType": "number",
+              "unitCode": "MPa",
+              "hasUnit": {
+                "@id": "urn:noema:unit:MPa"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Pressure"
+              }
+            }
+          ]
+        },
+        {
+          "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#in/loads",
+          "@type": "Port",
+          "portName": "loads",
+          "concept": {
+            "@id": "urn:noema:type:weighing_load_sweep"
+          },
+          "direction": "in",
+          "field": [
+            {
+              "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#in/loads/field/%2Fgrams",
+              "@type": "Field",
+              "pointer": "/grams",
+              "valueType": "array",
+              "unitCode": "g",
+              "hasUnit": {
+                "@id": "urn:noema:unit:g"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Mass"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#in/loads/field/%2Fgravity_m_s2",
+              "@type": "Field",
+              "pointer": "/gravity_m_s2",
+              "valueType": "number",
+              "unitCode": "m.s-2",
+              "hasUnit": {
+                "@id": "urn:noema:unit:m.s-2"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Acceleration"
+              }
+            }
+          ]
+        }
+      ],
+      "outputPort": [
+        {
+          "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#out/bending",
+          "@type": "Port",
+          "portName": "bending",
+          "concept": {
+            "@id": "urn:noema:type:cantilever_response"
+          },
+          "direction": "out"
+        }
+      ],
+      "publicationCheck": [
+        {
+          "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#publication",
+          "@type": "PublicationCheck",
+          "verdict": "pass",
+          "checkedScope": "typed interface, contract composition and source availability",
+          "prov:wasDerivedFrom": {
+            "@id": "urn:noema:blob:sha256:ec66e1d8a86152f5a817e73fc62f9d7ce97274e8da8b54043ec3883ef85ec24f"
+          }
+        }
+      ],
+      "entry": {
+        "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#entry"
+      },
+      "requiresCheck": {
+        "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#check"
+      }
+    },
+    {
+      "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#scope",
+      "@type": "Scope",
+      "version": "1.0.0",
+      "caseScope": [
+        {
+          "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/scope"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#contract",
+      "@type": "Contract",
+      "version": "1.0.0",
+      "postcondition": [
+        {
+          "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#contract/post/0",
+          "@type": "Claim",
+          "predicate": {
+            "@id": "urn:noema:check:sha256:602c121a012a34b3b3c370c43a91e50bf55a5aa39fdb5d68caaeae1f9f486a50"
+          },
+          "checker": {
+            "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#contract/post/0/binding",
+            "@type": "PythonChecker",
+            "source": {
+              "@id": "urn:noema:blob:sha256:602c121a012a34b3b3c370c43a91e50bf55a5aa39fdb5d68caaeae1f9f486a50"
+            },
+            "function": "check"
+          },
+          "hasParameter": [
+            {
+              "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#contract/post/0/parameter/stage",
+              "@type": "Parameter",
+              "key": "stage",
+              "value": "deformation"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation",
+      "@type": "QualificationCase",
+      "identifier": "deformation",
+      "version": "1.0.0",
+      "component": {
+        "@id": "ncap://workbench.local/scale/deformation"
+      },
+      "usesGraph": {
+        "@id": "ncap://workbench.local/scale/deformation/version/1.0.0"
+      },
+      "package": {
+        "@id": "urn:noema:workbench:scale"
+      },
+      "target": "realization",
+      "realization": "python",
+      "axis": "verification",
+      "scope": {
+        "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/scope",
+        "@type": "FixedMaterialScope",
+        "version": "1.0.0",
+        "material": [
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/input/beam",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:f18a2348babff1cf90d5fa6b19a2bf0015ebea04cc5f7e084a44f91498026ac0"
+            },
+            "mediaType": "application/json",
+            "byteLength": 194,
+            "port": {
+              "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/input/beam/port",
+              "@type": "Port",
+              "portName": "beam",
+              "concept": {
+                "@id": "urn:noema:type:cantilever_geometry"
+              },
+              "direction": "out",
+              "field": [
+                {
+                  "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/input/beam/port/field/%2Fgauge_x_mm",
+                  "@type": "Field",
+                  "pointer": "/gauge_x_mm",
+                  "valueType": "array",
+                  "unitCode": "mm",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:mm"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Length"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/input/beam/port/field/%2Fheight_mm",
+                  "@type": "Field",
+                  "pointer": "/height_mm",
+                  "valueType": "number",
+                  "unitCode": "mm",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:mm"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Length"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/input/beam/port/field/%2Flength_mm",
+                  "@type": "Field",
+                  "pointer": "/length_mm",
+                  "valueType": "number",
+                  "unitCode": "mm",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:mm"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Length"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/input/beam/port/field/%2Fmesh_sizes_mm",
+                  "@type": "Field",
+                  "pointer": "/mesh_sizes_mm",
+                  "valueType": "array",
+                  "unitCode": "mm",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:mm"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Length"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/input/beam/port/field/%2Fpoisson",
+                  "@type": "Field",
+                  "pointer": "/poisson",
+                  "valueType": "number"
+                },
+                {
+                  "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/input/beam/port/field/%2Fwidth_mm",
+                  "@type": "Field",
+                  "pointer": "/width_mm",
+                  "valueType": "number",
+                  "unitCode": "mm",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:mm"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Length"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/input/beam/port/field/%2Fyoung_mpa",
+                  "@type": "Field",
+                  "pointer": "/young_mpa",
+                  "valueType": "number",
+                  "unitCode": "MPa",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:MPa"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Pressure"
+                  }
+                }
+              ]
+            },
+            "usesGraph": [
+              {
+                "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+              },
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          },
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/input/loads",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:12247449a79483906b50f26956b3c6a26b4d68c7a14e48e40f3349d20a4da7a8"
+            },
+            "mediaType": "application/json",
+            "byteLength": 125,
+            "port": {
+              "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/input/loads/port",
+              "@type": "Port",
+              "portName": "loads",
+              "concept": {
+                "@id": "urn:noema:type:weighing_load_sweep"
+              },
+              "direction": "out",
+              "field": [
+                {
+                  "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/input/loads/port/field/%2Fgrams",
+                  "@type": "Field",
+                  "pointer": "/grams",
+                  "valueType": "array",
+                  "unitCode": "g",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:g"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Mass"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/input/loads/port/field/%2Fgravity_m_s2",
+                  "@type": "Field",
+                  "pointer": "/gravity_m_s2",
+                  "valueType": "number",
+                  "unitCode": "m.s-2",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:m.s-2"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Acceleration"
+                  }
+                }
+              ]
+            },
+            "usesGraph": [
+              {
+                "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+              },
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          },
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/input/meshes",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:ba30c0bb9d0b0b6f75512cf967a18c7b0b24091c0ee3a3fdf002a63a375dc73b"
+            },
+            "mediaType": "application/json",
+            "byteLength": 176615,
+            "port": {
+              "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/input/meshes/port",
+              "@type": "Port",
+              "portName": "meshes",
+              "concept": {
+                "@id": "urn:noema:type:quadratic_brick_models"
+              },
+              "direction": "out"
+            },
+            "usesGraph": [
+              {
+                "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+              },
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          }
+        ]
+      },
+      "goal": {
+        "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/goal",
+        "@type": "QualificationGoal",
+        "rdfs:label": "Verify a strain-gauge cantilever weighing instrument / deformation",
+        "provides": [
+          {
+            "@id": "urn:noema:type:cantilever_response"
+          }
+        ],
+        "outputPort": [
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/goal/out/bending",
+            "@type": "Port",
+            "portName": "bending",
+            "concept": {
+              "@id": "urn:noema:type:cantilever_response"
+            },
+            "direction": "out"
+          }
+        ],
+        "acceptance": [
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/goal/claim/0",
+            "@type": "Claim",
+            "predicate": {
+              "@id": "urn:noema:check:sha256:602c121a012a34b3b3c370c43a91e50bf55a5aa39fdb5d68caaeae1f9f486a50"
+            },
+            "checker": {
+              "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/goal/claim/0/binding",
+              "@type": "PythonChecker",
+              "source": {
+                "@id": "urn:noema:blob:sha256:602c121a012a34b3b3c370c43a91e50bf55a5aa39fdb5d68caaeae1f9f486a50"
+              },
+              "function": "check"
+            },
+            "hasParameter": [
+              {
+                "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/goal/claim/0/parameter/stage",
+                "@type": "Parameter",
+                "key": "stage",
+                "value": "deformation"
+              }
+            ],
+            "evidenceKind": "test",
+            "minGrade": 2
+          }
+        ],
+        "requires": [
+          {
+            "@id": "urn:noema:type:cantilever_response"
+          }
+        ],
+        "available": [
+          {
+            "@id": "urn:noema:type:cantilever_geometry"
+          },
+          {
+            "@id": "urn:noema:type:weighing_load_sweep"
+          },
+          {
+            "@id": "urn:noema:type:quadratic_brick_models"
+          }
+        ],
+        "availablePort": [
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/input/beam/port"
+          },
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/input/loads/port"
+          },
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/input/meshes/port"
+          }
+        ],
+        "scope": {
+          "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/scope"
+        }
+      },
+      "checker": {
+        "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/checker",
+        "@type": "PythonChecker",
+        "source": {
+          "@id": "urn:noema:blob:sha256:ad1a163ec32517512190d298f19802417c21517f21431a7cda3868763c910cc1"
+        },
+        "function": "check"
+      },
+      "oracle": {
+        "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/oracle",
+        "@type": "Material",
+        "source": {
+          "@id": "urn:noema:blob:sha256:413df4a3c94815b9134685b320c5bdd43707e23945f44e42b8fa8d087192ab6b"
+        },
+        "mediaType": "application/json",
+        "byteLength": 43,
+        "port": {
+          "@id": "urn:noema:workbench:scale:version:1.0.0#case/deformation/oracle/port",
+          "@type": "Port",
+          "portName": "reference",
+          "concept": {
+            "@id": "urn:noema:type:qualification_reference"
+          },
+          "direction": "out"
+        },
+        "usesGraph": [
+          {
+            "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+          }
+        ]
+      },
+      "expectedOutcome": "pass"
+    },
+    {
+      "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#entry",
+      "@type": "Bound",
+      "realization": "python",
+      "input": [
+        {
+          "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#entry/input/meshes",
+          "@type": "PortBinding",
+          "portName": "meshes",
+          "dataKey": "meshes"
+        },
+        {
+          "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#entry/input/beam",
+          "@type": "PortBinding",
+          "portName": "beam",
+          "dataKey": "beam"
+        },
+        {
+          "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#entry/input/loads",
+          "@type": "PortBinding",
+          "portName": "loads",
+          "dataKey": "loads"
+        }
+      ],
+      "output": [
+        {
+          "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#entry/output/bending",
+          "@type": "PortBinding",
+          "portName": "bending",
+          "dataKey": "bending"
+        }
+      ],
+      "next": {
+        "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#check"
+      },
+      "source": {
+        "@id": "urn:noema:blob:sha256:602c121a012a34b3b3c370c43a91e50bf55a5aa39fdb5d68caaeae1f9f486a50"
+      },
+      "function": "deformation",
+      "replay": "idempotent",
+      "environmentExecutable": [
+        {
+          "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#entry/environment/CCX",
+          "@type": "ExecutableRequirement",
+          "variable": "CCX",
+          "defaultCommand": "ccx"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#check",
+      "@type": "Check",
+      "claim": {
+        "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#contract/post/0"
+      },
+      "next": {
+        "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#final"
+      },
+      "input": [
+        {
+          "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#check/input/bending",
+          "@type": "PortBinding",
+          "portName": "bending",
+          "dataKey": "bending"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://workbench.local/scale/deformation/version/1.0.0#final",
+      "@type": "Final"
+    },
+    {
+      "@id": "ncap://workbench.local/scale/deformation/version/1.0.0",
+      "@type": "LibraryRevision",
+      "usesGraph": [
+        {
+          "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+        },
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ]
+    }
+  ]
+}

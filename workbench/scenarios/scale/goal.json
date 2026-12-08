@@ -1,0 +1,53 @@
+{
+  "@context": {
+    "@vocab": "https://w3id.org/noema/"
+  },
+  "@id": "urn:noema:example:scale:goal:1",
+  "@graph": [
+    {
+      "@id": "urn:noema:example:scale",
+      "@type": "Goal",
+      "requires": [
+        {
+          "@id": "urn:noema:type:scale_report"
+        }
+      ],
+      "available": [
+        {
+          "@id": "urn:noema:type:cantilever_geometry"
+        },
+        {
+          "@id": "urn:noema:type:weighing_load_sweep"
+        },
+        {
+          "@id": "urn:noema:type:strain_gauge_bridge_config"
+        }
+      ],
+      "requiresCheck": {
+        "@id": "ncap://workbench.local/systems/scale/version/1.0.0#check"
+      },
+      "scope": {
+        "@id": "ncap://workbench.local/systems/scale/version/1.0.0#scope"
+      },
+      "usesGraph": {
+        "@id": "ncap://workbench.local/systems/scale/version/1.0.0"
+      },
+      "availablePort": [
+        {
+          "@id": "ncap://workbench.local/systems/scale/version/1.0.0#in/beam"
+        },
+        {
+          "@id": "ncap://workbench.local/systems/scale/version/1.0.0#in/loads"
+        },
+        {
+          "@id": "ncap://workbench.local/systems/scale/version/1.0.0#in/wiring"
+        }
+      ],
+      "requiredPort": [
+        {
+          "@id": "ncap://workbench.local/systems/scale/version/1.0.0#out/scale_report"
+        }
+      ]
+    }
+  ]
+}

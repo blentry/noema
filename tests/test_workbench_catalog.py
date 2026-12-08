@@ -1,94 +1,113 @@
-"""Engineering definitions and pinned cases are available before running any tool."""
+"""Read the two installed engineering graphs without invoking domain tools."""
 
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from pyoxigraph import NamedNode, RdfFormat, parse
 from kernal.api import dispatch
-from kernal.store import Store, digest
-from workbench.runner import Client, discover_system, read_scenario
+from workbench.runner import HERE, read_scenario
+
+N = "https://w3id.org/noema/"
 
 
-class WorkbenchCatalogTests(unittest.IsolatedAsyncioTestCase):
-    async def test_category_revision_is_searchable_without_rebinding_existing_assemblies(self):
+class WorkbenchCatalogTests(unittest.TestCase):
+    def test_systems_share_one_measuring_component_revision(self):
         with TemporaryDirectory() as tmp:
-            workspace = Path(tmp) / "workspace"
 
-            async def send(message):
-                return dispatch(workspace, message)
+            def request(action, **fields):
+                reply = dispatch(Path(tmp), dict(action=action, **fields), HERE)
+                self.assertNotIn("error", reply, reply)
+                return reply["result"]
 
-            client = Client(send, Path(tmp))
-            roots = []
-            for name in ("water", "scale"):
-                root, _, _ = await discover_system(client, read_scenario(name))
-                roots.append(root)
-            original = next(
-                pin["digest"]
-                for pin in roots[0]["realizations"][0]["children"]
-                if pin["call_id"] == "instrument"
-            )
-            doc = (await client.request("discover", {"ref": original}, mode="describe"))[
-                "component"
-            ]
-            draft = dict(
-                doc,
-                status="draft",
-                version="1.1.0",
-                categories=[*doc["categories"], "urn:noema:category:systems"],
-            )
-            approved = (await client.request("plan", {"component": draft}, mode="validate"))[
-                "component"
-            ]
-            revision = (
-                await client.request("register", {"component": approved}, mode="component")
-            )["component_ref"]
-            page = await client.request(
-                "discover",
-                {
-                    "query": doc["title"],
-                    "category": "urn:noema:category:systems",
-                    "output_type": doc["interface"]["outputs"][0]["type"],
-                },
-                mode="search",
-            )
-            self.assertIn(revision, [card["ref"] for card in page["cards"]])
-            self.assertNotIn(original, [card["ref"] for card in page["cards"]])
-            for root in roots:
-                published = (
-                    await client.request("discover", {"ref": digest(root)}, mode="describe")
-                )["component"]
-                instrument = next(
-                    pin
-                    for pin in published["realizations"][0]["children"]
-                    if pin["call_id"] == "instrument"
+            pins = []
+            for system in ("scale", "water"):
+                scenario = read_scenario(system)
+                cards = request("discover", output=scenario["output"])["candidates"]
+                (card,) = [c for c in cards if c["component"] == scenario["root"]]
+                graph = request("inspect", graph=card["graph"])["document"]
+                pins.append(
+                    {
+                        q.object.value
+                        for q in parse(json.dumps(graph), format=RdfFormat.JSON_LD)
+                        if q.subject == NamedNode(card["component"])
+                        and q.predicate == NamedNode(N + "usesGraph")
+                        and "/mechatronics/measurement/version/" in q.object.value
+                    }
                 )
-                self.assertEqual(instrument["digest"], original)
+                goal = request("publish", kind="goal", file=f"scenarios/{system}/goal.json")[
+                    "graph"
+                ]
+                plan = request("plan", goal=goal)
+                self.assertEqual(plan["status"], "ready", plan)
+                (selected,) = [c for c in plan["candidates"] if c["id"] == plan["selected"]]
+                self.assertIn(card["graph"], selected["graphs"])
+                self.assertTrue(pins[-1].issubset(selected["graphs"]))
+            self.assertEqual(len(pins[0]), 1)
+            self.assertEqual(*pins)
 
-    async def test_discovered_systems_share_a_pinned_child_without_running_qualifications(self):
+    def test_handoff_chart_maps_goal_concepts_to_local_ports_and_back(self):
+        from workbench.runner import handoff_documents
+
         with TemporaryDirectory() as tmp:
-            workspace = Path(tmp) / "workspace"
 
-            async def send(request):
-                return dispatch(workspace, request)
+            def request(action, **params):
+                reply = dispatch(tmp, {"action": action, **params}, tmp)
+                self.assertNotIn("error", reply, reply)
+                return reply["result"]
 
-            client = Client(send, Path(tmp))
-            refs = []
-            for name, case_count in (("water", 7), ("scale", 9)):
-                root, goal, package_ref = await discover_system(client, read_scenario(name))
-                pins = root["realizations"][0]["children"]
-                refs.append(next(p["digest"] for p in pins if p["call_id"] == "instrument"))
-                store = Store(workspace)
-                try:
-                    package = store.get(package_ref)
-                    self.assertEqual(len(package["cases"]), case_count)
-                    for case in package["cases"]:
-                        store.read(case["checker_ref"].removeprefix("urn:noema:check:"))
-                        for ref in [case["oracle_ref"], *case["material_refs"]]:
-                            store.read(store.get(ref)["blob_ref"])
-                    self.assertEqual(
-                        store.db.execute("SELECT COUNT(*) FROM qualification_runs").fetchone()[0], 0
-                    )
-                    self.assertEqual(goal["outputs"], root["interface"]["outputs"])
-                finally:
-                    store.close()
-            self.assertEqual(refs[0], refs[1])
+            system, revision = "urn:toy:identity", "urn:toy:identity:1"
+            component = {
+                "@context": {"@vocab": N},
+                "@id": revision,
+                "@graph": [
+                    {
+                        "@id": system,
+                        "@type": "Component",
+                        "version": "1",
+                        "scope": {"@id": "urn:toy:scope"},
+                        "contract": {"@id": "urn:toy:contract"},
+                        "entry": {"@id": "urn:toy:check"},
+                        "requires": [{"@id": "urn:toy:x"}, {"@id": "urn:toy:y"}],
+                        "provides": {"@id": "urn:toy:sum"},
+                    },
+                    {
+                        "@id": "urn:toy:check",
+                        "@type": "Check",
+                        "guardKey": "second",
+                        "equals": 7,
+                        "next": {"@id": "urn:toy:end"},
+                    },
+                    {"@id": "urn:toy:end", "@type": "Final"},
+                ],
+            }
+            request("publish", kind="knowledge", document=component)
+            scenario = {
+                "handoff": "second",
+                "input_concepts": {"first": "urn:toy:x", "second": "urn:toy:y"},
+                "materials": {"first": "first.json", "second": "second.json"},
+                "output": "urn:toy:sum",
+                "output_port": "second",
+            }
+            base_goal = {
+                "@graph": [
+                    {
+                        "available": [{"@id": "urn:toy:x"}, {"@id": "urn:toy:y"}],
+                        "requiresCheck": {"@id": "urn:toy:check"},
+                    }
+                ]
+            }
+            wrapper, goal = handoff_documents(
+                "toy", scenario, {"component": system, "graph": revision}, base_goal
+            )
+            request("publish", kind="knowledge", document=wrapper)
+            ref = request("publish", kind="goal", document=goal)["graph"]
+            plan = request("plan", goal=ref)
+            self.assertEqual(plan["status"], "ready", plan)
+            execution = {"execution": "urn:toy:run", "plan": plan["plan_graph"]}
+            wait = request("run", **execution, inputs={"urn:toy:x": 1})
+            self.assertEqual(wait["status"], "waiting")
+            result = request("resume", **execution, answer={"request": wait["request"], "value": 7})
+            self.assertTrue(result["accepted"])
+            self.assertEqual(result["data"]["urn:toy:sum"], 7)

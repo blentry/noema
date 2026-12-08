@@ -19,9 +19,7 @@ async def serve(workspace):
     @server.list_tools()
     async def list_tools():
         return [
-            types.Tool(
-                name=action, description=DESCRIPTIONS[action], inputSchema=tool_schema(action)
-            )
+            types.Tool(name=action, description=ACTIONS[action][0], inputSchema=tool_schema(action))
             for action in ACTIONS
         ]
 
@@ -38,17 +36,6 @@ async def serve(workspace):
 
     async with stdio_server() as (read, write):
         await server.run(read, write, server.create_initialization_options())
-
-
-DESCRIPTIONS = {
-    "plan": "Plan a project or a component use, validate definitions, revise a goal or freeze a component plan.",
-    "resume": "Continue a project or component execution after supplying a step, independent evidence or additional budget.",
-    "discover": "Use describe with an empty payload to browse categories. Search Components by query or output_type, or use terms to resolve vocabulary identifiers in a fixed language and snapshot.",
-    "run": "Run an engineering project from its directory, or execute a frozen component call.",
-    "submit": "Import a local file with a typed output port and its vocabulary context, or deliver material to a waiting step.",
-    "inspect": "Inspect a report, gap, execution status, trace, verdict, qualification, impact, usage or artifact.",
-    "register": "Publish a Component, qualify or publish a vocabulary/engineering Package, or record a lifecycle event or a scoped counterexample disposition.",
-}
 
 
 def main():

@@ -7,7 +7,7 @@
       "file": "noema-core.ttl",
       "format": "turtle",
       "graph": "urn:noema:ontology:noema-core:1.0.0",
-      "sha256": "041cc2eacf0fdc6d3f43074194f9f1c1871654c588abe6770725dd57d04519fc",
+      "sha256": "a9a6bf624c05ff768d15dbdae23500eecccdb1a67bd64c1700ba9ebabea97206",
       "source": "Noema project ontology"
     },
     {
@@ -16,7 +16,7 @@
       "file": "shapes.ttl",
       "format": "turtle",
       "graph": "urn:noema:shapes:1.0.0",
-      "sha256": "403b914a9fcaf3cb39c42d848026289334184fa4cf42fc5aa59fbaf271354c8f",
+      "sha256": "db89efc75e5002d20523b401bbf900830581ac5baa28580a38f62539d68b436e",
       "source": "Noema project shapes"
     }
   ],

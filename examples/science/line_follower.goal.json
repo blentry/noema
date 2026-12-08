@@ -1,20 +1,41 @@
 {
-  "target": "Check line_follower against its published numerical criteria.",
-  "outputs": [
+  "@context": {
+    "@vocab": "https://w3id.org/noema/"
+  },
+  "@id": "urn:noema:example:line_follower:goal:1",
+  "@graph": [
     {
-      "name": "report",
-      "type": "urn:noema:type:line_follower_report",
-      "direction": "out",
-      "subject": {
-        "type": "urn:noema:subject:line_follower"
-      }
-    }
-  ],
-  "acceptance": [
-    {
-      "check_ref": "urn:noema:check:sha256:54fdeba68b9790465b902a818d8170e27c5e4c4be5ef4912bd5285d581df6c68",
-      "evidence_kind": "simulation",
-      "min_grade": 2
+      "@id": "urn:noema:example:line_follower",
+      "@type": "Goal",
+      "requires": [
+        {
+          "@id": "urn:noema:type:line_follower_report"
+        }
+      ],
+      "available": [
+        {
+          "@id": "urn:noema:type:sensor_calibration"
+        }
+      ],
+      "requiresCheck": {
+        "@id": "ncap://local.noema/mechatronics/line_follower/version/1.0.0#check"
+      },
+      "scope": {
+        "@id": "ncap://local.noema/mechatronics/line_follower/version/1.0.0#scope"
+      },
+      "usesGraph": {
+        "@id": "ncap://local.noema/mechatronics/line_follower/version/1.0.0"
+      },
+      "availablePort": [
+        {
+          "@id": "ncap://local.noema/mechatronics/line_follower/version/1.0.0#in/calibration"
+        }
+      ],
+      "requiredPort": [
+        {
+          "@id": "ncap://local.noema/mechatronics/line_follower/version/1.0.0#out/report"
+        }
+      ]
     }
   ]
 }

@@ -1,83 +1,66 @@
-"""Catalogued scientific definitions run from the same stored source as user publications."""
+"""Public source pins and the numerical controls on the shipped scientific code."""
 
+from base64 import b64decode
 from hashlib import sha256
-from tempfile import TemporaryDirectory
+from importlib.resources import files
+import json
 import unittest
 
-from kernal.python_binding import call, checker_entry
-from kernal.store import Store
-from kernal_library import catalog
+from pyoxigraph import NamedNode
+
+from tests.vocabulary_fixtures import ProtocolCase
+from kernal.rdf import NOEMA
 
 
-class ScientificComponentTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        directory = TemporaryDirectory()
-        cls.addClassCleanup(directory.cleanup)
-        cls.store = Store(directory.name)
-        cls.addClassCleanup(cls.store.close)
-        cls.packages = catalog.register(cls.store)
-        cls.by_name = {c["id"].rsplit("/", 1)[-1]: c for c in cls.store.catalog().values()}
-
-    def material(self, name):
-        return self.store.read(self.by_name[name]["realizations"][0]["blob_ref"])
-
-    def invoke(self, name, inputs):
-        component = self.by_name[name]
-        implementation = component["realizations"][0]
-        binding = implementation["binding"]
-        return call(
-            self.store,
-            implementation["executor_digest"],
-            binding["function"],
-            inputs,
-            implementation.get("parameters", {}),
-            binding,
+class SciencePublicationTests(ProtocolCase):
+    def test_scientific_component_source_can_be_recovered_from_its_published_graph(self):
+        concept = "urn:noema:type:nonlinear_fit_report"
+        candidates = self.result("discover", output=concept)["candidates"]
+        (solver,) = (c for c in candidates if c["component"].endswith("/misra1a_fit"))
+        published = self.graph(solver["graph"])
+        graph = NamedNode(solver["graph"])
+        (entry,) = published.quads_for_pattern(
+            NamedNode(solver["component"]), NamedNode(NOEMA + "entry"), None, graph
         )
+        (source,) = published.quads_for_pattern(
+            entry.object, NamedNode(NOEMA + "source"), None, graph
+        )
+        ref = source.object.value.removeprefix("urn:noema:blob:")
+        raw = b64decode(self.result("blob", ref=ref)["data_base64"])
+        self.assertEqual("sha256:" + sha256(raw).hexdigest(), ref)
+        self.assertEqual(raw, files("kernal_library.misra").joinpath("fit.py").read_bytes())
 
-    def check(self, name, outputs):
-        predicate = self.by_name[name]["contract"]["post"][0]
-        ref = predicate["check_ref"].removeprefix("urn:noema:check:")
-        source, function, _, binding = checker_entry(self.store, ref)
-        return call(self.store, source, function, outputs, predicate.get("parameters", {}), binding)
 
-    def test_referenced_blobs_are_real(self):
-        for component in self.by_name.values():
-            self.store.read(component["provenance"]["ref"])
-            for item in component["realizations"]:
-                for ref in item["checked_by"]:
-                    self.store.read(ref)
-                if item["kind"] == "bound":
-                    for ref in (
-                        item["executor_digest"],
-                        *item["binding"].get("modules", {}).values(),
-                    ):
-                        self.assertEqual(ref, "sha256:" + sha256(self.store.read(ref)).hexdigest())
-
+class ScientificNumericalControls(unittest.TestCase):
     def test_closed_loop_models_and_reversed_sensor(self):
-        import json
+        from kernal_library.sampled_feedback import calibration, checks, model
 
         for subject in ("cartpole", "line_follower"):
+            plant = json.loads(
+                files("kernal_library.sampled_feedback").joinpath(subject + ".json").read_bytes()
+            )
             for sign in (1, -1):
                 with self.subTest(subject=subject, sign=sign):
-                    sensor = self.invoke("calibrate_sensor", {"calibration": {"sign": sign}})
-                    model = json.loads(self.material(subject + "_plant"))
-                    trace = self.invoke(subject + "_rollout", {"model": model, **sensor})
-                    self.assertTrue(self.check(subject + "_rollout", trace))
-                    report = self.invoke(subject + "_summary", trace)
-                    self.assertEqual(self.check(subject + "_summary", report), sign == 1)
+                    sensor = calibration.run({"calibration": {"sign": sign}}, {})
+                    trajectory = model.simulate({"model": plant, **sensor}, {})
+                    self.assertTrue(checks.trajectory(trajectory, {}))
+                    report = model.measure(trajectory, {"subject": subject})
+                    self.assertEqual(getattr(checks, subject)(report, {}), sign == 1)
                     other = "cartpole" if subject == "line_follower" else "line_follower"
                     with self.assertRaisesRegex(ValueError, "subject"):
-                        self.invoke(other + "_summary", trace)
+                        model.measure(trajectory, {"subject": other})
 
     def test_misra_reference_and_measurement_direction(self):
-        outputs = self.invoke("misra1a_fit", {"observations": self.material("misra1a_data")})
-        self.assertTrue(self.check("misra1a_fit", outputs))
+        from kernal_library.misra import checks, fit
+
+        samples = files("kernal_library.misra").joinpath("Misra1a.dat").read_bytes()
+        outputs = fit.run({"observations": samples}, {})
+        self.assertTrue(checks.reference(outputs, {}))
         report = outputs["report"]
         report["input_property"], report["output_property"] = (
             report["output_property"],
             report["input_property"],
         )
-        self.assertFalse(self.check("misra1a_fit", outputs))
+        self.assertFalse(checks.reference(outputs, {}))
         with self.assertRaisesRegex(ValueError, "NIST observations"):
-            self.invoke("misra1a_fit", {"observations": b"different experiment"})
+            fit.run({"observations": b"different experiment"}, {})

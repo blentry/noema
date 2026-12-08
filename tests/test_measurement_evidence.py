@@ -1,88 +1,64 @@
-"""A validation judgment requires observed coordinates, applicable calibration and error bounds."""
+"""Physical validation requires observed coordinates, calibration and uncertainty."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
+from pyoxigraph import Literal
 
-from kernal.project_runtime import check_deliveries, pack
-from kernal.store import Store
+from kernal.workflow import BLOB
+from tests.test_graph_assessment import CaseFixture
 
 
-class MeasurementEvidenceTests(unittest.TestCase):
-    def test_project_validation_guard_bands_and_source(self):
-        with TemporaryDirectory() as name:
-            store = Store(Path(name))
-            self.addCleanup(store.close)
-            source = store.blob(b"def check(outputs, parameters):\n    return True\n")
-            data = store.put({"temperature": 10})
-            calibration = store.put(
-                {
-                    "kind": "calibration",
-                    "unit": "Cel",
-                    "instrument": "logger",
-                    "basis_ref": store.blob(b"temperature reference record"),
-                }
-            )
-            measurement = store.put(
-                {
-                    "kind": "measurement",
-                    "unit": "Cel",
-                    "instrument": "logger",
-                    "acquisition_id": "observation-1",
-                    "method": "contact probe",
-                    "subject": "urn:sample",
-                    "material_ref": data,
-                    "pointer": "/temperature",
-                }
-            )
-            uncertainty = store.put(
-                {
-                    "kind": "absolute_error_bound",
-                    "measurement_ref": measurement,
-                    "bound": "0.2",
-                    "unit": "Cel",
-                    "calibration_ref": calibration,
-                }
-            )
-            oracle = {
-                "measurement_ref": measurement,
-                "uncertainty_ref": uncertainty,
-                "output_port": "temperature",
-                "output_pointer": "",
-                "absolute_tolerance": "0.5",
-            }
-            check = {
-                "id": "sample-agreement",
-                "output": "temperature",
-                "source_ref": source,
-                "axis": "validation",
-                "reference_ref": store.put(oracle),
-            }
-            target = {"type": "temperature", "subject": {"instance": "urn:sample"}, "unit": "Cel"}
-            project = {"materials": {}, "checks": [check], "outputs": [target]}
-            route = {"parameters": {}, "bindings": {}, "route_ref": store.put("route")}
+class MeasurementEvidenceTests(CaseFixture, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.replace("case", "axis", Literal("validation"))
+        self.replace("claim", "evidenceKind", Literal("measurement"))
+        self.replace("criterion", "evidenceKind", Literal("measurement"))
+        self.source("checker", b"def compare(values, p):\n    return True")
+        measured = self.save(b'{"reading":5.7}')
+        basis = self.save(b"calibration series")
+        self.turtle(f"""
+            :reference n:measurement :observation ; n:uncertainty :error ; n:absoluteTolerance "0.5" .
+            :observation a n:Measurement ; n:material :measured ; n:hasUnit :volt ;
+                n:instrument :meter ; n:subjectInstance :sample ; n:acquisitionId "obs-1" ;
+                n:method "probe" ; n:portName "y" ; n:pointer "" ; n:observationPointer "/reading" .
+            :error a n:AbsoluteErrorBound ; n:measurement :observation ;
+                n:calibration :cal ; n:bound "0.2" ; n:hasUnit :volt .
+            :cal a n:Calibration ; n:hasUnit :volt ; n:instrument :meter ; n:basis <{BLOB + basis}> .
+            :measured a n:Material ; n:mediaType "application/json" ; n:source <{BLOB + measured}> .
+            :out n:hasUnit :volt ; n:subjectInstance :sample .
+            :input n:acquisitionId "fit-1" .
+        """)
 
-            def assess(value):
-                return check_deliveries(
-                    store, project, route, {"temperature": pack(store, value, target)}, set(), set()
-                )[0]["verdict"]
+    def test_error_guard_bands(self):
+        self.assertTrue(self.result()["positive"])
+        self.source("measured", b'{"reading":5.6}')
+        self.assertEqual(self.result()["code"], "uncertainty_overlap")
+        self.source("measured", b'{"reading":5.2}')
+        self.assertEqual(self.result()["status"], "failed")
 
-            self.assertEqual(assess(10.3), "supported")
-            self.assertEqual(assess(10.4), "unknown")
-            self.assertEqual(assess(11), "refuted")
-            check["source_ref"] = store.blob(b"def check(outputs, parameters):\n    return False\n")
-            self.assertEqual(assess(11), "refuted")
-            check["source_ref"] = source
-            observation = store.get(measurement)
-            measured_difference = store.put(dict(observation, role="difference"))
-            difference_error = store.put(dict(store.get(uncertainty), measurement_ref=measured_difference))
-            check["reference_ref"] = store.put(dict(oracle, measurement_ref=measured_difference,
-                                                   uncertainty_ref=difference_error))
-            target["role"] = "point"
-            self.assertEqual(assess(10), "unknown")
-            target["role"] = "difference"
-            self.assertEqual(assess(10), "supported")
-            check["reference_ref"] = store.put(
-                dict(oracle, measurement_ref=store.put("not a measurement"))
-            )
-            self.assertEqual(assess(10), "unknown")
+    def test_simulation_or_unverified_reference_cannot_establish_physical_validation(self):
+        self.replace("claim", "evidenceKind", Literal("simulation"))
+        result = self.result()
+        self.assertEqual(
+            (result["axis"], result["status"], result["positive"]), ("validation", "blocked", False)
+        )
+        self.replace("claim", "evidenceKind", Literal("measurement"))
+        self.replace("criterion", "evidenceKind", Literal("measurement"))
+        self.replace("observation", "acquisitionId", Literal("fit-1"))
+        self.assertEqual(self.result()["code"], "invalid_measurement")
+
+    def test_calibration_and_role_are_scoped(self):
+        self.turtle(':out n:role "point" . :observation n:role "difference" .')
+        self.assertEqual(self.result()["status"], "blocked")
+        self.replace("observation", "role", Literal("point"))
+        self.assertTrue(self.result()["positive"])
+        self.turtle(":cal n:hasUnit :secondUnit .")
+        self.assertEqual(self.result()["status"], "blocked")
+
+    def test_simulation_lineage_excludes_a_relabelled_observation(self):
+        self.turtle(
+            ":measured <http://www.w3.org/ns/prov#wasGeneratedBy> :virtualRun . "
+            ":virtualRun a n:Simulation ."
+        )
+        result = self.result()
+        self.assertEqual((result["positive"], result["verdict"]), (False, "unknown"))

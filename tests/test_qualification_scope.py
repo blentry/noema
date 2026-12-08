@@ -1,120 +1,428 @@
-"""Exact range arithmetic and conservative intersections for qualification judgments."""
+"""Fixed case scopes bind versions, exact ranges and the independent attestation."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
+from pyoxigraph import Literal
 
-from kernal import eligibility, qualification, qualification_scope as scope, semantics
-from kernal.contracts import validate
-from kernal.store import Problem, Store
-from kernal.registration import register_package
+from tests.test_graph_assessment import CaseFixture, ex
 
 
-def bounded(lo, hi, pointer="/values/0"):
-    return {"ranges": {"reading": {pointer: {"min": lo, "max": hi}}}}
+class QualificationScopeTests(CaseFixture, unittest.TestCase):
+    def test_inclusive_bounds_and_precise_decimal_outside_bound(self):
+        self.turtle(':in n:min "3" ; n:max "3" .')
+        self.assertTrue(self.result()["positive"])
+        self.replace("in", "min", Literal("0"))
+        self.replace("in", "max", Literal("2.999999999999999999999999"))
+        result = self.result()
+        self.assertEqual((result["status"], result["code"]), ("failed", "interface_mismatch"))
+
+    def test_field_coordinates_and_binding(self):
+        self.turtle(
+            ':in n:field :required ; n:subjectVariable "sample" . '
+            ":offered n:subjectInstance :sample ; n:field :actual . "
+            ':actual n:pointer "/reading" ; n:unitCode "cm" . '
+            ':required n:pointer "/reading" ; n:unitCode "m" .'
+        )
+        self.assertEqual(self.result()["code"], "interface_mismatch")
+
+    def test_oracle_cannot_widen_fixed_scope(self):
+        self.source(
+            "checker", b'def compare(values, p):\n    return {"passed": True, "scope": "all"}'
+        )
+        self.assertEqual(self.result()["status"], "blocked")
+        self.replace("goal", "scope", ex("unbound"))
+        with self.assertRaisesRegex(ValueError, "scopes"):
+            self.result()
+
+    def test_version_and_realization_must_match(self):
+        self.replace("case", "realization", Literal("alternate"))
+        with self.assertRaisesRegex(ValueError, "realization"):
+            self.result()
+        self.replace("case", "version", Literal("99"))
+        with self.assertRaisesRegex(ValueError, "versions"):
+            self.result()
+
+    def test_minimum_requested_grade_is_not_an_observed_grade(self):
+        self.replace("claim", "minGrade", Literal(4))
+        result = self.result()
+        self.assertEqual(
+            (result["grade"], result["positive"], result["code"]), (2, False, "insufficient_grade")
+        )
 
 
-class QualificationScopeTests(unittest.TestCase):
+class CoverageCertificateTests(CaseFixture, unittest.TestCase):
+    """The fixtures only invoke a one-line integer expression or a sample identity."""
+
     def setUp(self):
-        tmp = TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.store = Store(Path(tmp.name))
-        self.addCleanup(self.store.close)
-        vocab = register_package(self.store, {
-            "schema": "noema.package/3", "id": "urn:test:scope", "version": "1.0.0",
-            "vocabulary": {"terms": [{
-                "id": "urn:test:json", "kind": "artifact_type", "label": "Reading",
-                "definition": "A numeric reading", "encoding": "json",
-            }]},
-        })
-        self.subject = {"subjects": {"reading": "urn:test:sensor-alpha"}}
-        port = {"name": "reading", "direction": "out", "type": "urn:test:json",
-                "subject": {"instance": "urn:test:sensor-alpha"}}
-        with semantics.use(self.store, self.store.snapshot()):
-            ref = self.store.material(
-                self.store.blob(b'{"values":[0.1000000000000000000001], "a/b~c":"1/3"}'),
-                port, "application/json", [vocab],
+        super().setUp()
+        self.turtle(":case n:certificate :proof .")
+        self.source(
+            "checker",
+            b'def compare(v, p): return {"passed": True, "scope": p["scope"], '
+            b'"certificate": p["certificate"]}',
+        )
+
+    def input(self, value):
+        import json
+
+        raw = json.dumps(value, separators=(",", ":")).encode()
+        self.source("input", raw)
+        self.replace("input", "byteLength", Literal(len(raw)))
+
+    def params(self, params):
+        import json
+        from pyoxigraph import Quad
+        from kernal.workflow import JSON, n
+
+        for key, value in params.items():
+            self.db.add(Quad(ex("claim"), n("hasParameter"), ex(key), self.graph))
+            self.replace(key, "key", Literal(key))
+            term = (
+                Literal(json.dumps(value), datatype=JSON)
+                if isinstance(value, list)
+                else Literal(value)
             )
-        self.exact = {"inputs": {"reading": ref}}
+            self.replace(key, "value", term)
 
-    def test_exact_material_implies_concrete_subject_and_only_matching_ranges(self):
-        asserted = {**bounded("1/10", "1"), **self.subject}
-        self.assertTrue(scope.contains(self.store, asserted, self.exact))
-        self.assertFalse(scope.contains(self.store, self.exact, asserted))
-        self.assertFalse(scope.contains(self.store, bounded("0", "1/10"), self.exact))
-        self.assertTrue(scope.contains(self.store, bounded("1/3", "1/3", "/a~1b~0c"), self.exact))
-        other_subject = {"subjects": {"reading": "urn:test:other"}}
-        self.assertIsNone(scope.intersection(self.store, self.exact, other_subject))
-        self.assertIsNone(scope.intersection(self.store, self.exact, bounded("1", "2")))
-        self.assertIsNone(scope.intersection(self.store, self.exact, bounded("0", "1", "/missing")))
-        self.assertFalse(scope.contains(self.store, asserted, {"inputs": {}}))
+    def affine(self):
+        from kernal.scope_evidence import INTERVAL
+        from kernal.workflow import TYPE, n
 
-    def test_value_scope_accepts_json_spacing_and_preserves_meaning(self):
-        ref = self.exact["inputs"]["reading"]
-        descriptor = self.store.get(ref)
+        self.replace("claim", "predicate", INTERVAL)
+        self.source("target", b'def run(v, p): return {"y": -2*v["x"]["reading"] + 23}')
+        self.input({"reading": 4})
+        for q in list(self.db.quads_for_pattern(ex("scope"), None, None, self.graph)):
+            if q.predicate in {TYPE, n("material")}:
+                self.db.remove(q)
+        self.turtle(
+            ":case n:material :input . :proof a n:IntegerAffineCertificate . "
+            ':scope a n:IntegerIntervalScope ; n:port :in ; n:pointer "/reading" ; '
+            "n:min 0 ; n:max 10 . :in n:field :field . :offered n:field :field . "
+            ':field n:pointer "/reading" ; n:valueType "integer" .'
+        )
+        self.params({"port": "y", "min": "3", "max": "23"})
 
-        def variant(raw):
-            return {"inputs": {"reading": self.store.put(dict(descriptor, blob_ref=self.store.blob(raw)))}}
-        same = variant(b'{ "a/b~c" : "1/3", "values" : [0.10000000000000000000010] }')
-        different = variant(b'{ "a/b~c":"1/3", "values":[0.1] }')
-        asserted = {"values": {"reading": ref}}
-        self.assertTrue(scope.contains(self.store, asserted, same))
-        self.assertFalse(scope.contains(self.store, self.exact, same))
-        self.assertFalse(scope.contains(self.store, asserted, different))
+    def population(self):
+        from kernal.scope_evidence import SAMPLE, json_digest
 
-    def test_touching_closed_intervals_overlap_and_independent_fields_may_overlap(self):
-        self.assertTrue(scope.contains(self.store, bounded("0", "0.5"), bounded("1/10", "1/2")))
-        self.assertFalse(scope.contains(self.store, bounded("0", "0.5"), bounded("0", "1")))
-        self.assertEqual(scope.intersection(self.store, bounded("0", "1/2"), bounded("0.5", "1")),
-                         bounded("1/2", "1/2"))
-        self.assertIsNone(scope.intersection(self.store, bounded("0", "1/3"), bounded("0.5", "1")))
-        unrelated = bounded("9", "10", "/temperature")
-        self.assertIsNotNone(scope.intersection(self.store, bounded("0", "1"), unrelated))
-        self.assertFalse(scope.contains(self.store, unrelated, bounded("0", "1")))
+        self.source("target", b'def run(v, p): return {"y": v["x"]}')
+        self.replace("claim", "predicate", SAMPLE)
+        self.replace("case", "axis", Literal("uncertainty"))
+        self.turtle(":proof a n:FinitePopulationCertificate .")
+        population = list(map(str, range(10)))
+        ids = ["3", "1", "9", "0", "4"]
+        self.params(
+            {
+                "port": "y",
+                "input": "x",
+                "alpha": "1/20",
+                "minimum_fraction": "3/5",
+                "population_ref": json_digest(population),
+                "sample_ids": ids,
+            }
+        )
+        raw = {"population": population, "observations": [{"id": i, "success": True} for i in ids]}
+        self.input(raw)
+        return raw
 
-    def test_contract_and_implementation_reject_invalid_author_scopes(self):
-        for invalid in [bounded("2", "1"), bounded("NaN", "2"), bounded("0", "8", "/x~2"),
-                        {"subjects": {"unknown": "urn:test:a"}},
-                        {**self.exact, **bounded("3", "4")}]:
-            with self.subTest(invalid=invalid), self.assertRaises(Problem):
-                scope.validate_scope(self.store, invalid, ["reading"])
-        with self.assertRaises(Problem):
-            validate("protocol", {
-                "action": "register", "mode": "qualification", "request_key": "dispose",
-                "payload": {"judgment_ref": self.exact["inputs"]["reading"], "reason": "correction",
-                            "scope": bounded("a", "4")},
-            }, "request")
+    def requirement(self, scope, *, axis="verification", extra="", opt_in=False):
+        from pyoxigraph import RdfFormat
 
-    def test_browse_requires_joint_claim_coverage_at_an_actual_use(self):
-        store = self.store
-        first, second = ({"check_ref": "urn:test:" + x} for x in ["first", "second"])
-        component = store.put({"contract": {"post": [first, second]}})
-        other = store.put(dict(store.get(self.exact["inputs"]["reading"]),
-                               blob_ref=store.blob(b'{"values":[4]}')))
-        package = store.put({"cases": []})
-        exact_ref = self.exact["inputs"]["reading"]
+        self.qgraph = ex("requirements")
+        self.db.remove_graph(self.qgraph)
+        self.db.load(
+            input=(
+                "@prefix : <urn:test:assessment:> . @prefix n: <https://w3id.org/noema/> . "
+                ":need n:component :component ; n:componentGraph :revision ; n:claim :claim ; "
+                f'n:scope :{scope} ; n:axis "{axis}" ; n:evidenceKind "test" ; n:minGrade 2 ; '
+                'n:target "realization" ; n:realization "python" . '
+                + extra
+                + (":need n:acceptConditional true ." if opt_in else "")
+            ),
+            format=RdfFormat.TURTLE,
+            to_graph=self.qgraph,
+        )
 
-        def record(claim, material, verdict):
-            ref = store.put({"axis": "verification", "claims": [claim], "component_ref": component,
-                             "realization_id": "first", "epoch_ref": eligibility.epoch(store),
-                             "material_refs": [material], "qualification_ref": package,
-                             "package_ref": package, "case_id": "sample",
-                             "scope": {"inputs": {"reading": material}},
-                             "verdict": verdict, "positive": verdict == "pass"})
-            seq = qualification._event(store, "qualification", ref)
-            store.db.execute("INSERT INTO qualification_observations VALUES(?,?,?,?,?,?)",
-                             (ref, seq, package, component, "first", "realization"))
-            return ref
+    def entails(self, result):
+        from kernal.scope_evidence import entails
 
-        record(first, exact_ref, "pass")
-        record(second, other, "pass")
-        browse = eligibility.eligibility(store, component, "first", None, None)
-        self.assertEqual(browse["status"], "unqualified")
-        self.assertEqual(len(browse["uncovered_claims"]), 1)
-        record(second, exact_ref, "pass")
-        failure = record(first, other, "fail")
-        browse = eligibility.eligibility(store, component, "first", None, None)
-        self.assertEqual(browse["status"], "qualified")
-        self.assertEqual(browse["counterexamples"], [failure])
-        specific = eligibility.eligibility(store, component, "first", None, {"reading": other})
-        self.assertEqual(specific["status"], "challenged")
+        return entails(
+            self.db,
+            ex("need"),
+            [self.graph, self.qgraph, result["assessment_graph"]],
+            load_blob=self.blobs.__getitem__,
+        )
+
+    def test_public_assess_proves_interval_for_narrower_ranges_and_points(self):
+        import tempfile
+        from pathlib import Path
+        from kernal.api import _handle
+        from kernal.graph_workspace import write_blob
+        from kernal.scope_evidence import Facts, iri
+
+        self.affine()
+        with tempfile.TemporaryDirectory() as path:
+            for raw in self.blobs.values():
+                write_blob(path, raw)
+            result = _handle(
+                self.db,
+                Path(path),
+                Path(path),
+                "assess",
+                {"case": ex("case").value, "graphs": [self.graph.value]},
+            )
+        self.assertEqual(
+            (result["status"], result["scope"], result["positive"]),
+            ("passed", ex("scope").value, True),
+            result,
+        )
+        facts = Facts(self.db, [iri(result["assessment_graph"])])
+        cert = iri(result["certificate"])
+        self.assertEqual(
+            [
+                facts.one(cert, p).value
+                for p in ("coefficient", "intercept", "outputMin", "outputMax")
+            ],
+            ["-2", "23", "3", "23"],
+        )
+        for left, right, status in [
+            (0, 10, "pass"),
+            (2, 5, "pass"),
+            (3, 3, "pass"),
+            (-1, 3, "unknown"),
+            (3, 11, "unknown"),
+        ]:
+            self.requirement(
+                "narrow",
+                extra=':narrow a n:IntegerIntervalScope ; n:version "1" ; '
+                f'n:port :in ; n:pointer "/reading" ; n:min {left} ; n:max {right} .',
+            )
+            self.assertEqual(self.entails(result)["status"], status)
+        self.requirement(
+            "point", extra=':point a n:FixedMaterialScope ; n:version "1" ; n:material :input .'
+        )
+        self.assertEqual(self.entails(result)["status"], "pass")
+        outside = self.save(b'{"reading":11}')
+        self.requirement(
+            "point",
+            extra=':point a n:FixedMaterialScope ; n:version "1" ; n:material :other . '
+            ':other n:port :offered ; n:mediaType "application/json" ; '
+            f"n:source <urn:noema:blob:{outside}> .",
+        )
+        self.assertEqual(self.entails(result)["status"], "unknown")
+
+    def test_insufficient_interval_source_or_oracle_never_widens_a_fixed_case(self):
+        self.affine()
+        self.replace("max", "value", Literal("22"))
+        result = self.result()
+        self.assertEqual((result["status"], result["certificate"]), ("blocked", None))
+        self.assertNotEqual(result["scope"], ex("scope").value)
+        self.replace("max", "value", Literal("23"))
+        self.source("target", b'def run(v, p): return {"y": v["x"]["reading"]**2}')
+        self.assertEqual(self.result()["code"], "unverified_certificate")
+        self.source("target", b'def run(v, p): return {"y": -2*v["x"]["reading"] + 23}')
+        self.source("checker", b"def compare(v, p): return True")
+        self.assertFalse(self.result()["positive"])
+        self.replace("case", "scope", ex("point"))
+        self.replace("goal", "scope", ex("point"))
+        self.turtle(':point a n:FixedMaterialScope ; n:version "1" ; n:material :input .')
+        self.source(
+            "checker",
+            b'def compare(v, p): return {"passed":True, "scope":p["scope"], "certificate":p["certificate"]}',
+        )
+        self.assertEqual(self.result()["code"], "unverified_certificate")
+
+    def test_exact_population_tail_requires_same_sample_and_explicit_premises(self):
+        from kernal.scope_evidence import Facts, iri
+
+        self.population()
+        result = self.result()
+        self.assertEqual(
+            (result["status"], result["verdict"], result["positive"]),
+            ("passed", "conditional", False),
+            result,
+        )
+        self.assertEqual(len(result["limits"]), 2)
+        facts = Facts(self.db, [iri(result["assessment_graph"])])
+        self.assertEqual(facts.one(iri(result["certificate"]), "pValue").value, "1/252")
+        self.requirement("scope", axis="uncertainty")
+        self.assertEqual(self.entails(result)["status"], "unknown")
+        self.requirement("scope", axis="uncertainty", opt_in=True)
+        self.assertEqual(self.entails(result)["status"], "pass")
+        self.assertEqual(self.entails(result)["limits"], result["limits"])
+        self.requirement("scope", axis="validation", opt_in=True)
+        self.assertEqual(self.entails(result)["status"], "unknown")
+        self.requirement(
+            "different",
+            axis="uncertainty",
+            opt_in=True,
+            extra=':different a n:FixedMaterialScope ; n:version "1" ; n:material :other . '
+            ':other n:port :offered ; n:mediaType "application/json" ; '
+            f"n:source <urn:noema:blob:{self.reference_ref}> .",
+        )
+        self.assertEqual(self.entails(result)["status"], "unknown")
+
+    def test_population_requires_complete_preselected_inputs_and_raw_outcomes(self):
+        raw = self.population()
+        raw["observations"][0]["success"] = False
+        self.input(raw)
+        self.assertEqual(self.result()["code"], "unverified_certificate")
+        raw["observations"][0]["success"] = True
+        raw["observations"].reverse()
+        self.input(raw)
+        self.assertEqual(self.result()["code"], "unverified_certificate")
+        raw["observations"].reverse()
+        self.input(raw)
+        self.source("target", b'def run(v,p): return {"y": {}}')
+        self.assertEqual(self.result()["code"], "unverified_certificate")
+
+    def test_prerequisite_checks_grade_identity_revision_and_assessment_provenance(self):
+        from kernal.scope_evidence import entails
+        from kernal.workflow import n
+        from pyoxigraph import Quad, NamedNode
+
+        self.affine()
+        result = self.result()
+        self.requirement("scope")
+        graphs = [self.graph, self.qgraph, NamedNode(result["assessment_graph"])]
+        self.assertEqual(entails(self.db, ex("need"), graphs)["status"], "pass")
+        self.assertEqual(entails(self.db, ex("need"), graphs[:-1])["status"], "unknown")
+        for prop, original, wrong in (
+            ("minGrade", Literal(2), Literal(3)),
+            ("axis", Literal("verification"), Literal("validation")),
+            ("target", Literal("realization"), Literal("package")),
+            ("claim", ex("claim"), ex("unrelated")),
+            ("componentGraph", self.graph, self.qgraph),
+            ("realization", Literal("python"), Literal("other")),
+            ("evidenceKind", Literal("test"), Literal("measurement")),
+        ):
+            with self.subTest(property=prop):
+                a, b = [Quad(ex("need"), n(prop), obj, self.qgraph) for obj in (original, wrong)]
+                self.db.remove(a)
+                self.db.add(b)
+                self.assertEqual(entails(self.db, ex("need"), graphs)["status"], "unknown")
+                self.db.remove(b)
+                self.db.add(a)
+        self.turtle(':component n:title "mutated after assessment" .')
+        status = entails(self.db, ex("need"), graphs)
+        self.assertIn("changed", " ".join(status["limits"]))
+        self.assertEqual(status["status"], "unknown")
+
+    def test_fixed_point_does_not_entail_a_range_or_another_acquisition(self):
+        from kernal.workflow import n
+
+        for q in list(self.db.quads_for_pattern(ex("case"), n("certificate"), None, self.graph)):
+            self.db.remove(q)
+        self.source("checker", b"def compare(values, p): return True")
+        result = self.result()
+        self.assertTrue(result["positive"])
+        self.requirement("scope")
+        self.assertEqual(self.entails(result)["status"], "pass")
+        self.requirement(
+            "range",
+            extra=':range a n:IntegerIntervalScope ; n:version "1" ; '
+            'n:port :in ; n:pointer "/reading" ; n:min 0 ; n:max 10 .',
+        )
+        self.assertEqual(self.entails(result)["status"], "unknown")
+
+    def test_population_without_protocol_or_with_substituted_population_is_unknown(self):
+        from kernal.workflow import n
+
+        raw = self.population()
+        raw["population"].append("new unit")
+        self.input(raw)
+        self.assertEqual(self.result()["code"], "unverified_certificate")
+        for q in list(self.db.quads_for_pattern(ex("case"), n("certificate"), None, self.graph)):
+            self.db.remove(q)
+        self.source("checker", b"def compare(values, p): return True")
+        self.assertEqual(self.result()["code"], "missing_certificate")
+
+    def test_fixed_value_scope_requires_equal_json_types_and_matching_origins(self):
+        from kernal.workflow import TYPE, n
+        from pyoxigraph import Quad
+
+        for q in list(self.db.quads_for_pattern(ex("case"), n("certificate"), None, self.graph)):
+            self.db.remove(q)
+        self.db.remove(Quad(ex("scope"), TYPE, n("FixedMaterialScope"), self.graph))
+        self.db.add(Quad(ex("scope"), TYPE, n("FixedValueScope"), self.graph))
+        self.turtle(':input n:acquisitionId "record-A" .')
+        self.source("checker", b"def compare(v,p): return True")
+        result = self.result()
+        for raw, acquisition, status in [
+            (b"3.00", "record-A", "pass"),
+            (b'"3"', "record-A", "unknown"),
+            (b"3", "record-B", "unknown"),
+        ]:
+            ref = self.save(raw)
+            self.requirement(
+                "point",
+                extra=':point a n:FixedMaterialScope ; n:version "1" ; n:material :other . '
+                ':other n:port :offered ; n:mediaType "application/json" ; '
+                f'n:acquisitionId "{acquisition}" ; n:source <urn:noema:blob:{ref}> .',
+            )
+            self.assertEqual(self.entails(result)["status"], status)
+
+    def test_exact_hypergeometric_tails_match_exhaustive_small_population(self):
+        from fractions import Fraction
+        from itertools import combinations
+        from kernal.scope_evidence import json_digest, sample_result
+
+        population = list("abcde")
+        ids = population[:3]
+        draws = list(combinations(population, len(ids)))
+        for k in range(4):
+            raw = {
+                "population": population,
+                "observations": [{"id": v, "success": i < k} for i, v in enumerate(ids)],
+            }
+            params = {
+                "input": "x",
+                "port": "y",
+                "alpha": "1/20",
+                "minimum_fraction": "3/5",
+                "population_ref": json_digest(population),
+                "sample_ids": ids,
+            }
+            result = sample_result(raw, params)
+            tail = sum(len(set(draw) & {"a", "b"}) >= k for draw in draws)
+            self.assertEqual(Fraction(result["p_value"]), Fraction(tail, len(draws)))
+
+    def test_planner_records_only_entailed_certificate_prerequisites(self):
+        from kernal.route import plan
+        from kernal.workflow import TYPE, n
+        from pyoxigraph import Quad, NamedNode
+
+        self.affine()
+        result = self.result()
+        graph = NamedNode(result["assessment_graph"])
+        for limit, status in [(10, "ready"), (11, "unknown")]:
+            self.requirement(
+                "narrow",
+                extra=":g a n:Goal ; n:requires :token ; n:available :token ; "
+                "n:requiresEvidence :need . :narrow a n:IntegerIntervalScope ; "
+                f'n:version "1" ; n:port :in ; n:pointer "/reading" ; n:min 0 ; n:max {limit} .',
+            )
+            quads, report = plan(
+                self.db, self.qgraph, [self.graph, graph], load_blob=self.blobs.__getitem__
+            )
+            self.assertEqual(report["status"], status, report["near_matches"])
+            (decision,) = report["evidence_decisions"]
+            self.assertEqual(decision["status"], "pass" if limit == 10 else "unknown")
+            (recorded,) = (
+                q.subject
+                for q in quads
+                if q.predicate == TYPE and q.object == n("EvidenceDecision")
+            )
+            if limit == 10:
+                self.assertIn(
+                    Quad(
+                        recorded,
+                        n("judgment"),
+                        NamedNode(result["judgment"]),
+                        NamedNode(report["plan_graph"]),
+                    ),
+                    quads,
+                )
+            else:
+                self.assertTrue(
+                    any(q.subject == recorded and q.predicate == n("limit") for q in quads)
+                )

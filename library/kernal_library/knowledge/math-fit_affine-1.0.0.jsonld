@@ -1,0 +1,359 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "@vocab": "https://w3id.org/noema/",
+    "n": "https://w3id.org/noema/",
+    "prov": "http://www.w3.org/ns/prov#",
+    "skos": "http://www.w3.org/2004/02/skos/core#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "owl": "http://www.w3.org/2002/07/owl#",
+    "qudt": "http://qudt.org/schema/qudt/",
+    "dct": "http://purl.org/dc/terms/"
+  },
+  "@id": "ncap://local.noema/math/fit_affine/version/1.0.0",
+  "@graph": [
+    {
+      "@id": "ncap://local.noema/math/fit_affine",
+      "@type": "Component",
+      "version": "1.0.0",
+      "rdfs:label": "Fit affine",
+      "rdfs:comment": "Fit affine",
+      "prov:wasDerivedFrom": {
+        "@id": "urn:noema:blob:sha256:26f50f15fc7fce0b72cf505954dde88d5db824cef4b16df25b796ad7ab7cef38"
+      },
+      "license": "LicenseRef-Local",
+      "status": "published",
+      "effect": [
+        "pure"
+      ],
+      "category": [
+        {
+          "@id": "urn:noema:category:math"
+        }
+      ],
+      "requires": [
+        {
+          "@id": "urn:noema:type:fit_affine_request"
+        }
+      ],
+      "provides": [
+        {
+          "@id": "urn:noema:type:fit_affine_report"
+        }
+      ],
+      "scope": {
+        "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#scope"
+      },
+      "contract": {
+        "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#contract"
+      },
+      "evidence": [
+        {
+          "@id": "urn:noema:package:math:version:1.0.0#case/fit_affine"
+        }
+      ],
+      "usesGraph": [
+        {
+          "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+        },
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ],
+      "inputPort": [
+        {
+          "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#in/request",
+          "@type": "Port",
+          "portName": "request",
+          "concept": {
+            "@id": "urn:noema:type:fit_affine_request"
+          },
+          "direction": "in"
+        }
+      ],
+      "outputPort": [
+        {
+          "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#out/report",
+          "@type": "Port",
+          "portName": "report",
+          "concept": {
+            "@id": "urn:noema:type:fit_affine_report"
+          },
+          "direction": "out"
+        }
+      ],
+      "publicationCheck": [
+        {
+          "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#publication",
+          "@type": "PublicationCheck",
+          "verdict": "pass",
+          "checkedScope": "typed interface, contract composition and source availability",
+          "prov:wasDerivedFrom": {
+            "@id": "urn:noema:blob:sha256:9dc2f2158371364a164d187800f66c856b7c1787b7598eb65c0d942cfeefd45c"
+          }
+        }
+      ],
+      "entry": {
+        "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#entry"
+      },
+      "requiresCheck": {
+        "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#check"
+      }
+    },
+    {
+      "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#scope",
+      "@type": "Scope",
+      "version": "1.0.0",
+      "caseScope": [
+        {
+          "@id": "urn:noema:package:math:version:1.0.0#case/fit_affine/scope"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#contract",
+      "@type": "Contract",
+      "version": "1.0.0",
+      "postcondition": [
+        {
+          "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#contract/post/0",
+          "@type": "Claim",
+          "predicate": {
+            "@id": "urn:noema:check:sha256:a2452e48d772eae8876519e7b9a18393974a9ccf5a7b5ec5f77d6fc927f73331"
+          },
+          "checker": {
+            "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#contract/post/0/binding",
+            "@type": "PythonChecker",
+            "source": {
+              "@id": "urn:noema:blob:sha256:fcecd46ebeffd5ac131e41c745f0ab89e1e28eccee7b5cd44b1b9cd25e90e901"
+            },
+            "function": "fitted",
+            "evidenceKind": "test"
+          }
+        }
+      ]
+    },
+    {
+      "@id": "urn:noema:package:math:version:1.0.0#case/fit_affine",
+      "@type": "QualificationCase",
+      "identifier": "fit_affine",
+      "version": "1.0.0",
+      "component": {
+        "@id": "ncap://local.noema/math/fit_affine"
+      },
+      "usesGraph": {
+        "@id": "ncap://local.noema/math/fit_affine/version/1.0.0"
+      },
+      "package": {
+        "@id": "urn:noema:package:math"
+      },
+      "target": "realization",
+      "realization": "python",
+      "axis": "verification",
+      "scope": {
+        "@id": "urn:noema:package:math:version:1.0.0#case/fit_affine/scope",
+        "@type": "FixedMaterialScope",
+        "version": "1.0.0",
+        "material": [
+          {
+            "@id": "urn:noema:package:math:version:1.0.0#case/fit_affine/input/request",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:df89ee4f4a0cffd2261b3a53c8da8b78dbdb6f2d147cbb646576634bdd7c168a"
+            },
+            "mediaType": "application/json",
+            "byteLength": 91,
+            "port": {
+              "@id": "urn:noema:package:math:version:1.0.0#case/fit_affine/input/request/port",
+              "@type": "Port",
+              "portName": "request",
+              "concept": {
+                "@id": "urn:noema:type:fit_affine_request"
+              },
+              "direction": "out"
+            },
+            "usesGraph": [
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          }
+        ]
+      },
+      "goal": {
+        "@id": "urn:noema:package:math:version:1.0.0#case/fit_affine/goal",
+        "@type": "QualificationGoal",
+        "rdfs:label": "Fit affine",
+        "provides": [
+          {
+            "@id": "urn:noema:type:fit_affine_report"
+          }
+        ],
+        "outputPort": [
+          {
+            "@id": "urn:noema:package:math:version:1.0.0#case/fit_affine/goal/out/report",
+            "@type": "Port",
+            "portName": "report",
+            "concept": {
+              "@id": "urn:noema:type:fit_affine_report"
+            },
+            "direction": "out"
+          }
+        ],
+        "acceptance": [
+          {
+            "@id": "urn:noema:package:math:version:1.0.0#case/fit_affine/goal/claim/0",
+            "@type": "Claim",
+            "predicate": {
+              "@id": "urn:noema:check:sha256:a2452e48d772eae8876519e7b9a18393974a9ccf5a7b5ec5f77d6fc927f73331"
+            },
+            "checker": {
+              "@id": "urn:noema:package:math:version:1.0.0#case/fit_affine/goal/claim/0/binding",
+              "@type": "PythonChecker",
+              "source": {
+                "@id": "urn:noema:blob:sha256:fcecd46ebeffd5ac131e41c745f0ab89e1e28eccee7b5cd44b1b9cd25e90e901"
+              },
+              "function": "fitted",
+              "evidenceKind": "test"
+            },
+            "evidenceKind": "test",
+            "minGrade": 2
+          }
+        ],
+        "requires": [
+          {
+            "@id": "urn:noema:type:fit_affine_report"
+          }
+        ],
+        "available": [
+          {
+            "@id": "urn:noema:type:fit_affine_request"
+          }
+        ],
+        "availablePort": [
+          {
+            "@id": "urn:noema:package:math:version:1.0.0#case/fit_affine/input/request/port"
+          }
+        ],
+        "scope": {
+          "@id": "urn:noema:package:math:version:1.0.0#case/fit_affine/scope"
+        }
+      },
+      "checker": {
+        "@id": "urn:noema:package:math:version:1.0.0#case/fit_affine/checker",
+        "@type": "PythonChecker",
+        "source": {
+          "@id": "urn:noema:blob:sha256:9c00c591e3a09d866b6103a12dbc8cee5520209bbd7367a9e1f076f43d45503e"
+        },
+        "function": "check"
+      },
+      "oracle": {
+        "@id": "urn:noema:package:math:version:1.0.0#case/fit_affine/oracle",
+        "@type": "Material",
+        "source": {
+          "@id": "urn:noema:blob:sha256:0496bce034794445c018db9f194e82c80cc19711cc40e8022cb3c39d3cc8be71"
+        },
+        "mediaType": "application/json",
+        "byteLength": 73,
+        "port": {
+          "@id": "urn:noema:package:math:version:1.0.0#case/fit_affine/oracle/port",
+          "@type": "Port",
+          "portName": "reference",
+          "concept": {
+            "@id": "urn:noema:type:qualification_reference"
+          },
+          "direction": "out"
+        },
+        "usesGraph": [
+          {
+            "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+          },
+          {
+            "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+          }
+        ]
+      },
+      "expectedOutcome": "pass"
+    },
+    {
+      "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#entry",
+      "@type": "Bound",
+      "realization": "python",
+      "input": [
+        {
+          "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#entry/input/request",
+          "@type": "PortBinding",
+          "portName": "request",
+          "dataKey": "request"
+        }
+      ],
+      "output": [
+        {
+          "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#entry/output/report",
+          "@type": "PortBinding",
+          "portName": "report",
+          "dataKey": "report"
+        }
+      ],
+      "next": {
+        "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#check"
+      },
+      "source": {
+        "@id": "urn:noema:blob:sha256:45ff024cc78551118d2ad68d5ac9e89f93977ac77627a931153aeb1867281e62"
+      },
+      "function": "fit",
+      "module": [
+        {
+          "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#entry/module/quantity_math",
+          "@type": "PythonModule",
+          "name": "quantity_math",
+          "source": {
+            "@id": "urn:noema:blob:sha256:3cdb9e5b4e8f61723cb402bca9e6ad2339370fd6bd30a392524e40ac31351fe4"
+          }
+        }
+      ],
+      "package": [
+        {
+          "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#entry/dependency/cvc5",
+          "@type": "PythonDistribution",
+          "name": "cvc5",
+          "version": "1.4.2"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#check",
+      "@type": "Check",
+      "claim": {
+        "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#contract/post/0"
+      },
+      "next": {
+        "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#final"
+      },
+      "input": [
+        {
+          "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#check/input/report",
+          "@type": "PortBinding",
+          "portName": "report",
+          "dataKey": "report"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://local.noema/math/fit_affine/version/1.0.0#final",
+      "@type": "Final"
+    },
+    {
+      "@id": "ncap://local.noema/math/fit_affine/version/1.0.0",
+      "@type": "LibraryRevision",
+      "usesGraph": [
+        {
+          "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+        },
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ]
+    }
+  ]
+}

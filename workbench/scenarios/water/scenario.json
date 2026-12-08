@@ -1,6 +1,5 @@
 {
   "root": "ncap://workbench.local/systems/water",
-  "output_type": "urn:noema:type:water_loop_report",
   "materials": {
     "settings": "settings.json",
     "initial_temperature": "initial.json",
@@ -13,8 +12,8 @@
       "replace": {
         "settings": "slow-sampling.json"
       },
-      "expect": "failed",
-      "failed_step": "root/evaluate"
+      "expect": "rejected",
+      "expected_check": "ncap://workbench.local/water/assess/version/1.0.0#check"
     },
     {
       "name": "unreachable-target",
@@ -22,14 +21,21 @@
         "settings": "unreachable-target.json",
         "initial_temperature": "warm-initial.json"
       },
-      "expect": "failed",
-      "failed_step": "root/evaluate"
+      "expect": "rejected",
+      "expected_check": "ncap://workbench.local/water/assess/version/1.0.0#check"
     }
   ],
   "type_fault": {
-    "input": "initial_temperature",
-    "port": {
-      "role": "difference"
-    }
-  }
+    "goal": "fault-goal.json",
+    "expect": "interface_mismatch",
+    "input": "initial_temperature"
+  },
+  "output": "urn:noema:type:water_loop_report",
+  "revision": "ncap://workbench.local/systems/water/version/1.0.0",
+  "input_concepts": {
+    "settings": "urn:noema:type:water_loop_settings",
+    "initial_temperature": "urn:noema:type:temperature",
+    "composition": "urn:noema:type:water_composition"
+  },
+  "output_port": "water_report"
 }

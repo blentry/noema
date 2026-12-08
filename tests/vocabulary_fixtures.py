@@ -1,77 +1,96 @@
-"""Terms explicitly registered by protocol and execution tests."""
+"""Small native publications used by the public protocol tests."""
 
-import hashlib
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from pyoxigraph import NamedNode, RdfFormat, Store
 
 from kernal.api import dispatch
-from kernal.store import digest
+from kernal.rdf import NOEMA
 
 
-TYPE = "urn:noema:type:"
-
-ARTIFACTS = {
-    "measured_width": ("Measured width", "A numeric width from one sample.", "json"),
-    "voltmeter": ("Voltmeter result", "A reading supplied by a voltmeter.", "json"),
-    "unavailable": ("Unproduced test result", "A declared type for which the test library has no producer.", "json"),
-    "unavailable_result": ("Unproduced result", "A declared type for which the test library has no producer.", "json"),
-    "text": ("Plain test text", "UTF-8 text handed to a test component.", "bytes"),
-    "square_area": ("Square area", "The area of one square.", "json"),
-    "comparison": ("Comparison result", "A result comparing two test values.", "json"),
-    "velocity_report": ("Velocity report", "A test report for velocity.", "json"),
-    "new_calibration": ("Test calibration", "A calibration document used by a planning test.", "json"),
-    "load": ("Test load", "A load used by a field compatibility test.", "json"),
+BASE = "urn:test:protocol:"
+PREFIXES = {
+    "": BASE,
+    "n": NOEMA,
+    "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "owl": "http://www.w3.org/2002/07/owl#",
+    "prov": "http://www.w3.org/ns/prov#",
+    "skos": "http://www.w3.org/2004/02/skos/core#",
 }
 
 
-def package(artifacts=(), subject_types=(), resources=()):
-    terms = [
-        {
-            "id": TYPE + name,
-            "kind": "artifact_type",
-            "label": ARTIFACTS[name][0],
-            "definition": ARTIFACTS[name][1],
-            "example": ARTIFACTS[name][1],
-            "encoding": ARTIFACTS[name][2],
-        }
-        for name in sorted(set(artifacts))
-    ]
-    for name in sorted(set(subject_types)):
-        identifier = "urn:noema:subject:" + name
-        terms.append({
-            "id": identifier,
-            "kind": "subject_type",
-            "label": name.replace("_", " "),
-            "definition": f"A subject used by the {name} test.",
-            "example": f"One {name} test object.",
-        })
-    for name in sorted(set(resources)):
-        identifier = "urn:noema:resource:" + name
-        terms.append({
-            "id": identifier,
-            "kind": "resource",
-            "label": name.replace("_", " "),
-            "definition": f"A fixed resource used by the {name} test.",
-            "example": f"The {name} fixture.",
-        })
-    canonical = json.dumps(terms, sort_keys=True, separators=(",", ":"))
-    suffix = hashlib.sha256(canonical.encode()).hexdigest()[:20]
-    return {
-        "schema": "noema.package/3",
-        "id": f"urn:noema:test-vocabulary:{suffix}",
-        "version": "1.0.0",
-        "vocabulary": {"prefixes": {}, "terms": terms, "mappings": []},
-    }
+def document(graph, triples):
+    prefixes = "".join(f"@prefix {p}: <{iri}> .\n" for p, iri in PREFIXES.items())
+    db = Store()
+    db.load(input=prefixes + triples, format=RdfFormat.TURTLE, to_graph=NamedNode(graph))
+    return json.loads(db.dump(format=RdfFormat.JSON_LD))
 
 
-def register(workspace, *, artifacts=(), subject_types=(), resources=(), base=None):
-    package_doc = package(artifacts, subject_types, resources)
-    request = {
-        "action": "register",
-        "mode": "package",
-        "payload": {"package": package_doc},
-        "request_key": digest(package_doc),
-    }
-    result = dispatch(workspace, request, base)
-    if "error" in result:
-        raise AssertionError(f"Cannot register test vocabulary: {result['error']}")
-    return result["result"]["package_ref"]
+def component(name, *, provides=":Report", properties="", states=None, version="1"):
+    root = f":{name}"
+    entry = f":{name}-entry-{version}"
+    facts = f"""{root} a n:Component ; n:version "{version}" ; n:entry {entry} ;
+        n:scope :bench ; n:contract {root}-contract ; n:provides {provides} .
+    """
+    return document(
+        BASE + name + "/v" + version,
+        facts + properties + (states if states is not None else f"{entry} a n:Final ."),
+    )
+
+
+class ProtocolCase(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.base = Path(directory.name)
+        self.workspace = self.base / "workspace"
+
+    def request(self, action, **parameters):
+        return dispatch(self.workspace, {"action": action, **parameters}, self.base)
+
+    def result(self, action, **parameters):
+        reply = self.request(action, **parameters)
+        self.assertEqual(reply["action"], action, reply)
+        self.assertNotIn("error", reply, reply)
+        return reply["result"]
+
+    def publish(self, doc, kind="knowledge", **options):
+        return self.result("publish", document=doc, kind=kind, **options)
+
+    def goal(self, properties="n:requires :Report", *, name="goal"):
+        return self.publish(
+            document(BASE + name, f":{name}-root a n:Goal ; {properties} ."), "goal"
+        )["graph"]
+
+    def graph(self, iri):
+        exported = self.result("inspect", graph=iri)["document"]
+        db = Store()
+        db.load(input=json.dumps(exported), format=RdfFormat.JSON_LD)
+        self.assertEqual(set(db.named_graphs()), {NamedNode(iri)})
+        return db
+
+    def ask(self, iri, pattern):
+        return bool(
+            self.graph(iri).query(f"ASK {{ GRAPH <{iri}> {{ {pattern} }} }}", prefixes=PREFIXES)
+        )
+
+    def upload(self, filename, raw):
+        (self.base / filename).write_bytes(raw)
+        return self.result("blob", file=filename)["ref"]
+
+    def constant_component(self, name, value, *, properties="", version="1"):
+        ref = self.upload("report.json", json.dumps(value).encode())
+        return component(
+            name,
+            version=version,
+            properties=properties,
+            states=f"""
+            :{name}-entry-{version} a n:Data ; n:source <urn:noema:blob:{ref}> ;
+                n:mediaType "application/json" ; n:resultKey :Report ; n:next :end .
+            :end a n:Final .
+        """,
+        )

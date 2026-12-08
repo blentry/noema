@@ -1,20 +1,31 @@
 {
-  "target": "Check nist.Misra1a against its published numerical criteria.",
-  "outputs": [
+  "@context": {
+    "@vocab": "https://w3id.org/noema/"
+  },
+  "@id": "urn:noema:example:misra1a:goal:1",
+  "@graph": [
     {
-      "name": "report",
-      "type": "urn:noema:type:nonlinear_fit_report",
-      "direction": "out",
-      "subject": {
-        "resource": "urn:noema:resource:nist-misra1a"
-      }
-    }
-  ],
-  "acceptance": [
-    {
-      "check_ref": "urn:noema:check:sha256:a18c6b574e01f129cea2968ce7d9c8e138818afbc6d6edf0dc727dfdd4bd2363",
-      "evidence_kind": "test",
-      "min_grade": 2
+      "@id": "urn:noema:example:misra1a",
+      "@type": "Goal",
+      "requires": [
+        {
+          "@id": "urn:noema:type:nonlinear_fit_report"
+        }
+      ],
+      "requiresCheck": {
+        "@id": "ncap://local.noema/statistics/misra1a/version/1.0.0#check"
+      },
+      "scope": {
+        "@id": "ncap://local.noema/statistics/misra1a/version/1.0.0#scope"
+      },
+      "usesGraph": {
+        "@id": "ncap://local.noema/statistics/misra1a/version/1.0.0"
+      },
+      "requiredPort": [
+        {
+          "@id": "ncap://local.noema/statistics/misra1a/version/1.0.0#out/report"
+        }
+      ]
     }
   ]
 }

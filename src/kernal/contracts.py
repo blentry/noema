@@ -1,105 +1,116 @@
-"""Read the same installed, offline contracts for local requests and MCP tools."""
+"""Transport parameter shapes shared by the CLI dispatcher and MCP tools."""
 
-from copy import deepcopy
+from jsonschema import Draft202012Validator
 from functools import cache
-from importlib.resources import files
-import json
-from urllib.parse import urldefrag, urljoin
 
-from jsonschema import Draft202012Validator, FormatChecker
-from referencing import Registry, Resource
-
-from .store import Problem
-
-
-@cache
-def schemas():
-    root = files("kernal").joinpath("schemas")
-    documents = {}
-    for directory, prefix in ((root, ""), (root.joinpath("protocol"), "protocol/")):
-        for path in directory.iterdir():
-            if path.name.endswith(".schema.json"):
-                key = prefix + path.name.removesuffix(".schema.json")
-                documents[key] = json.loads(path.read_text(encoding="utf-8"))
-    return documents
-
-
-@cache
-def registry():
-    return Registry().with_resources(
-        (document["$id"], Resource.from_contents(document)) for document in schemas().values()
-    )
-
-
-@cache
-def validator(family, definition=None):
-    schema = schemas()[family]
-    if definition:
-        schema = {"$ref": f"{schema['$id']}#/$defs/{definition}"}
-    return Draft202012Validator(schema, registry=registry(), format_checker=FormatChecker())
-
-
-def validate(family, value, definition=None):
-    if family == "protocol" and definition in {"request", "response"} and isinstance(value, dict):
-        action = "protocol/" + str(value.get("action", ""))
-        if action in schemas():
-            family = action
-            branches = schemas()[action]["$defs"][definition]["oneOf"]
-            for index, branch in enumerate(branches):
-                selectors = branch["properties"]
-                if all(
-                    (key in value) == (key in selectors)
-                    and (key not in selectors or value[key] == selectors[key]["const"])
-                    for key in ("mode", "projection")
-                ):
-                    definition = f"{definition}/oneOf/{index}"
-                    break
-    error = next(validator(family, definition).iter_errors(value), None)
-    if error:
-        path = "".join("/" + str(x).replace("~", "~0").replace("/", "~1") for x in error.path)
-        message = error.message
-        if len(message) > 320:
-            message = f"Invalid {definition or family} ({error.validator})"
-        raise Problem("invalid_request", message, path)
+STRING = {"type": "string", "minLength": 1}
+STRINGS = {"type": "array", "items": STRING, "uniqueItems": True}
+OBJECT = {"type": "object"}
+POSITIVE = {"type": "integer", "minimum": 1}
+DOCUMENT = {"type": ["object", "array"]}
+KIND = {"enum": ["goal", "knowledge", "ontology", "model"]}
+BOUNDS = {
+    "max_steps": POSITIVE,
+    "max_actions": {"type": "integer", "minimum": 0},
+    "deadline": STRING,
+}
+ACTIONS = {
+    "disposition": (
+        "Record the availability of a fixed publication revision.",
+        {
+            "graph": STRING,
+            "state": {"enum": ["active", "unavailable", "withdrawn"]},
+            "reason": STRING,
+            "request": STRING,
+        },
+        ["graph", "state", "reason", "request"],
+    ),
+    "impact": (
+        "Trace the direct and transitive use of a published revision.",
+        {"graph": STRING},
+        ["graph"],
+    ),
+    "publish": (
+        "Publish an immutable local JSON-LD named graph.",
+        {"file": STRING, "document": DOCUMENT, "kind": KIND, "preview": {"type": "boolean"}},
+        ["kind"],
+    ),
+    "discover": (
+        "Find components by an output concept or label and inspect the matching evidence.",
+        {"output": STRING, "query": STRING},
+        [],
+    ),
+    "plan": (
+        "Construct a route from a published structured goal.",
+        {
+            "goal": STRING,
+            "choice": STRING,
+            "ontology_graphs": STRINGS,
+            "knowledge_graphs": STRINGS,
+            "search_budget": POSITIVE,
+        },
+        ["goal"],
+    ),
+    "run": (
+        "Execute a ready plan and save its progress.",
+        {"plan": STRING, "execution": STRING, "inputs": OBJECT, **BOUNDS},
+        ["plan", "execution"],
+    ),
+    "resume": (
+        "Resume an execution at its saved checkpoint.",
+        {
+            "plan": STRING,
+            "execution": STRING,
+            "answer": OBJECT,
+            "observed_action": OBJECT,
+            **BOUNDS,
+        },
+        ["plan", "execution"],
+    ),
+    "inspect": (
+        "Export a named graph as JSON-LD, or list the workspace graphs.",
+        {"graph": STRING},
+        [],
+    ),
+    "blob": (
+        "Store a local file or retrieve its pinned bytes.",
+        {"file": STRING, "ref": STRING},
+        [],
+    ),
+    "classify": (
+        "Check OWL consistency and cache inferred facts.",
+        {"graphs": STRINGS, "timeout_seconds": POSITIVE},
+        [],
+    ),
+    "import-model": (
+        "Read SysML/KerML JSON interchange and report unmapped properties.",
+        {"file": STRING, "model": STRING},
+        ["file", "model"],
+    ),
+    "assess": (
+        "Evaluate a fixed evidence case in its published scope.",
+        {"case": STRING, "graphs": STRINGS},
+        ["case"],
+    ),
+}
 
 
 @cache
 def tool_schema(action):
-    """Bundle one action and all reachable JSON pointers for standalone MCP clients."""
-    documents = schemas()
-    ids = {document["$id"]: family for family, document in documents.items()}
-    definitions = {}
-
-    def localized(value, base):
-        if isinstance(value, list):
-            return [localized(item, base) for item in value]
-        if not isinstance(value, dict):
-            return value
-        if "$ref" in value:
-            uri, fragment = urldefrag(urljoin(base, value["$ref"]))
-            family = ids[uri]
-            label = family.replace("/", "_") + fragment.replace("/$defs/", "_")
-            if label not in definitions:
-                target = documents[family]
-                for key in fragment.split("/")[1:]:
-                    target = target[key.replace("~1", "/").replace("~0", "~")]
-                definitions[label] = {}
-                definitions[label] = localized(target, uri)
-            return {"$ref": "#/$defs/" + label}
-        return {
-            k: localized(v, base) for k, v in value.items() if k not in ("$id", "$defs", "$schema")
-        }
-
-    document = documents["protocol/" + action]
-    variants = []
-    for branch in document["$defs"]["request"]["oneOf"]:
-        body = deepcopy(branch)
-        del body["properties"]["action"]
-        body["required"].remove("action")
-        variants.append(localized(body, document["$id"]))
-    return {
+    _, properties, required = ACTIONS[action]
+    schema = {
         "type": "object",
-        "$schema": document["$schema"],
-        "oneOf": variants,
-        "$defs": definitions,
+        "properties": properties,
+        "required": required,
+        "additionalProperties": False,
     }
+    if action in {"blob", "publish"}:
+        keys = ("file", "ref") if action == "blob" else ("file", "document")
+        schema["oneOf"] = [{"required": [key]} for key in keys]
+    return schema
+
+
+def validate_request(action, parameters):
+    error = next(Draft202012Validator(tool_schema(action)).iter_errors(parameters), None)
+    if error:
+        raise ValueError(error.message)

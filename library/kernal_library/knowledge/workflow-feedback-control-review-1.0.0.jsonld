@@ -1,0 +1,302 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "@vocab": "https://w3id.org/noema/",
+    "n": "https://w3id.org/noema/",
+    "prov": "http://www.w3.org/ns/prov#",
+    "skos": "http://www.w3.org/2004/02/skos/core#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "owl": "http://www.w3.org/2002/07/owl#",
+    "qudt": "http://qudt.org/schema/qudt/",
+    "dct": "http://purl.org/dc/terms/"
+  },
+  "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0",
+  "@graph": [
+    {
+      "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0",
+      "@type": [
+        "Workflow",
+        "LibraryRevision"
+      ],
+      "version": "1.0.0",
+      "rdfs:label": "Model, calibration, rollout and response review",
+      "entry": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#plant"
+      }
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#refinement/plant",
+      "@type": "QualificationGoal",
+      "rdfs:label": "Obtain the plant and controller parameters",
+      "acceptance": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#claim/plant"
+      },
+      "position": 1,
+      "order": "seq"
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#claim/plant",
+      "@type": "Claim",
+      "evidenceKind": "test",
+      "minGrade": 2
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#refinement/sensor",
+      "@type": "QualificationGoal",
+      "rdfs:label": "Check the feedback observation direction",
+      "acceptance": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#claim/sensor"
+      },
+      "position": 2,
+      "order": "seq"
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#claim/sensor",
+      "@type": "Claim",
+      "evidenceKind": "simulation",
+      "minGrade": 2
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#refinement/simulate",
+      "@type": "QualificationGoal",
+      "rdfs:label": "Integrate the sampled closed-loop model",
+      "acceptance": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#claim/simulate"
+      },
+      "position": 3,
+      "order": "seq"
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#claim/simulate",
+      "@type": "Claim",
+      "evidenceKind": "simulation",
+      "minGrade": 2
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#refinement/measure",
+      "@type": "QualificationGoal",
+      "rdfs:label": "Measure the simulated response",
+      "acceptance": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#claim/measure"
+      },
+      "position": 4,
+      "order": "seq"
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#claim/measure",
+      "@type": "Claim",
+      "evidenceKind": "simulation",
+      "minGrade": 2
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#refinement/goal",
+      "@type": "QualificationGoal",
+      "rdfs:label": "Verify the response against the selected model’s acceptance criterion",
+      "acceptance": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#claim/goal"
+      }
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#claim/goal",
+      "@type": "Claim",
+      "evidenceKind": "simulation",
+      "minGrade": 2
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#plant",
+      "@type": "Invoke",
+      "subgoal": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#refinement/plant"
+      },
+      "output": [
+        {
+          "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#plant/out/model",
+          "@type": "PortBinding",
+          "portName": "model",
+          "dataKey": "model"
+        }
+      ],
+      "next": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#verify/plant"
+      }
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#verify/plant",
+      "@type": "Check",
+      "claim": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#claim/plant"
+      },
+      "input": [
+        {
+          "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#verify/plant/in/model",
+          "@type": "PortBinding",
+          "portName": "model",
+          "dataKey": "model"
+        }
+      ],
+      "next": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#sensor"
+      }
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#sensor",
+      "@type": "Invoke",
+      "subgoal": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#refinement/sensor"
+      },
+      "input": [
+        {
+          "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#sensor/in/calibration",
+          "@type": "PortBinding",
+          "portName": "calibration",
+          "dataKey": "calibration"
+        }
+      ],
+      "output": [
+        {
+          "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#sensor/out/sensor",
+          "@type": "PortBinding",
+          "portName": "sensor",
+          "dataKey": "sensor"
+        }
+      ],
+      "next": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#verify/sensor"
+      }
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#verify/sensor",
+      "@type": "Check",
+      "claim": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#claim/sensor"
+      },
+      "input": [
+        {
+          "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#verify/sensor/in/sensor",
+          "@type": "PortBinding",
+          "portName": "sensor",
+          "dataKey": "sensor"
+        }
+      ],
+      "next": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#simulate"
+      }
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#simulate",
+      "@type": "Invoke",
+      "subgoal": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#refinement/simulate"
+      },
+      "input": [
+        {
+          "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#simulate/in/model",
+          "@type": "PortBinding",
+          "portName": "model",
+          "dataKey": "model"
+        },
+        {
+          "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#simulate/in/sensor",
+          "@type": "PortBinding",
+          "portName": "sensor",
+          "dataKey": "sensor"
+        }
+      ],
+      "output": [
+        {
+          "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#simulate/out/trace",
+          "@type": "PortBinding",
+          "portName": "trace",
+          "dataKey": "trace"
+        }
+      ],
+      "next": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#verify/simulate"
+      }
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#verify/simulate",
+      "@type": "Check",
+      "claim": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#claim/simulate"
+      },
+      "input": [
+        {
+          "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#verify/simulate/in/trace",
+          "@type": "PortBinding",
+          "portName": "trace",
+          "dataKey": "trace"
+        }
+      ],
+      "next": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#measure"
+      }
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#measure",
+      "@type": "Invoke",
+      "subgoal": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#refinement/measure"
+      },
+      "input": [
+        {
+          "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#measure/in/trace",
+          "@type": "PortBinding",
+          "portName": "trace",
+          "dataKey": "trace"
+        }
+      ],
+      "output": [
+        {
+          "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#measure/out/report",
+          "@type": "PortBinding",
+          "portName": "report",
+          "dataKey": "review"
+        }
+      ],
+      "next": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#verify/measure"
+      }
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#verify/measure",
+      "@type": "Check",
+      "claim": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#claim/measure"
+      },
+      "input": [
+        {
+          "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#verify/measure/in/report",
+          "@type": "PortBinding",
+          "portName": "report",
+          "dataKey": "review"
+        }
+      ],
+      "next": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#verify/goal"
+      }
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#verify/goal",
+      "@type": "Check",
+      "claim": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#claim/goal"
+      },
+      "input": [
+        {
+          "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#verify/goal/in/report",
+          "@type": "PortBinding",
+          "portName": "report",
+          "dataKey": "review"
+        }
+      ],
+      "next": {
+        "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#final"
+      }
+    },
+    {
+      "@id": "ncap://local.noema/mechatronics/method/feedback_control_review/workflow/version/1.0.0#final",
+      "@type": "Final"
+    }
+  ]
+}

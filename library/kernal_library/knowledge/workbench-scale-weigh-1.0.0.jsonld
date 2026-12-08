@@ -1,0 +1,450 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "@vocab": "https://w3id.org/noema/",
+    "n": "https://w3id.org/noema/",
+    "prov": "http://www.w3.org/ns/prov#",
+    "skos": "http://www.w3.org/2004/02/skos/core#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "owl": "http://www.w3.org/2002/07/owl#",
+    "qudt": "http://qudt.org/schema/qudt/",
+    "dct": "http://purl.org/dc/terms/"
+  },
+  "@id": "ncap://workbench.local/scale/weigh/version/1.0.0",
+  "@graph": [
+    {
+      "@id": "ncap://workbench.local/scale/weigh",
+      "@type": "Component",
+      "version": "1.0.0",
+      "rdfs:label": "Verify a strain-gauge cantilever weighing instrument / weigh",
+      "rdfs:comment": "Verify a strain-gauge cantilever weighing instrument / weigh",
+      "prov:wasDerivedFrom": {
+        "@id": "urn:noema:blob:sha256:602c121a012a34b3b3c370c43a91e50bf55a5aa39fdb5d68caaeae1f9f486a50"
+      },
+      "license": "LicenseRef-Local",
+      "status": "published",
+      "effect": [
+        "exec"
+      ],
+      "category": [
+        {
+          "@id": "urn:noema:category:scale"
+        }
+      ],
+      "requires": [
+        {
+          "@id": "urn:noema:type:adc_measurement"
+        },
+        {
+          "@id": "urn:noema:type:cantilever_response"
+        },
+        {
+          "@id": "urn:noema:type:strain_bridge_response"
+        }
+      ],
+      "provides": [
+        {
+          "@id": "urn:noema:type:scale_report"
+        }
+      ],
+      "scope": {
+        "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#scope"
+      },
+      "contract": {
+        "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#contract"
+      },
+      "evidence": [
+        {
+          "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh"
+        }
+      ],
+      "usesGraph": [
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ],
+      "inputPort": [
+        {
+          "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#in/measurement",
+          "@type": "Port",
+          "portName": "measurement",
+          "concept": {
+            "@id": "urn:noema:type:adc_measurement"
+          },
+          "direction": "in"
+        },
+        {
+          "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#in/bending",
+          "@type": "Port",
+          "portName": "bending",
+          "concept": {
+            "@id": "urn:noema:type:cantilever_response"
+          },
+          "direction": "in"
+        },
+        {
+          "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#in/bridge_result",
+          "@type": "Port",
+          "portName": "bridge_result",
+          "concept": {
+            "@id": "urn:noema:type:strain_bridge_response"
+          },
+          "direction": "in"
+        }
+      ],
+      "outputPort": [
+        {
+          "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#out/scale_report",
+          "@type": "Port",
+          "portName": "scale_report",
+          "concept": {
+            "@id": "urn:noema:type:scale_report"
+          },
+          "direction": "out",
+          "subjectType": {
+            "@id": "urn:noema:subject:electronic_scale_system"
+          }
+        }
+      ],
+      "publicationCheck": [
+        {
+          "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#publication",
+          "@type": "PublicationCheck",
+          "verdict": "pass",
+          "checkedScope": "typed interface, contract composition and source availability",
+          "prov:wasDerivedFrom": {
+            "@id": "urn:noema:blob:sha256:e2d6bf4c7e6c2bbd3c00dd4322cce8893b8a754aa2db2ef97ee7de3b7fcda5be"
+          }
+        }
+      ],
+      "entry": {
+        "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#entry"
+      },
+      "requiresCheck": {
+        "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#check"
+      }
+    },
+    {
+      "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#scope",
+      "@type": "Scope",
+      "version": "1.0.0",
+      "caseScope": [
+        {
+          "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh/scope"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#contract",
+      "@type": "Contract",
+      "version": "1.0.0",
+      "postcondition": [
+        {
+          "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#contract/post/0",
+          "@type": "Claim",
+          "predicate": {
+            "@id": "urn:noema:check:sha256:602c121a012a34b3b3c370c43a91e50bf55a5aa39fdb5d68caaeae1f9f486a50"
+          },
+          "checker": {
+            "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#contract/post/0/binding",
+            "@type": "PythonChecker",
+            "source": {
+              "@id": "urn:noema:blob:sha256:602c121a012a34b3b3c370c43a91e50bf55a5aa39fdb5d68caaeae1f9f486a50"
+            },
+            "function": "check"
+          },
+          "hasParameter": [
+            {
+              "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#contract/post/0/parameter/stage",
+              "@type": "Parameter",
+              "key": "stage",
+              "value": "weigh"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh",
+      "@type": "QualificationCase",
+      "identifier": "weigh",
+      "version": "1.0.0",
+      "component": {
+        "@id": "ncap://workbench.local/scale/weigh"
+      },
+      "usesGraph": {
+        "@id": "ncap://workbench.local/scale/weigh/version/1.0.0"
+      },
+      "package": {
+        "@id": "urn:noema:workbench:scale"
+      },
+      "target": "realization",
+      "realization": "python",
+      "axis": "verification",
+      "scope": {
+        "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh/scope",
+        "@type": "FixedMaterialScope",
+        "version": "1.0.0",
+        "material": [
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh/input/bending",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:3ae80a8b0a19c8d36e9731002a12878b7d9b601b1fde783ee88245476f607d56"
+            },
+            "mediaType": "application/json",
+            "byteLength": 1202,
+            "port": {
+              "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh/input/bending/port",
+              "@type": "Port",
+              "portName": "bending",
+              "concept": {
+                "@id": "urn:noema:type:cantilever_response"
+              },
+              "direction": "out"
+            },
+            "usesGraph": [
+              {
+                "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+              },
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          },
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh/input/bridge_result",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:108d1d828ad2a330525cb1d16e217dd3d3d9c0c620c26f6e7d29a83ec86ee074"
+            },
+            "mediaType": "application/json",
+            "byteLength": 1449,
+            "port": {
+              "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh/input/bridge_result/port",
+              "@type": "Port",
+              "portName": "bridge_result",
+              "concept": {
+                "@id": "urn:noema:type:strain_bridge_response"
+              },
+              "direction": "out"
+            },
+            "usesGraph": [
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          },
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh/input/measurement",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:ccb6141ddf2c259aaad648a17a2b091ed9599e7c03da1a089c13175814d7f302"
+            },
+            "mediaType": "application/json",
+            "byteLength": 22658,
+            "port": {
+              "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh/input/measurement/port",
+              "@type": "Port",
+              "portName": "measurement",
+              "concept": {
+                "@id": "urn:noema:type:adc_measurement"
+              },
+              "direction": "out"
+            },
+            "usesGraph": [
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          }
+        ]
+      },
+      "goal": {
+        "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh/goal",
+        "@type": "QualificationGoal",
+        "rdfs:label": "Verify a strain-gauge cantilever weighing instrument / weigh",
+        "provides": [
+          {
+            "@id": "urn:noema:type:scale_report"
+          }
+        ],
+        "outputPort": [
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh/goal/out/scale_report",
+            "@type": "Port",
+            "portName": "scale_report",
+            "concept": {
+              "@id": "urn:noema:type:scale_report"
+            },
+            "direction": "out",
+            "subjectType": {
+              "@id": "urn:noema:subject:electronic_scale_system"
+            }
+          }
+        ],
+        "acceptance": [
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh/goal/claim/0",
+            "@type": "Claim",
+            "predicate": {
+              "@id": "urn:noema:check:sha256:602c121a012a34b3b3c370c43a91e50bf55a5aa39fdb5d68caaeae1f9f486a50"
+            },
+            "checker": {
+              "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh/goal/claim/0/binding",
+              "@type": "PythonChecker",
+              "source": {
+                "@id": "urn:noema:blob:sha256:602c121a012a34b3b3c370c43a91e50bf55a5aa39fdb5d68caaeae1f9f486a50"
+              },
+              "function": "check"
+            },
+            "hasParameter": [
+              {
+                "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh/goal/claim/0/parameter/stage",
+                "@type": "Parameter",
+                "key": "stage",
+                "value": "weigh"
+              }
+            ],
+            "evidenceKind": "test",
+            "minGrade": 2
+          }
+        ],
+        "requires": [
+          {
+            "@id": "urn:noema:type:scale_report"
+          }
+        ],
+        "available": [
+          {
+            "@id": "urn:noema:type:cantilever_response"
+          },
+          {
+            "@id": "urn:noema:type:strain_bridge_response"
+          },
+          {
+            "@id": "urn:noema:type:adc_measurement"
+          }
+        ],
+        "availablePort": [
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh/input/bending/port"
+          },
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh/input/bridge_result/port"
+          },
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh/input/measurement/port"
+          }
+        ],
+        "scope": {
+          "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh/scope"
+        }
+      },
+      "checker": {
+        "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh/checker",
+        "@type": "PythonChecker",
+        "source": {
+          "@id": "urn:noema:blob:sha256:ad1a163ec32517512190d298f19802417c21517f21431a7cda3868763c910cc1"
+        },
+        "function": "check"
+      },
+      "oracle": {
+        "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh/oracle",
+        "@type": "Material",
+        "source": {
+          "@id": "urn:noema:blob:sha256:179056206a9e2d0331277b097c8b0f588f90d2de8866b627921161222176f6b1"
+        },
+        "mediaType": "application/json",
+        "byteLength": 83,
+        "port": {
+          "@id": "urn:noema:workbench:scale:version:1.0.0#case/weigh/oracle/port",
+          "@type": "Port",
+          "portName": "reference",
+          "concept": {
+            "@id": "urn:noema:type:qualification_reference"
+          },
+          "direction": "out"
+        },
+        "usesGraph": [
+          {
+            "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+          }
+        ]
+      },
+      "expectedOutcome": "pass"
+    },
+    {
+      "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#entry",
+      "@type": "Bound",
+      "realization": "python",
+      "input": [
+        {
+          "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#entry/input/measurement",
+          "@type": "PortBinding",
+          "portName": "measurement",
+          "dataKey": "measurement"
+        },
+        {
+          "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#entry/input/bending",
+          "@type": "PortBinding",
+          "portName": "bending",
+          "dataKey": "bending"
+        },
+        {
+          "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#entry/input/bridge_result",
+          "@type": "PortBinding",
+          "portName": "bridge_result",
+          "dataKey": "bridge_result"
+        }
+      ],
+      "output": [
+        {
+          "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#entry/output/scale_report",
+          "@type": "PortBinding",
+          "portName": "scale_report",
+          "dataKey": "scale_report"
+        }
+      ],
+      "next": {
+        "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#check"
+      },
+      "source": {
+        "@id": "urn:noema:blob:sha256:602c121a012a34b3b3c370c43a91e50bf55a5aa39fdb5d68caaeae1f9f486a50"
+      },
+      "function": "weigh",
+      "replay": "idempotent"
+    },
+    {
+      "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#check",
+      "@type": "Check",
+      "claim": {
+        "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#contract/post/0"
+      },
+      "next": {
+        "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#final"
+      },
+      "input": [
+        {
+          "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#check/input/scale_report",
+          "@type": "PortBinding",
+          "portName": "scale_report",
+          "dataKey": "scale_report"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://workbench.local/scale/weigh/version/1.0.0#final",
+      "@type": "Final"
+    },
+    {
+      "@id": "ncap://workbench.local/scale/weigh/version/1.0.0",
+      "@type": "LibraryRevision",
+      "usesGraph": [
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,725 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "@vocab": "https://w3id.org/noema/",
+    "n": "https://w3id.org/noema/",
+    "prov": "http://www.w3.org/ns/prov#",
+    "skos": "http://www.w3.org/2004/02/skos/core#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "owl": "http://www.w3.org/2002/07/owl#",
+    "qudt": "http://qudt.org/schema/qudt/",
+    "dct": "http://purl.org/dc/terms/"
+  },
+  "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0",
+  "@graph": [
+    {
+      "@id": "ncap://local.noema/transforms/device_ticks_to_utc",
+      "@type": "Component",
+      "version": "1.0.0",
+      "rdfs:label": "Convert device ticks using a clock-to-UTC anchor",
+      "rdfs:comment": "Convert device ticks using a clock-to-UTC anchor",
+      "prov:wasDerivedFrom": {
+        "@id": "urn:noema:blob:sha256:e8a412dcace95d7c6b16d20851d2d36405fcdb6315f69f06c9bef880baf73a2a"
+      },
+      "license": "LicenseRef-Local",
+      "status": "published",
+      "effect": [
+        "pure"
+      ],
+      "category": [
+        {
+          "@id": "urn:noema:category:transforms"
+        },
+        {
+          "@id": "urn:noema:category:math"
+        }
+      ],
+      "conversion": true,
+      "requires": [
+        {
+          "@id": "urn:noema:type:device_ticks"
+        },
+        {
+          "@id": "urn:noema:type:clock_anchor"
+        }
+      ],
+      "provides": [
+        {
+          "@id": "urn:noema:type:utc_seconds"
+        }
+      ],
+      "scope": {
+        "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#scope"
+      },
+      "contract": {
+        "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#contract"
+      },
+      "evidence": [
+        {
+          "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc"
+        },
+        {
+          "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary"
+        }
+      ],
+      "usesGraph": [
+        {
+          "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+        },
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ],
+      "inputPort": [
+        {
+          "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#in/ticks",
+          "@type": "Port",
+          "portName": "ticks",
+          "concept": {
+            "@id": "urn:noema:type:device_ticks"
+          },
+          "direction": "in",
+          "field": [
+            {
+              "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#in/ticks/field/%2Fvalue",
+              "@type": "Field",
+              "pointer": "/value",
+              "valueType": "number"
+            }
+          ],
+          "subjectVariable": "clock"
+        },
+        {
+          "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#in/clock_anchor",
+          "@type": "Port",
+          "portName": "clock_anchor",
+          "concept": {
+            "@id": "urn:noema:type:clock_anchor"
+          },
+          "direction": "in",
+          "field": [
+            {
+              "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#in/clock_anchor/field/%2Fbase_ticks",
+              "@type": "Field",
+              "pointer": "/base_ticks",
+              "valueType": "integer"
+            },
+            {
+              "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#in/clock_anchor/field/%2Fseconds_per_tick",
+              "@type": "Field",
+              "pointer": "/seconds_per_tick",
+              "valueType": "number"
+            },
+            {
+              "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#in/clock_anchor/field/%2Futc_seconds",
+              "@type": "Field",
+              "pointer": "/utc_seconds",
+              "valueType": "number"
+            }
+          ],
+          "subjectVariable": "clock"
+        }
+      ],
+      "outputPort": [
+        {
+          "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#out/result",
+          "@type": "Port",
+          "portName": "result",
+          "concept": {
+            "@id": "urn:noema:type:utc_seconds"
+          },
+          "direction": "out",
+          "field": [
+            {
+              "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#out/result/field/%2Fvalue",
+              "@type": "Field",
+              "pointer": "/value",
+              "valueType": "number"
+            }
+          ],
+          "role": "point",
+          "unitCode": "s",
+          "hasUnit": {
+            "@id": "urn:noema:unit:s"
+          },
+          "quantityKind": {
+            "@id": "http://qudt.org/vocab/quantitykind/Time"
+          },
+          "subjectVariable": "clock"
+        }
+      ],
+      "publicationCheck": [
+        {
+          "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#publication",
+          "@type": "PublicationCheck",
+          "verdict": "pass",
+          "checkedScope": "typed interface, contract composition and source availability",
+          "prov:wasDerivedFrom": {
+            "@id": "urn:noema:blob:sha256:5ddc1de53b599b636a72e557560754ff84b6734c9cad13ada8d09532b97ea954"
+          }
+        }
+      ],
+      "entry": {
+        "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#entry"
+      },
+      "requiresCheck": {
+        "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#check"
+      }
+    },
+    {
+      "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#scope",
+      "@type": "Scope",
+      "version": "1.0.0",
+      "caseScope": [
+        {
+          "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc/scope"
+        }
+      ],
+      "rejectedScope": [
+        {
+          "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary/scope"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#contract",
+      "@type": "Contract",
+      "version": "1.0.0",
+      "postcondition": [
+        {
+          "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#contract/post/0",
+          "@type": "Claim",
+          "predicate": {
+            "@id": "urn:noema:check:sha256:ed4db9b328eee3e7a1c89147efbd0dc5c30967ce541ea60f00a05e4db91b21a8"
+          },
+          "checker": {
+            "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#contract/post/0/binding",
+            "@type": "PythonChecker",
+            "source": {
+              "@id": "urn:noema:blob:sha256:7323f4566b93c46e62782d584d67615087fcdf3ea1157b3a775216fbfbd367b9"
+            },
+            "function": "device_ticks_to_utc",
+            "evidenceKind": "test"
+          }
+        }
+      ]
+    },
+    {
+      "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc",
+      "@type": "QualificationCase",
+      "identifier": "device_ticks_to_utc",
+      "version": "1.0.0",
+      "component": {
+        "@id": "ncap://local.noema/transforms/device_ticks_to_utc"
+      },
+      "usesGraph": {
+        "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0"
+      },
+      "package": {
+        "@id": "urn:noema:package:transforms"
+      },
+      "target": "realization",
+      "realization": "python",
+      "axis": "verification",
+      "scope": {
+        "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc/scope",
+        "@type": "FixedValueScope",
+        "version": "1.0.0",
+        "material": [
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc/input/clock_anchor",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:5d77f86c4686de371a1a98cc617fcf5ec82ff21a0d1a5f9c70e5e80504633e38"
+            },
+            "mediaType": "application/json",
+            "byteLength": 59,
+            "port": {
+              "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc/input/clock_anchor/port",
+              "@type": "Port",
+              "portName": "clock_anchor",
+              "concept": {
+                "@id": "urn:noema:type:clock_anchor"
+              },
+              "direction": "out",
+              "field": [
+                {
+                  "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc/input/clock_anchor/port/field/%2Fbase_ticks",
+                  "@type": "Field",
+                  "pointer": "/base_ticks",
+                  "valueType": "integer"
+                },
+                {
+                  "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc/input/clock_anchor/port/field/%2Fseconds_per_tick",
+                  "@type": "Field",
+                  "pointer": "/seconds_per_tick",
+                  "valueType": "number"
+                },
+                {
+                  "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc/input/clock_anchor/port/field/%2Futc_seconds",
+                  "@type": "Field",
+                  "pointer": "/utc_seconds",
+                  "valueType": "number"
+                }
+              ],
+              "subjectInstance": {
+                "@id": "urn:noema:qualification:sample"
+              }
+            },
+            "usesGraph": [
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          },
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc/input/ticks",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:4ebbc0febc6e6705d7836be887905014e033503edc70c0c4f75c326477e42a73"
+            },
+            "mediaType": "application/json",
+            "byteLength": 14,
+            "port": {
+              "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc/input/ticks/port",
+              "@type": "Port",
+              "portName": "ticks",
+              "concept": {
+                "@id": "urn:noema:type:device_ticks"
+              },
+              "direction": "out",
+              "field": [
+                {
+                  "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc/input/ticks/port/field/%2Fvalue",
+                  "@type": "Field",
+                  "pointer": "/value",
+                  "valueType": "number"
+                }
+              ],
+              "subjectInstance": {
+                "@id": "urn:noema:qualification:sample"
+              }
+            },
+            "usesGraph": [
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          }
+        ]
+      },
+      "goal": {
+        "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc/goal",
+        "@type": "QualificationGoal",
+        "rdfs:label": "Convert device ticks using a clock-to-UTC anchor",
+        "provides": [
+          {
+            "@id": "urn:noema:type:utc_seconds"
+          }
+        ],
+        "outputPort": [
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc/goal/out/result",
+            "@type": "Port",
+            "portName": "result",
+            "concept": {
+              "@id": "urn:noema:type:utc_seconds"
+            },
+            "direction": "out",
+            "field": [
+              {
+                "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc/goal/out/result/field/%2Fvalue",
+                "@type": "Field",
+                "pointer": "/value",
+                "valueType": "number"
+              }
+            ],
+            "role": "point",
+            "unitCode": "s",
+            "hasUnit": {
+              "@id": "urn:noema:unit:s"
+            },
+            "quantityKind": {
+              "@id": "http://qudt.org/vocab/quantitykind/Time"
+            },
+            "subjectVariable": "clock"
+          }
+        ],
+        "acceptance": [
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc/goal/claim/0",
+            "@type": "Claim",
+            "predicate": {
+              "@id": "urn:noema:check:sha256:ed4db9b328eee3e7a1c89147efbd0dc5c30967ce541ea60f00a05e4db91b21a8"
+            },
+            "checker": {
+              "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc/goal/claim/0/binding",
+              "@type": "PythonChecker",
+              "source": {
+                "@id": "urn:noema:blob:sha256:7323f4566b93c46e62782d584d67615087fcdf3ea1157b3a775216fbfbd367b9"
+              },
+              "function": "device_ticks_to_utc",
+              "evidenceKind": "test"
+            },
+            "evidenceKind": "test",
+            "minGrade": 2
+          }
+        ],
+        "requires": [
+          {
+            "@id": "urn:noema:type:utc_seconds"
+          }
+        ],
+        "available": [
+          {
+            "@id": "urn:noema:type:clock_anchor"
+          },
+          {
+            "@id": "urn:noema:type:device_ticks"
+          }
+        ],
+        "availablePort": [
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc/input/clock_anchor/port"
+          },
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc/input/ticks/port"
+          }
+        ],
+        "scope": {
+          "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc/scope"
+        }
+      },
+      "checker": {
+        "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc/checker",
+        "@type": "PythonChecker",
+        "source": {
+          "@id": "urn:noema:blob:sha256:9c00c591e3a09d866b6103a12dbc8cee5520209bbd7367a9e1f076f43d45503e"
+        },
+        "function": "check"
+      },
+      "oracle": {
+        "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc/oracle",
+        "@type": "Material",
+        "source": {
+          "@id": "urn:noema:blob:sha256:10e5585579fc099fdbd07123495bc8cbf5bc734c0f319e43950d54a1097d1f15"
+        },
+        "mediaType": "application/json",
+        "byteLength": 68,
+        "port": {
+          "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc/oracle/port",
+          "@type": "Port",
+          "portName": "reference",
+          "concept": {
+            "@id": "urn:noema:type:qualification_reference"
+          },
+          "direction": "out"
+        },
+        "usesGraph": [
+          {
+            "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+          },
+          {
+            "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+          }
+        ]
+      },
+      "expectedOutcome": "pass"
+    },
+    {
+      "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary",
+      "@type": "QualificationCase",
+      "identifier": "device_ticks_to_utc_boundary",
+      "version": "1.0.0",
+      "component": {
+        "@id": "ncap://local.noema/transforms/device_ticks_to_utc"
+      },
+      "usesGraph": {
+        "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0"
+      },
+      "package": {
+        "@id": "urn:noema:package:transforms"
+      },
+      "target": "realization",
+      "realization": "python",
+      "axis": "verification",
+      "scope": {
+        "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary/scope",
+        "@type": "FixedValueScope",
+        "version": "1.0.0",
+        "material": [
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary/input/clock_anchor",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:259d0b483ef9da9233b5fa274be99e76cf0a68d61da0e7755fe69e610dae886b"
+            },
+            "mediaType": "application/json",
+            "byteLength": 55,
+            "port": {
+              "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary/input/clock_anchor/port",
+              "@type": "Port",
+              "portName": "clock_anchor",
+              "concept": {
+                "@id": "urn:noema:type:clock_anchor"
+              },
+              "direction": "out",
+              "field": [
+                {
+                  "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary/input/clock_anchor/port/field/%2Fbase_ticks",
+                  "@type": "Field",
+                  "pointer": "/base_ticks",
+                  "valueType": "integer"
+                },
+                {
+                  "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary/input/clock_anchor/port/field/%2Fseconds_per_tick",
+                  "@type": "Field",
+                  "pointer": "/seconds_per_tick",
+                  "valueType": "number"
+                },
+                {
+                  "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary/input/clock_anchor/port/field/%2Futc_seconds",
+                  "@type": "Field",
+                  "pointer": "/utc_seconds",
+                  "valueType": "number"
+                }
+              ],
+              "subjectInstance": {
+                "@id": "urn:noema:qualification:sample"
+              }
+            },
+            "usesGraph": [
+              {
+                "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+              },
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          },
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary/input/ticks",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:4ebbc0febc6e6705d7836be887905014e033503edc70c0c4f75c326477e42a73"
+            },
+            "mediaType": "application/json",
+            "byteLength": 14,
+            "port": {
+              "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary/input/ticks/port",
+              "@type": "Port",
+              "portName": "ticks",
+              "concept": {
+                "@id": "urn:noema:type:device_ticks"
+              },
+              "direction": "out",
+              "field": [
+                {
+                  "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary/input/ticks/port/field/%2Fvalue",
+                  "@type": "Field",
+                  "pointer": "/value",
+                  "valueType": "number"
+                }
+              ],
+              "subjectInstance": {
+                "@id": "urn:noema:qualification:sample"
+              }
+            },
+            "usesGraph": [
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          }
+        ]
+      },
+      "goal": {
+        "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary/goal",
+        "@type": "QualificationGoal",
+        "rdfs:label": "Convert device ticks using a clock-to-UTC anchor",
+        "provides": [
+          {
+            "@id": "urn:noema:type:utc_seconds"
+          }
+        ],
+        "outputPort": [
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary/goal/out/result",
+            "@type": "Port",
+            "portName": "result",
+            "concept": {
+              "@id": "urn:noema:type:utc_seconds"
+            },
+            "direction": "out",
+            "field": [
+              {
+                "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary/goal/out/result/field/%2Fvalue",
+                "@type": "Field",
+                "pointer": "/value",
+                "valueType": "number"
+              }
+            ],
+            "role": "point",
+            "unitCode": "s",
+            "hasUnit": {
+              "@id": "urn:noema:unit:s"
+            },
+            "quantityKind": {
+              "@id": "http://qudt.org/vocab/quantitykind/Time"
+            },
+            "subjectVariable": "clock"
+          }
+        ],
+        "acceptance": [
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary/goal/claim/0",
+            "@type": "Claim",
+            "predicate": {
+              "@id": "urn:noema:check:sha256:ed4db9b328eee3e7a1c89147efbd0dc5c30967ce541ea60f00a05e4db91b21a8"
+            },
+            "checker": {
+              "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary/goal/claim/0/binding",
+              "@type": "PythonChecker",
+              "source": {
+                "@id": "urn:noema:blob:sha256:7323f4566b93c46e62782d584d67615087fcdf3ea1157b3a775216fbfbd367b9"
+              },
+              "function": "device_ticks_to_utc",
+              "evidenceKind": "test"
+            },
+            "evidenceKind": "test",
+            "minGrade": 2
+          }
+        ],
+        "requires": [
+          {
+            "@id": "urn:noema:type:utc_seconds"
+          }
+        ],
+        "available": [
+          {
+            "@id": "urn:noema:type:clock_anchor"
+          },
+          {
+            "@id": "urn:noema:type:device_ticks"
+          }
+        ],
+        "availablePort": [
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary/input/clock_anchor/port"
+          },
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary/input/ticks/port"
+          }
+        ],
+        "scope": {
+          "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary/scope"
+        }
+      },
+      "checker": {
+        "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary/checker",
+        "@type": "PythonChecker",
+        "source": {
+          "@id": "urn:noema:blob:sha256:9c00c591e3a09d866b6103a12dbc8cee5520209bbd7367a9e1f076f43d45503e"
+        },
+        "function": "check"
+      },
+      "oracle": {
+        "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary/oracle",
+        "@type": "Material",
+        "source": {
+          "@id": "urn:noema:blob:sha256:10e5585579fc099fdbd07123495bc8cbf5bc734c0f319e43950d54a1097d1f15"
+        },
+        "mediaType": "application/json",
+        "byteLength": 68,
+        "port": {
+          "@id": "urn:noema:package:transforms:version:1.0.0#case/device_ticks_to_utc_boundary/oracle/port",
+          "@type": "Port",
+          "portName": "reference",
+          "concept": {
+            "@id": "urn:noema:type:qualification_reference"
+          },
+          "direction": "out"
+        },
+        "usesGraph": [
+          {
+            "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+          },
+          {
+            "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+          }
+        ]
+      },
+      "expectedOutcome": "reject",
+      "rejectionStage": "run",
+      "rejectionCode": "ValueError"
+    },
+    {
+      "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#entry",
+      "@type": "Bound",
+      "realization": "python",
+      "input": [
+        {
+          "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#entry/input/ticks",
+          "@type": "PortBinding",
+          "portName": "ticks",
+          "dataKey": "ticks"
+        },
+        {
+          "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#entry/input/clock_anchor",
+          "@type": "PortBinding",
+          "portName": "clock_anchor",
+          "dataKey": "clock_anchor"
+        }
+      ],
+      "output": [
+        {
+          "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#entry/output/result",
+          "@type": "PortBinding",
+          "portName": "result",
+          "dataKey": "result"
+        }
+      ],
+      "next": {
+        "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#check"
+      },
+      "source": {
+        "@id": "urn:noema:blob:sha256:baddd689c71a529012a5ae3b18e38c8cce2e915f2c3b909d5456bccf1ac7d785"
+      },
+      "function": "device_ticks_to_utc"
+    },
+    {
+      "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#check",
+      "@type": "Check",
+      "claim": {
+        "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#contract/post/0"
+      },
+      "next": {
+        "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#final"
+      },
+      "input": [
+        {
+          "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#check/input/result",
+          "@type": "PortBinding",
+          "portName": "result",
+          "dataKey": "result"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0#final",
+      "@type": "Final"
+    },
+    {
+      "@id": "ncap://local.noema/transforms/device_ticks_to_utc/version/1.0.0",
+      "@type": "LibraryRevision",
+      "usesGraph": [
+        {
+          "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+        },
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ]
+    }
+  ]
+}

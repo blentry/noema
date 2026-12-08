@@ -1,0 +1,37 @@
+@prefix n: <https://w3id.org/noema/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+n:ComponentShape a sh:NodeShape ;
+    sh:targetClass n:Component ; sh:nodeKind sh:IRI ;
+    sh:property [ sh:path n:version ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ; sh:minLength 1 ] ;
+    sh:property [ sh:path n:scope ; sh:minCount 1 ; sh:nodeKind sh:IRI ] ;
+    sh:property [ sh:path n:contract ; sh:minCount 1 ; sh:nodeKind sh:IRI ] ;
+    sh:property [ sh:path n:requires ; sh:nodeKind sh:IRI ] ;
+    sh:property [ sh:path n:provides ; sh:nodeKind sh:IRI ] ;
+    sh:property [ sh:path n:entry ; sh:nodeKind sh:IRI ] ;
+    sh:property [ sh:path n:evidence ; sh:nodeKind sh:IRI ] .
+
+n:GoalShape a sh:NodeShape ;
+    sh:targetClass n:Goal ; sh:nodeKind sh:IRI ;
+    sh:property [ sh:path n:requires ; sh:minCount 1 ; sh:nodeKind sh:IRI ] ;
+    sh:property [ sh:path n:available ; sh:nodeKind sh:IRI ] ;
+    sh:property [ sh:path n:requiresCheck ; sh:nodeKind sh:IRI ] .
+
+n:PortShape a sh:NodeShape ;
+    sh:targetClass n:Port ;
+    sh:property [ sh:path n:portName ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ; sh:minLength 1 ] ;
+    sh:property [ sh:path n:concept ; sh:nodeKind sh:IRI ; sh:minCount 1 ; sh:maxCount 1 ] .
+
+n:AlignmentShape a sh:NodeShape ;
+    sh:targetClass n:OntologyAlignment ;
+    sh:property [ sh:path n:alignmentTarget ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] ;
+    sh:property [ sh:path n:alignmentRelation ; sh:minCount 1 ; sh:in ("subclass_of" "instance_of" "about") ] ;
+    sh:property [ sh:path n:alignmentBasis ; sh:minCount 1 ; sh:datatype xsd:string ; sh:minLength 1 ] .
+
+n:ImplementationShape a sh:NodeShape ;
+    sh:targetClass n:Implementation ; sh:targetSubjectsOf n:implements ; sh:nodeKind sh:IRI ;
+    sh:property [ sh:path n:implements ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] ;
+    sh:property [ sh:path n:componentGraph ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] ;
+    sh:property [ sh:path n:version ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ; sh:minLength 1 ] ;
+    sh:property [ sh:path n:entry ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] .

@@ -1,44 +1,56 @@
-"""Check planning and retrieval labels using the same public requests as the lab."""
+"""Discovery evidence separates a label match from a compatible output concept."""
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
 from kernal.api import dispatch
-from workbench.environment import WORKBENCH_ROOT
 from workbench.retrieval import probe
-from workbench.runner import Client, discover_system, read_scenario
+from workbench.runner import Client, read_scenario
 
 
-class RetrievalProbeTests(unittest.IsolatedAsyncioTestCase):
-    async def test_valid_renamed_and_misleading_candidates_in_one_snapshot(self):
-        with TemporaryDirectory() as temporary:
-            path = Path(temporary)
+class RetrievalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_same_label_different_concept_and_opaque_provider(self):
+        with TemporaryDirectory() as tmp:
+            site = Path(tmp)
 
             async def send(message):
-                return dispatch(path / "library", message, path)
+                return dispatch(site / "workspace", message, site)
 
-            client = Client(send, path)
-            rows = read_scenario("water")
-            root, goal, _ = await discover_system(client, rows)
-            inputs = {p["name"]: dict(p, direction="out") for p in root["interface"]["inputs"]}
-            refs = [
-                await client.upload(
-                    WORKBENCH_ROOT / "scenarios" / "water" / filename,
-                    inputs[name],
+            client = Client(send, site)
+            scenario = read_scenario("scale")
+            base = "urn:retrieval:"
+            for name, concept, label in [
+                ("wrong", base + "length", "scale"),
+                ("qx17", scenario["output"], "QX-17"),
+            ]:
+                await client.request(
+                    "publish",
+                    kind="knowledge",
+                    document={
+                        "@context": {"@vocab": "https://w3id.org/noema/"},
+                        "@id": base + name + ":1",
+                        "@graph": [
+                            {
+                                "@id": base + name,
+                                "@type": "Component",
+                                "version": "1",
+                                "http://www.w3.org/2000/01/rdf-schema#label": label,
+                                "scope": {"@id": base + "bench"},
+                                "contract": {"@id": base + "contract"},
+                                "provides": {"@id": concept},
+                            }
+                        ],
+                    },
                 )
-                for name, filename in rows["materials"].items()
-            ]
-            result = await probe(client, "water", root, goal, refs)
-            self.assertTrue(result["passed"])
-            self.assertEqual(result["real_ai_evaluation"], "unrun")
-            self.assertEqual(
-                result["plans"]["automatic"]["selected_ref"], result["component_refs"]["original"]
-            )
-            self.assertEqual(result["plans"]["wrong_unit"]["gap_kinds"], ["interface_mismatch"])
-            self.assertEqual(result["missing_control"]["scope"]["search_state"], "complete")
-            for label in ("renamed", "wrong_subject", "wrong_unit"):
-                details = await client.request(
-                    "discover", {"ref": result["component_refs"][label]}, mode="describe"
-                )
-                self.assertEqual(details["lifecycle"], "withdrawn")
+            report = await probe(client, "scale")
+            typed = {c["component"] for c in report["typed"]["candidates"]}
+            text = {
+                c["component"]
+                for c in (await client.request("discover", query="scale"))["candidates"]
+            }
+            self.assertIn(scenario["root"], typed)
+            self.assertIn(base + "qx17", typed)
+            self.assertNotIn(base + "wrong", typed)
+            self.assertIn(base + "wrong", text)
+            self.assertIsInstance(report["text"]["candidates"], list)

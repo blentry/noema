@@ -1,30 +1,61 @@
-# 组件作者入口
+# 组件知识库
 
-在这里维护组件的实现、资料、组合和验收用例。目录名帮助作者找到源码。组件的稳定 ID、语义类别、端口和包成员由定义明确声明。搜索使用工作区中按这些声明建立的索引。
+每个发布版本是一份本机可读的 JSON-LD 1.1 文档。要查一个组件，可以先打开它的版本文件，再沿图中的链接找到输入、承诺、源码和能检验这项承诺的用例。整个目录可以离线读取。[发布目录](kernal_library/knowledge/)
 
-| 我想修改什么 | 从哪里开始 |
+| 要查看的内容 | 入口 |
 |---|---|
-| 温度、浓度或采样时钟的换算 | [数值转换](kernal_library/value_conversion/) |
-| 一个给定条件下的整数求解或函数合成 | [整数求解](kernal_library/integer_solver/) · [整数程序](kernal_library/integer_programs/) |
-| 传感器标定、控制仿真或参考数据拟合 | [仿射标定](kernal_library/affine_calibration/) · [反馈控制](kernal_library/sampled_feedback/) · [Misra1a](kernal_library/misra/) |
-| 两个设备都使用的测量链 | [电压采样](kernal_library/voltage_sampling/) |
-| 设备的整体交付物、固定用例和整机约束 | [恒温循环水](kernal_library/thermostatic_loop/) · [悬臂梁电子秤](kernal_library/beam_scale/) |
+| 有限区间内的整数求解、形式检查和标定 | [整数组件](kernal_library/knowledge/math-solve_integer-1.0.0.jsonld) · [数学包](kernal_library/knowledge/package-math-1.0.0.jsonld) |
+| NIST Misra1a 数据、拟合及其组合 | [统计包](kernal_library/knowledge/package-statistics-1.0.0.jsonld) · [原始数据](kernal_library/misra/Misra1a.dat) |
+| 倒立摆、巡线和共享的传感器标定 | [机电包](kernal_library/knowledge/package-mechatronics-1.1.0.jsonld) · [反馈控制研发复核方法](kernal_library/knowledge/method-feedback-control-review-1.0.0.jsonld) |
+| 温度点、温差、溶液质量基准和设备时钟转换 | [转换包](kernal_library/knowledge/package-transforms-1.0.0.jsonld) |
+| 恒温水浴、电子秤及其电压采样链 | [循环水](kernal_library/knowledge/workbench-systems-water-1.0.0.jsonld) · [电子秤](kernal_library/knowledge/workbench-systems-scale-1.0.0.jsonld) · [共用电压采样](kernal_library/knowledge/workbench-mechatronics-measurement-1.0.0.jsonld) |
+| 泵站排程、校舍供暖、废水中和和 LED 散热 | [四个工程资产](kernal_library/engineering_assets/README.md) |
 
-## 在项目里使用或试写
+## 修改或增加组件
 
-项目目录中的 `steps` 可直接引用本机 Python 文件，也可通过 `component` 指定登记 ID。输入和输出按函数端口命名。`map=true` 可将已登记的纯计算逐条应用到同长度的列表，其他输入广播到每次调用。内核也会搜寻快照中可提供所需产物的公开实现。
+保留组件原有 IRI，例如 `ncap://local.noema/water/pump_shift_dispatch`。每份文档的顶层 `@id` 固定一个命名图；水泵 1.0.2 的图名为 `ncap://local.noema/water/pump_shift_dispatch/version/1.0.2`。修改已经发布的知识时，为新版本分配新的图 IRI。下表的 `n:` 表示 `https://w3id.org/noema/`。
 
-参与项目计算的已发布实现会在执行时留下组件轨迹。每个项目产物还要通过自己的独立判据。库内按包取得的资格、项目此次的执行结果及真实设备测量各有适用范围。
+| 图上的关系 | 作者维护的内容 |
+|---|---|
+| `n:requires`、`n:provides` | 输入和输出概念的原始 IRI。`n:inputPort` 和 `n:outputPort` 规定函数参数名、量种、单位、角色、对象和字段。例如两个温度转换都读 `temperature`，其中的温度点与温差由端口分别声明。 |
+| `n:version`、`n:scope` | 当前版本以及适用范围。范围列出固定材料或固定值、额外的模型假设及已知应拒绝的输入范围。 |
+| `n:contract`、`n:requiresCheck` | 每条后置条件引用它的检查器，组件入口的控制流到达相应的检查状态。 |
+| `n:entry`、`n:usesGraph` | 初始状态与固定的依赖图。组合中的 `n:Invoke` 命名子组件，各输入和输出分别绑定到本次调用的数据键。 |
+| `n:evidence` | 逐个链接版本化的验收用例。每例保存目标、验证层级、固定输入、参考材料、独立检查器和预期结果。拒绝用例还记录失败阶段和代码。 |
+| `prov:wasDerivedFrom`、`n:source` | 来源或可执行字节的 SHA-256 IRI。发布清单给出包内路径和校验和。 |
 
-项目局部计算的函数接收 `(inputs, parameters)` 并返回按输出名组织的字典。项目检查函数收到本次交付物、原始材料、独立参考和所选参数。验收范围用 `conditions` 声明，逐项读取 `supported/conditional/refuted/unknown`。检查器、所用参考和产物均固定到判断。准备跨项目复用时按下一节登记版本。[项目格式](../src/kernal/schemas/project.schema.json) · [冷链步骤与检查器](../examples/cold-chain/)
+`n:FixedMaterialScope` 固定材料身份。`n:FixedValueScope` 固定相同端口描述下的 JSON 值。验证材料中的 `n:port` 描述实际交付的数据；它可以和组件要求的单位或角色不同，这种差异是规划期拒绝用例的一部分。四个工程资产的输入、独立参考与许可均随包分发。
 
-## 增加一项能力
+## 加载及验证
 
-1. 就近选择维护位置。能单独维护的实现可以放一个文件，共用实现、规格和测试材料的组件可以放在同一目录。
-2. 在定义中给出 ID、版本、输入、输出、承诺、分类、来源与许可。资料指向固定字节。可执行组件指定入口函数和实际使用的源码及依赖。组合引用子组件的固定版本。可从 [整数求解定义](kernal_library/integer_solver/definitions.py) 或 [循环水组合](kernal_library/thermostatic_loop/assembly.json) 开始。
-3. 需要取得资格时，为具体实现固定输入材料、独立参考值、检查器、适用范围与预期结果。整机还可以有自己的验收。系统会保存本次输入、软件环境和检查器的判断。
-4. 在[库目录入口](kernal_library/catalog.py)显式列出定义模块与所属包。安装后的新工作区会按依赖顺序登记。作者也可以在已有工作区通过公开的校验和登记操作发布新的组件版本与包。
+工作区通过 `kernal_library.catalog.documents()` 取得 `(图 IRI, JSON-LD 字节)`，通过 `blobs()` 取得 `(urn:noema:blob:sha256:… , 原始字节)`。后者会核对 SHA-256。源码、相对导入的模块、执行参数和第三方包版本均由具体绑定声明；数据读取、子组件调用和检查也有各自的状态。[加载入口](kernal_library/catalog.py) · [文件清单](kernal_library/knowledge/resources-1.0.1.jsonld)
 
-## 查找和验收
+工作区的 `assess` 操作会读取固定输入和参考值，调用目标组件，再用独立检查器验证本次输出。预期在规划阶段拒绝的用例保留材料和端口条件，供规划器检验。可以在仓库根目录运行以下回归，它也会改变一份独立参考值，核对求解成功但参考不符时的判定。
 
-`discover` 返回相关组件。卡片上的 `qualification.status` 表示在查询条件下是否有依据，`qualification.package_refs` 给出可供检查的包。向 `register` 提交 `mode=qualify`、新的请求键以及选中的 `package_ref`，即可取得逐用例结果。之后可以用实际材料和工程目标规划，或用 `inspect` 读取资格、变更影响和用途。[外部协议](../docs/architecture/08-protocol-api.md) · [治理规则](../docs/architecture/10-library-governance.md)
+```sh
+uv run python -m unittest discover -s tests -p test_graph_library.py
+```
+
+## 计划的端口
+
+计划按概念 IRI 接收输入和返回输出。单步骤和多步骤都用 `n:Invoke` 将这个键映射到 Python 函数的本地端口名。候选需要选择时，把返回的候选 IRI 作为 `plan(..., choice=候选IRI)` 提交，沿用同一份目标图。
+
+在目标上用 `n:availablePort` 描述已有材料，用 `n:requiredPort` 描述所需产物。每个端口给出 `n:concept`、`n:portName` 和工程条件。已有的材料端口也可以直接通过 IRI 引用，在目标的 `n:usesGraph` 中固定它所在的版本图。例如温差用例保存了单位、温差角色、样品身份，以及 `/value` 的字段类型。若使用方限定了 `n:min` 和 `n:max`，供给端的范围必须落在这些界限内。[摄氏温差用例](kernal_library/knowledge/transforms-celsius_difference_to_kelvin-1.0.0.jsonld)
+
+## 用同一个方法复核不同的反馈模型
+
+搜索“反馈控制研发复核”可发现组件 `ncap://local.noema/mechatronics/method/feedback_control_review`。它接收传感器标定，交付经过检查的结果。流程先读取模型，再标定观测方向、计算轨迹、测量响应。每一步都要通过相应判据，最后再检查模型的响应是否满足验收条件。[共享流程](kernal_library/knowledge/workflow-feedback-control-review-1.0.0.jsonld)
+
+下面是倒立摆复核目标的主体，使用发布文档中的 `@context`。将范围中的 `cartpole` 改为 `line_follower` 即可选择巡线模型。实际运行的输入按概念 IRI 传入，例如 `{"urn:noema:type:sensor_calibration":{"sign":1}}`。每个绑定分别固定模型资料、四个调用的组件版本和五项判据。[倒立摆绑定](kernal_library/knowledge/implementation-feedback-control-review-cartpole-1.0.0.jsonld) · [巡线绑定](kernal_library/knowledge/implementation-feedback-control-review-line-follower-1.0.0.jsonld)
+
+```json
+{
+  "@id": "urn:example:review-pendulum",
+  "@type": "Goal",
+  "requires": {"@id": "urn:noema:type:reviewed_result"},
+  "available": {"@id": "urn:noema:type:sensor_calibration"},
+  "scope": {"@id": "ncap://local.noema/mechatronics/method/feedback_control_review/implementation/cartpole/version/1.0.0#scope"}
+}
+```
+
+新增模型时，发布一份 `n:Implementation`，用 `n:componentGraph` 固定方法契约，用 `n:entry` 指向共享流程的 `#plant`。在绑定图中为四个调用状态填写 `n:invokes` 和 `n:usesGraph`，为各子目标声明产物端口，为五条 `n:Claim` 指定检查器。用模型专属的 `n:scope` 关联原始资料。测试中的第三种合成模型通过公开接口完成了发布、选取、成功交付和最终判据拒绝。[第三种模型示例](../tests/test_method_graph.py)

@@ -1,0 +1,859 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "@vocab": "https://w3id.org/noema/",
+    "n": "https://w3id.org/noema/",
+    "prov": "http://www.w3.org/ns/prov#",
+    "skos": "http://www.w3.org/2004/02/skos/core#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "owl": "http://www.w3.org/2002/07/owl#",
+    "qudt": "http://qudt.org/schema/qudt/",
+    "dct": "http://purl.org/dc/terms/"
+  },
+  "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0",
+  "@graph": [
+    {
+      "@id": "ncap://local.noema/transforms/molality_to_solution_basis",
+      "@type": "Component",
+      "version": "1.0.0",
+      "rdfs:label": "Convert calcium molality to amount per solution mass",
+      "rdfs:comment": "Convert calcium molality to amount per solution mass",
+      "prov:wasDerivedFrom": {
+        "@id": "urn:noema:blob:sha256:52aab37f128a9bc1b98bc961f6e28939cf2f9482dc8b9a59817ebf0f4a2459cd"
+      },
+      "license": "LicenseRef-Local",
+      "status": "published",
+      "effect": [
+        "pure"
+      ],
+      "category": [
+        {
+          "@id": "urn:noema:category:transforms"
+        },
+        {
+          "@id": "urn:noema:category:math"
+        }
+      ],
+      "conversion": true,
+      "requires": [
+        {
+          "@id": "urn:noema:type:calcium_molality"
+        },
+        {
+          "@id": "urn:noema:type:water_mass"
+        },
+        {
+          "@id": "urn:noema:type:solution_mass"
+        }
+      ],
+      "provides": [
+        {
+          "@id": "urn:noema:type:calcium_mass_fraction_concentration"
+        }
+      ],
+      "scope": {
+        "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#scope"
+      },
+      "contract": {
+        "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#contract"
+      },
+      "evidence": [
+        {
+          "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis"
+        },
+        {
+          "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary"
+        }
+      ],
+      "usesGraph": [
+        {
+          "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+        },
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ],
+      "inputPort": [
+        {
+          "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#in/molality",
+          "@type": "Port",
+          "portName": "molality",
+          "concept": {
+            "@id": "urn:noema:type:calcium_molality"
+          },
+          "direction": "in",
+          "field": [
+            {
+              "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#in/molality/field/%2Fvalue",
+              "@type": "Field",
+              "pointer": "/value",
+              "valueType": "number"
+            }
+          ],
+          "unitCode": "mmol.kg-1",
+          "hasUnit": {
+            "@id": "urn:noema:unit:mmol.kg-1"
+          },
+          "quantityKind": {
+            "@id": "urn:noema:quantity:molality"
+          },
+          "subjectVariable": "sample"
+        },
+        {
+          "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#in/water_mass",
+          "@type": "Port",
+          "portName": "water_mass",
+          "concept": {
+            "@id": "urn:noema:type:water_mass"
+          },
+          "direction": "in",
+          "field": [
+            {
+              "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#in/water_mass/field/%2Fvalue",
+              "@type": "Field",
+              "pointer": "/value",
+              "valueType": "number"
+            }
+          ],
+          "unitCode": "kg",
+          "hasUnit": {
+            "@id": "urn:noema:unit:kg"
+          },
+          "quantityKind": {
+            "@id": "http://qudt.org/vocab/quantitykind/Mass"
+          },
+          "subjectVariable": "sample"
+        },
+        {
+          "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#in/solution_mass",
+          "@type": "Port",
+          "portName": "solution_mass",
+          "concept": {
+            "@id": "urn:noema:type:solution_mass"
+          },
+          "direction": "in",
+          "field": [
+            {
+              "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#in/solution_mass/field/%2Fvalue",
+              "@type": "Field",
+              "pointer": "/value",
+              "valueType": "number"
+            }
+          ],
+          "unitCode": "kg",
+          "hasUnit": {
+            "@id": "urn:noema:unit:kg"
+          },
+          "quantityKind": {
+            "@id": "http://qudt.org/vocab/quantitykind/Mass"
+          },
+          "subjectVariable": "sample"
+        }
+      ],
+      "outputPort": [
+        {
+          "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#out/result",
+          "@type": "Port",
+          "portName": "result",
+          "concept": {
+            "@id": "urn:noema:type:calcium_mass_fraction_concentration"
+          },
+          "direction": "out",
+          "field": [
+            {
+              "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#out/result/field/%2Fvalue",
+              "@type": "Field",
+              "pointer": "/value",
+              "valueType": "number"
+            }
+          ],
+          "quantityKind": {
+            "@id": "urn:noema:quantity:amount_per_mass_of_solution"
+          },
+          "subjectVariable": "sample"
+        }
+      ],
+      "publicationCheck": [
+        {
+          "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#publication",
+          "@type": "PublicationCheck",
+          "verdict": "pass",
+          "checkedScope": "typed interface, contract composition and source availability",
+          "prov:wasDerivedFrom": {
+            "@id": "urn:noema:blob:sha256:43fdcc88382dca0976efb2144cda49bf65b204ee5d00010a1c496230d048c926"
+          }
+        }
+      ],
+      "entry": {
+        "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#entry"
+      },
+      "requiresCheck": {
+        "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#check"
+      }
+    },
+    {
+      "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#scope",
+      "@type": "Scope",
+      "version": "1.0.0",
+      "caseScope": [
+        {
+          "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/scope"
+        }
+      ],
+      "rejectedScope": [
+        {
+          "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/scope"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#contract",
+      "@type": "Contract",
+      "version": "1.0.0",
+      "postcondition": [
+        {
+          "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#contract/post/0",
+          "@type": "Claim",
+          "predicate": {
+            "@id": "urn:noema:check:sha256:bbdfe7c11720b18528fcce410b40217b3ffcbec29a1ebd5e291f98a6cc10f535"
+          },
+          "checker": {
+            "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#contract/post/0/binding",
+            "@type": "PythonChecker",
+            "source": {
+              "@id": "urn:noema:blob:sha256:7323f4566b93c46e62782d584d67615087fcdf3ea1157b3a775216fbfbd367b9"
+            },
+            "function": "molality_to_solution_basis",
+            "evidenceKind": "test"
+          }
+        }
+      ]
+    },
+    {
+      "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis",
+      "@type": "QualificationCase",
+      "identifier": "molality_to_solution_basis",
+      "version": "1.0.0",
+      "component": {
+        "@id": "ncap://local.noema/transforms/molality_to_solution_basis"
+      },
+      "usesGraph": {
+        "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0"
+      },
+      "package": {
+        "@id": "urn:noema:package:transforms"
+      },
+      "target": "realization",
+      "realization": "python",
+      "axis": "verification",
+      "scope": {
+        "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/scope",
+        "@type": "FixedValueScope",
+        "version": "1.0.0",
+        "material": [
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/input/molality",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:49c987621f206f09e5fbe23b516b55a36f838cb14867961f1d84a554d3a35b6b"
+            },
+            "mediaType": "application/json",
+            "byteLength": 11,
+            "port": {
+              "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/input/molality/port",
+              "@type": "Port",
+              "portName": "molality",
+              "concept": {
+                "@id": "urn:noema:type:calcium_molality"
+              },
+              "direction": "out",
+              "field": [
+                {
+                  "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/input/molality/port/field/%2Fvalue",
+                  "@type": "Field",
+                  "pointer": "/value",
+                  "valueType": "number"
+                }
+              ],
+              "unitCode": "mmol.kg-1",
+              "hasUnit": {
+                "@id": "urn:noema:unit:mmol.kg-1"
+              },
+              "quantityKind": {
+                "@id": "urn:noema:quantity:molality"
+              },
+              "subjectInstance": {
+                "@id": "urn:noema:qualification:sample"
+              }
+            },
+            "usesGraph": [
+              {
+                "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+              },
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          },
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/input/solution_mass",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:48208f9428d64634bd8e28ff345bf0eab60d53c18fa2fbdb0b9bc1e84df2b5f6"
+            },
+            "mediaType": "application/json",
+            "byteLength": 11,
+            "port": {
+              "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/input/solution_mass/port",
+              "@type": "Port",
+              "portName": "solution_mass",
+              "concept": {
+                "@id": "urn:noema:type:solution_mass"
+              },
+              "direction": "out",
+              "field": [
+                {
+                  "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/input/solution_mass/port/field/%2Fvalue",
+                  "@type": "Field",
+                  "pointer": "/value",
+                  "valueType": "number"
+                }
+              ],
+              "unitCode": "kg",
+              "hasUnit": {
+                "@id": "urn:noema:unit:kg"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Mass"
+              },
+              "subjectInstance": {
+                "@id": "urn:noema:qualification:sample"
+              }
+            },
+            "usesGraph": [
+              {
+                "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+              },
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          },
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/input/water_mass",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:2eaf4c48320cfa49a0154a468a5f2b0a8db7328fb2d88727b8e1effabed19fa0"
+            },
+            "mediaType": "application/json",
+            "byteLength": 13,
+            "port": {
+              "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/input/water_mass/port",
+              "@type": "Port",
+              "portName": "water_mass",
+              "concept": {
+                "@id": "urn:noema:type:water_mass"
+              },
+              "direction": "out",
+              "field": [
+                {
+                  "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/input/water_mass/port/field/%2Fvalue",
+                  "@type": "Field",
+                  "pointer": "/value",
+                  "valueType": "number"
+                }
+              ],
+              "unitCode": "kg",
+              "hasUnit": {
+                "@id": "urn:noema:unit:kg"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Mass"
+              },
+              "subjectInstance": {
+                "@id": "urn:noema:qualification:sample"
+              }
+            },
+            "usesGraph": [
+              {
+                "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+              },
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          }
+        ]
+      },
+      "goal": {
+        "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/goal",
+        "@type": "QualificationGoal",
+        "rdfs:label": "Convert calcium molality to amount per solution mass",
+        "provides": [
+          {
+            "@id": "urn:noema:type:calcium_mass_fraction_concentration"
+          }
+        ],
+        "outputPort": [
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/goal/out/result",
+            "@type": "Port",
+            "portName": "result",
+            "concept": {
+              "@id": "urn:noema:type:calcium_mass_fraction_concentration"
+            },
+            "direction": "out",
+            "field": [
+              {
+                "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/goal/out/result/field/%2Fvalue",
+                "@type": "Field",
+                "pointer": "/value",
+                "valueType": "number"
+              }
+            ],
+            "quantityKind": {
+              "@id": "urn:noema:quantity:amount_per_mass_of_solution"
+            },
+            "subjectVariable": "sample"
+          }
+        ],
+        "acceptance": [
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/goal/claim/0",
+            "@type": "Claim",
+            "predicate": {
+              "@id": "urn:noema:check:sha256:bbdfe7c11720b18528fcce410b40217b3ffcbec29a1ebd5e291f98a6cc10f535"
+            },
+            "checker": {
+              "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/goal/claim/0/binding",
+              "@type": "PythonChecker",
+              "source": {
+                "@id": "urn:noema:blob:sha256:7323f4566b93c46e62782d584d67615087fcdf3ea1157b3a775216fbfbd367b9"
+              },
+              "function": "molality_to_solution_basis",
+              "evidenceKind": "test"
+            },
+            "evidenceKind": "test",
+            "minGrade": 2
+          }
+        ],
+        "requires": [
+          {
+            "@id": "urn:noema:type:calcium_mass_fraction_concentration"
+          }
+        ],
+        "available": [
+          {
+            "@id": "urn:noema:type:calcium_molality"
+          },
+          {
+            "@id": "urn:noema:type:solution_mass"
+          },
+          {
+            "@id": "urn:noema:type:water_mass"
+          }
+        ],
+        "availablePort": [
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/input/molality/port"
+          },
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/input/solution_mass/port"
+          },
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/input/water_mass/port"
+          }
+        ],
+        "scope": {
+          "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/scope"
+        }
+      },
+      "checker": {
+        "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/checker",
+        "@type": "PythonChecker",
+        "source": {
+          "@id": "urn:noema:blob:sha256:9c00c591e3a09d866b6103a12dbc8cee5520209bbd7367a9e1f076f43d45503e"
+        },
+        "function": "check"
+      },
+      "oracle": {
+        "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/oracle",
+        "@type": "Material",
+        "source": {
+          "@id": "urn:noema:blob:sha256:3c76c19e7bc5ee6b6c17e3913a4d3a7b3965ad51bbd602eea4b0aa1759458645"
+        },
+        "mediaType": "application/json",
+        "byteLength": 73,
+        "port": {
+          "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis/oracle/port",
+          "@type": "Port",
+          "portName": "reference",
+          "concept": {
+            "@id": "urn:noema:type:qualification_reference"
+          },
+          "direction": "out"
+        },
+        "usesGraph": [
+          {
+            "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+          },
+          {
+            "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+          }
+        ]
+      },
+      "expectedOutcome": "pass"
+    },
+    {
+      "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary",
+      "@type": "QualificationCase",
+      "identifier": "molality_to_solution_basis_boundary",
+      "version": "1.0.0",
+      "component": {
+        "@id": "ncap://local.noema/transforms/molality_to_solution_basis"
+      },
+      "usesGraph": {
+        "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0"
+      },
+      "package": {
+        "@id": "urn:noema:package:transforms"
+      },
+      "target": "realization",
+      "realization": "python",
+      "axis": "verification",
+      "scope": {
+        "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/scope",
+        "@type": "FixedValueScope",
+        "version": "1.0.0",
+        "material": [
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/input/molality",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:49c987621f206f09e5fbe23b516b55a36f838cb14867961f1d84a554d3a35b6b"
+            },
+            "mediaType": "application/json",
+            "byteLength": 11,
+            "port": {
+              "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/input/molality/port",
+              "@type": "Port",
+              "portName": "molality",
+              "concept": {
+                "@id": "urn:noema:type:calcium_molality"
+              },
+              "direction": "out",
+              "field": [
+                {
+                  "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/input/molality/port/field/%2Fvalue",
+                  "@type": "Field",
+                  "pointer": "/value",
+                  "valueType": "number"
+                }
+              ],
+              "unitCode": "mmol.kg-1",
+              "hasUnit": {
+                "@id": "urn:noema:unit:mmol.kg-1"
+              },
+              "quantityKind": {
+                "@id": "urn:noema:quantity:molality"
+              },
+              "subjectInstance": {
+                "@id": "urn:noema:qualification:sample"
+              }
+            },
+            "usesGraph": [
+              {
+                "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+              },
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          },
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/input/solution_mass",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:0ec6c663535e10a37b1ff467047ffc2a4a7fd9e24008f29b60a8fb3754888aa7"
+            },
+            "mediaType": "application/json",
+            "byteLength": 14,
+            "port": {
+              "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/input/solution_mass/port",
+              "@type": "Port",
+              "portName": "solution_mass",
+              "concept": {
+                "@id": "urn:noema:type:solution_mass"
+              },
+              "direction": "out",
+              "field": [
+                {
+                  "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/input/solution_mass/port/field/%2Fvalue",
+                  "@type": "Field",
+                  "pointer": "/value",
+                  "valueType": "number"
+                }
+              ],
+              "unitCode": "kg",
+              "hasUnit": {
+                "@id": "urn:noema:unit:kg"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Mass"
+              },
+              "subjectInstance": {
+                "@id": "urn:noema:qualification:sample"
+              }
+            },
+            "usesGraph": [
+              {
+                "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+              },
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          },
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/input/water_mass",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:2eaf4c48320cfa49a0154a468a5f2b0a8db7328fb2d88727b8e1effabed19fa0"
+            },
+            "mediaType": "application/json",
+            "byteLength": 13,
+            "port": {
+              "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/input/water_mass/port",
+              "@type": "Port",
+              "portName": "water_mass",
+              "concept": {
+                "@id": "urn:noema:type:water_mass"
+              },
+              "direction": "out",
+              "field": [
+                {
+                  "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/input/water_mass/port/field/%2Fvalue",
+                  "@type": "Field",
+                  "pointer": "/value",
+                  "valueType": "number"
+                }
+              ],
+              "unitCode": "kg",
+              "hasUnit": {
+                "@id": "urn:noema:unit:kg"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Mass"
+              },
+              "subjectInstance": {
+                "@id": "urn:noema:qualification:sample"
+              }
+            },
+            "usesGraph": [
+              {
+                "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+              },
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          }
+        ]
+      },
+      "goal": {
+        "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/goal",
+        "@type": "QualificationGoal",
+        "rdfs:label": "Convert calcium molality to amount per solution mass",
+        "provides": [
+          {
+            "@id": "urn:noema:type:calcium_mass_fraction_concentration"
+          }
+        ],
+        "outputPort": [
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/goal/out/result",
+            "@type": "Port",
+            "portName": "result",
+            "concept": {
+              "@id": "urn:noema:type:calcium_mass_fraction_concentration"
+            },
+            "direction": "out",
+            "field": [
+              {
+                "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/goal/out/result/field/%2Fvalue",
+                "@type": "Field",
+                "pointer": "/value",
+                "valueType": "number"
+              }
+            ],
+            "quantityKind": {
+              "@id": "urn:noema:quantity:amount_per_mass_of_solution"
+            },
+            "subjectVariable": "sample"
+          }
+        ],
+        "acceptance": [
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/goal/claim/0",
+            "@type": "Claim",
+            "predicate": {
+              "@id": "urn:noema:check:sha256:bbdfe7c11720b18528fcce410b40217b3ffcbec29a1ebd5e291f98a6cc10f535"
+            },
+            "checker": {
+              "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/goal/claim/0/binding",
+              "@type": "PythonChecker",
+              "source": {
+                "@id": "urn:noema:blob:sha256:7323f4566b93c46e62782d584d67615087fcdf3ea1157b3a775216fbfbd367b9"
+              },
+              "function": "molality_to_solution_basis",
+              "evidenceKind": "test"
+            },
+            "evidenceKind": "test",
+            "minGrade": 2
+          }
+        ],
+        "requires": [
+          {
+            "@id": "urn:noema:type:calcium_mass_fraction_concentration"
+          }
+        ],
+        "available": [
+          {
+            "@id": "urn:noema:type:calcium_molality"
+          },
+          {
+            "@id": "urn:noema:type:solution_mass"
+          },
+          {
+            "@id": "urn:noema:type:water_mass"
+          }
+        ],
+        "availablePort": [
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/input/molality/port"
+          },
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/input/solution_mass/port"
+          },
+          {
+            "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/input/water_mass/port"
+          }
+        ],
+        "scope": {
+          "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/scope"
+        }
+      },
+      "checker": {
+        "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/checker",
+        "@type": "PythonChecker",
+        "source": {
+          "@id": "urn:noema:blob:sha256:9c00c591e3a09d866b6103a12dbc8cee5520209bbd7367a9e1f076f43d45503e"
+        },
+        "function": "check"
+      },
+      "oracle": {
+        "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/oracle",
+        "@type": "Material",
+        "source": {
+          "@id": "urn:noema:blob:sha256:3c76c19e7bc5ee6b6c17e3913a4d3a7b3965ad51bbd602eea4b0aa1759458645"
+        },
+        "mediaType": "application/json",
+        "byteLength": 73,
+        "port": {
+          "@id": "urn:noema:package:transforms:version:1.0.0#case/molality_to_solution_basis_boundary/oracle/port",
+          "@type": "Port",
+          "portName": "reference",
+          "concept": {
+            "@id": "urn:noema:type:qualification_reference"
+          },
+          "direction": "out"
+        },
+        "usesGraph": [
+          {
+            "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+          },
+          {
+            "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+          }
+        ]
+      },
+      "expectedOutcome": "reject",
+      "rejectionStage": "run",
+      "rejectionCode": "ValueError"
+    },
+    {
+      "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#entry",
+      "@type": "Bound",
+      "realization": "python",
+      "input": [
+        {
+          "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#entry/input/molality",
+          "@type": "PortBinding",
+          "portName": "molality",
+          "dataKey": "molality"
+        },
+        {
+          "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#entry/input/water_mass",
+          "@type": "PortBinding",
+          "portName": "water_mass",
+          "dataKey": "water_mass"
+        },
+        {
+          "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#entry/input/solution_mass",
+          "@type": "PortBinding",
+          "portName": "solution_mass",
+          "dataKey": "solution_mass"
+        }
+      ],
+      "output": [
+        {
+          "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#entry/output/result",
+          "@type": "PortBinding",
+          "portName": "result",
+          "dataKey": "result"
+        }
+      ],
+      "next": {
+        "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#check"
+      },
+      "source": {
+        "@id": "urn:noema:blob:sha256:baddd689c71a529012a5ae3b18e38c8cce2e915f2c3b909d5456bccf1ac7d785"
+      },
+      "function": "molality_to_solution_basis"
+    },
+    {
+      "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#check",
+      "@type": "Check",
+      "claim": {
+        "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#contract/post/0"
+      },
+      "next": {
+        "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#final"
+      },
+      "input": [
+        {
+          "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#check/input/result",
+          "@type": "PortBinding",
+          "portName": "result",
+          "dataKey": "result"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0#final",
+      "@type": "Final"
+    },
+    {
+      "@id": "ncap://local.noema/transforms/molality_to_solution_basis/version/1.0.0",
+      "@type": "LibraryRevision",
+      "usesGraph": [
+        {
+          "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+        },
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,509 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "@vocab": "https://w3id.org/noema/",
+    "n": "https://w3id.org/noema/",
+    "prov": "http://www.w3.org/ns/prov#",
+    "skos": "http://www.w3.org/2004/02/skos/core#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "owl": "http://www.w3.org/2002/07/owl#",
+    "qudt": "http://qudt.org/schema/qudt/",
+    "dct": "http://purl.org/dc/terms/"
+  },
+  "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0",
+  "@graph": [
+    {
+      "@id": "ncap://workbench.local/mechatronics/measurement",
+      "@type": "Component",
+      "version": "1.0.0",
+      "rdfs:label": "Sample and calibrate voltage using a simulated RC filter and Cortex-M ADC",
+      "rdfs:comment": "Sample and calibrate voltage using a simulated RC filter and Cortex-M ADC",
+      "prov:wasDerivedFrom": {
+        "@id": "urn:noema:blob:sha256:d831f817e6c9b8b71c6b6bdceb162da2b6b416e2f52f6d9815e1316cc2efcb74"
+      },
+      "license": "LicenseRef-Local",
+      "status": "published",
+      "effect": [
+        "exec"
+      ],
+      "category": [
+        {
+          "@id": "urn:noema:category:mechatronics"
+        }
+      ],
+      "requires": [
+        {
+          "@id": "urn:noema:type:voltage_series"
+        }
+      ],
+      "provides": [
+        {
+          "@id": "urn:noema:type:adc_measurement"
+        }
+      ],
+      "scope": {
+        "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0#scope"
+      },
+      "contract": {
+        "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0#contract"
+      },
+      "evidence": [
+        {
+          "@id": "urn:noema:workbench:water:version:1.0.0#case/measurement"
+        },
+        {
+          "@id": "urn:noema:workbench:scale:version:1.0.0#case/measurement"
+        }
+      ],
+      "usesGraph": [
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ],
+      "inputPort": [
+        {
+          "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0#in/signal",
+          "@type": "Port",
+          "portName": "signal",
+          "concept": {
+            "@id": "urn:noema:type:voltage_series"
+          },
+          "direction": "in"
+        }
+      ],
+      "outputPort": [
+        {
+          "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0#out/measurement",
+          "@type": "Port",
+          "portName": "measurement",
+          "concept": {
+            "@id": "urn:noema:type:adc_measurement"
+          },
+          "direction": "out"
+        }
+      ],
+      "publicationCheck": [
+        {
+          "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0#publication",
+          "@type": "PublicationCheck",
+          "verdict": "pass",
+          "checkedScope": "typed interface, contract composition and source availability",
+          "prov:wasDerivedFrom": {
+            "@id": "urn:noema:blob:sha256:d2bef1792b6c5f3232143c39d82e7d13840f7071ed0345fc862034faeef65156"
+          }
+        }
+      ],
+      "entry": {
+        "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0#entry"
+      },
+      "requiresCheck": {
+        "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0#check"
+      }
+    },
+    {
+      "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0#scope",
+      "@type": "Scope",
+      "version": "1.0.0",
+      "caseScope": [
+        {
+          "@id": "urn:noema:workbench:water:version:1.0.0#case/measurement/scope"
+        },
+        {
+          "@id": "urn:noema:workbench:scale:version:1.0.0#case/measurement/scope"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0#contract",
+      "@type": "Contract",
+      "version": "1.0.0",
+      "postcondition": [
+        {
+          "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0#contract/post/0",
+          "@type": "Claim",
+          "predicate": {
+            "@id": "urn:noema:check:sha256:d831f817e6c9b8b71c6b6bdceb162da2b6b416e2f52f6d9815e1316cc2efcb74"
+          },
+          "checker": {
+            "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0#contract/post/0/binding",
+            "@type": "PythonChecker",
+            "source": {
+              "@id": "urn:noema:blob:sha256:d831f817e6c9b8b71c6b6bdceb162da2b6b416e2f52f6d9815e1316cc2efcb74"
+            },
+            "function": "check"
+          },
+          "hasParameter": [
+            {
+              "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0#contract/post/0/parameter/stage",
+              "@type": "Parameter",
+              "key": "stage",
+              "value": "run"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "@id": "urn:noema:workbench:water:version:1.0.0#case/measurement",
+      "@type": "QualificationCase",
+      "identifier": "measurement",
+      "version": "1.0.0",
+      "component": {
+        "@id": "ncap://workbench.local/mechatronics/measurement"
+      },
+      "usesGraph": {
+        "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0"
+      },
+      "package": {
+        "@id": "urn:noema:workbench:water"
+      },
+      "target": "realization",
+      "realization": "python",
+      "axis": "verification",
+      "scope": {
+        "@id": "urn:noema:workbench:water:version:1.0.0#case/measurement/scope",
+        "@type": "FixedMaterialScope",
+        "version": "1.0.0",
+        "material": [
+          {
+            "@id": "urn:noema:workbench:water:version:1.0.0#case/measurement/input/signal",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:9716a0ec2c34104c9e3a97b2efd3e6de7ef02b70720be634dfce4ddd7a5e6268"
+            },
+            "mediaType": "application/json",
+            "byteLength": 2355,
+            "port": {
+              "@id": "urn:noema:workbench:water:version:1.0.0#case/measurement/input/signal/port",
+              "@type": "Port",
+              "portName": "signal",
+              "concept": {
+                "@id": "urn:noema:type:voltage_series"
+              },
+              "direction": "out"
+            },
+            "usesGraph": [
+              {
+                "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+              },
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          }
+        ]
+      },
+      "goal": {
+        "@id": "urn:noema:workbench:water:version:1.0.0#case/measurement/goal",
+        "@type": "QualificationGoal",
+        "rdfs:label": "Sample and calibrate voltage using a simulated RC filter and Cortex-M ADC",
+        "provides": [
+          {
+            "@id": "urn:noema:type:adc_measurement"
+          }
+        ],
+        "outputPort": [
+          {
+            "@id": "urn:noema:workbench:water:version:1.0.0#case/measurement/goal/out/measurement",
+            "@type": "Port",
+            "portName": "measurement",
+            "concept": {
+              "@id": "urn:noema:type:adc_measurement"
+            },
+            "direction": "out"
+          }
+        ],
+        "acceptance": [
+          {
+            "@id": "urn:noema:workbench:water:version:1.0.0#case/measurement/goal/claim/0",
+            "@type": "Claim",
+            "predicate": {
+              "@id": "urn:noema:check:sha256:d831f817e6c9b8b71c6b6bdceb162da2b6b416e2f52f6d9815e1316cc2efcb74"
+            },
+            "checker": {
+              "@id": "urn:noema:workbench:water:version:1.0.0#case/measurement/goal/claim/0/binding",
+              "@type": "PythonChecker",
+              "source": {
+                "@id": "urn:noema:blob:sha256:d831f817e6c9b8b71c6b6bdceb162da2b6b416e2f52f6d9815e1316cc2efcb74"
+              },
+              "function": "check"
+            },
+            "hasParameter": [
+              {
+                "@id": "urn:noema:workbench:water:version:1.0.0#case/measurement/goal/claim/0/parameter/stage",
+                "@type": "Parameter",
+                "key": "stage",
+                "value": "run"
+              }
+            ],
+            "evidenceKind": "test",
+            "minGrade": 2
+          }
+        ],
+        "requires": [
+          {
+            "@id": "urn:noema:type:adc_measurement"
+          }
+        ],
+        "available": [
+          {
+            "@id": "urn:noema:type:voltage_series"
+          }
+        ],
+        "availablePort": [
+          {
+            "@id": "urn:noema:workbench:water:version:1.0.0#case/measurement/input/signal/port"
+          }
+        ],
+        "scope": {
+          "@id": "urn:noema:workbench:water:version:1.0.0#case/measurement/scope"
+        }
+      },
+      "checker": {
+        "@id": "urn:noema:workbench:water:version:1.0.0#case/measurement/checker",
+        "@type": "PythonChecker",
+        "source": {
+          "@id": "urn:noema:blob:sha256:5e38eeb6818de58387b7ec305b8b98c5aea471ac29ab3c9d1b131b684a1db85c"
+        },
+        "function": "check"
+      },
+      "oracle": {
+        "@id": "urn:noema:workbench:water:version:1.0.0#case/measurement/oracle",
+        "@type": "Material",
+        "source": {
+          "@id": "urn:noema:blob:sha256:9ef08b67b5b06b89d13512039fc8a866163ccbdc87a17f2ee27c78c4da02a2c1"
+        },
+        "mediaType": "application/json",
+        "byteLength": 56,
+        "port": {
+          "@id": "urn:noema:workbench:water:version:1.0.0#case/measurement/oracle/port",
+          "@type": "Port",
+          "portName": "reference",
+          "concept": {
+            "@id": "urn:noema:type:qualification_reference"
+          },
+          "direction": "out"
+        },
+        "usesGraph": [
+          {
+            "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+          }
+        ]
+      },
+      "expectedOutcome": "pass"
+    },
+    {
+      "@id": "urn:noema:workbench:scale:version:1.0.0#case/measurement",
+      "@type": "QualificationCase",
+      "identifier": "measurement",
+      "version": "1.0.0",
+      "component": {
+        "@id": "ncap://workbench.local/mechatronics/measurement"
+      },
+      "usesGraph": {
+        "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0"
+      },
+      "package": {
+        "@id": "urn:noema:workbench:scale"
+      },
+      "target": "realization",
+      "realization": "python",
+      "axis": "verification",
+      "scope": {
+        "@id": "urn:noema:workbench:scale:version:1.0.0#case/measurement/scope",
+        "@type": "FixedMaterialScope",
+        "version": "1.0.0",
+        "material": [
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/measurement/input/signal",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:706aa43a1e954d4629b085f0b2380ffaafcf14e2e62ece96c1f5e2d6ede5e088"
+            },
+            "mediaType": "application/json",
+            "byteLength": 361,
+            "port": {
+              "@id": "urn:noema:workbench:scale:version:1.0.0#case/measurement/input/signal/port",
+              "@type": "Port",
+              "portName": "signal",
+              "concept": {
+                "@id": "urn:noema:type:voltage_series"
+              },
+              "direction": "out"
+            },
+            "usesGraph": [
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          }
+        ]
+      },
+      "goal": {
+        "@id": "urn:noema:workbench:scale:version:1.0.0#case/measurement/goal",
+        "@type": "QualificationGoal",
+        "rdfs:label": "Sample and calibrate voltage using a simulated RC filter and Cortex-M ADC",
+        "provides": [
+          {
+            "@id": "urn:noema:type:adc_measurement"
+          }
+        ],
+        "outputPort": [
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/measurement/goal/out/measurement",
+            "@type": "Port",
+            "portName": "measurement",
+            "concept": {
+              "@id": "urn:noema:type:adc_measurement"
+            },
+            "direction": "out"
+          }
+        ],
+        "acceptance": [
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/measurement/goal/claim/0",
+            "@type": "Claim",
+            "predicate": {
+              "@id": "urn:noema:check:sha256:d831f817e6c9b8b71c6b6bdceb162da2b6b416e2f52f6d9815e1316cc2efcb74"
+            },
+            "checker": {
+              "@id": "urn:noema:workbench:scale:version:1.0.0#case/measurement/goal/claim/0/binding",
+              "@type": "PythonChecker",
+              "source": {
+                "@id": "urn:noema:blob:sha256:d831f817e6c9b8b71c6b6bdceb162da2b6b416e2f52f6d9815e1316cc2efcb74"
+              },
+              "function": "check"
+            },
+            "hasParameter": [
+              {
+                "@id": "urn:noema:workbench:scale:version:1.0.0#case/measurement/goal/claim/0/parameter/stage",
+                "@type": "Parameter",
+                "key": "stage",
+                "value": "run"
+              }
+            ],
+            "evidenceKind": "test",
+            "minGrade": 2
+          }
+        ],
+        "requires": [
+          {
+            "@id": "urn:noema:type:adc_measurement"
+          }
+        ],
+        "available": [
+          {
+            "@id": "urn:noema:type:voltage_series"
+          }
+        ],
+        "availablePort": [
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/measurement/input/signal/port"
+          }
+        ],
+        "scope": {
+          "@id": "urn:noema:workbench:scale:version:1.0.0#case/measurement/scope"
+        }
+      },
+      "checker": {
+        "@id": "urn:noema:workbench:scale:version:1.0.0#case/measurement/checker",
+        "@type": "PythonChecker",
+        "source": {
+          "@id": "urn:noema:blob:sha256:5e38eeb6818de58387b7ec305b8b98c5aea471ac29ab3c9d1b131b684a1db85c"
+        },
+        "function": "check"
+      },
+      "oracle": {
+        "@id": "urn:noema:workbench:scale:version:1.0.0#case/measurement/oracle",
+        "@type": "Material",
+        "source": {
+          "@id": "urn:noema:blob:sha256:9ef08b67b5b06b89d13512039fc8a866163ccbdc87a17f2ee27c78c4da02a2c1"
+        },
+        "mediaType": "application/json",
+        "byteLength": 56,
+        "port": {
+          "@id": "urn:noema:workbench:scale:version:1.0.0#case/measurement/oracle/port",
+          "@type": "Port",
+          "portName": "reference",
+          "concept": {
+            "@id": "urn:noema:type:qualification_reference"
+          },
+          "direction": "out"
+        },
+        "usesGraph": [
+          {
+            "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+          }
+        ]
+      },
+      "expectedOutcome": "pass"
+    },
+    {
+      "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0#entry",
+      "@type": "Bound",
+      "realization": "python",
+      "input": [
+        {
+          "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0#entry/input/signal",
+          "@type": "PortBinding",
+          "portName": "signal",
+          "dataKey": "signal"
+        }
+      ],
+      "output": [
+        {
+          "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0#entry/output/measurement",
+          "@type": "PortBinding",
+          "portName": "measurement",
+          "dataKey": "measurement"
+        }
+      ],
+      "next": {
+        "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0#check"
+      },
+      "source": {
+        "@id": "urn:noema:blob:sha256:d831f817e6c9b8b71c6b6bdceb162da2b6b416e2f52f6d9815e1316cc2efcb74"
+      },
+      "function": "run",
+      "replay": "idempotent",
+      "executable": [
+        "kicad-cli",
+        "ngspice",
+        "gcc",
+        "arm-none-eabi-gcc",
+        "qemu-system-arm"
+      ]
+    },
+    {
+      "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0#check",
+      "@type": "Check",
+      "claim": {
+        "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0#contract/post/0"
+      },
+      "next": {
+        "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0#final"
+      },
+      "input": [
+        {
+          "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0#check/input/measurement",
+          "@type": "PortBinding",
+          "portName": "measurement",
+          "dataKey": "measurement"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0#final",
+      "@type": "Final"
+    },
+    {
+      "@id": "ncap://workbench.local/mechatronics/measurement/version/1.0.0",
+      "@type": "LibraryRevision",
+      "usesGraph": [
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ]
+    }
+  ]
+}

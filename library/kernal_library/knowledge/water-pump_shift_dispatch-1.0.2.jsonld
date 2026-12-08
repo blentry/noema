@@ -1,0 +1,511 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "@vocab": "https://w3id.org/noema/",
+    "n": "https://w3id.org/noema/",
+    "prov": "http://www.w3.org/ns/prov#",
+    "skos": "http://www.w3.org/2004/02/skos/core#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "owl": "http://www.w3.org/2002/07/owl#",
+    "qudt": "http://qudt.org/schema/qudt/",
+    "dct": "http://purl.org/dc/terms/"
+  },
+  "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2",
+  "@graph": [
+    {
+      "@id": "ncap://local.noema/water/pump_shift_dispatch",
+      "@type": "Component",
+      "version": "1.0.2",
+      "rdfs:label": "Minimum-cost pump station handover dispatch",
+      "rdfs:comment": "Search all allowed schedules for a bounded single-pump, single-service case and report the least-cost feasible hydraulic schedule.",
+      "prov:wasDerivedFrom": {
+        "@id": "urn:noema:blob:sha256:4a07eccf6b3c1a938f99cea92c6bb334e373b73aaff9a93130dcd27967a3e29a"
+      },
+      "license": "LicenseRef-Local-Curation",
+      "status": "published",
+      "effect": [
+        "pure"
+      ],
+      "requires": [
+        {
+          "@id": "urn:noema:type:water_pump_shift_case"
+        }
+      ],
+      "provides": [
+        {
+          "@id": "urn:noema:type:water_pump_shift_report"
+        }
+      ],
+      "scope": {
+        "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2#scope"
+      },
+      "contract": {
+        "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2#contract"
+      },
+      "evidence": [
+        {
+          "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/original"
+        },
+        {
+          "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/adapt"
+        }
+      ],
+      "usesGraph": [
+        {
+          "@id": "urn:noema:vocabulary:water-pump-shift-artifacts-clean:version:1.0.2"
+        }
+      ],
+      "inputPort": [
+        {
+          "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2#in/problem",
+          "@type": "Port",
+          "portName": "problem",
+          "concept": {
+            "@id": "urn:noema:type:water_pump_shift_case"
+          },
+          "direction": "in",
+          "encoding": "json"
+        }
+      ],
+      "outputPort": [
+        {
+          "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2#out/dispatch",
+          "@type": "Port",
+          "portName": "dispatch",
+          "concept": {
+            "@id": "urn:noema:type:water_pump_shift_report"
+          },
+          "direction": "out",
+          "encoding": "json"
+        }
+      ],
+      "attribution": "Water dispatch engineering curation. Revision 1.0.2 uses unique artifact types and an artifact-only vocabulary. Assumptions and source hashes are recorded in provenance-1.0.2.json.",
+      "importedComponentDigest": "sha256:ccbefbb2d87cf084a4dcc14efb8f873baeb98359ca4c6b90f0cfb3f1e1a5967b",
+      "dct:references": [
+        {
+          "@id": "https://usepa.github.io/EPANET2.2/3_network_model.html",
+          "rdfs:label": "EPANET 2.2 Network Model"
+        },
+        {
+          "@id": "https://usepa.github.io/EPANET2.2/12_analysis_algorithms.html",
+          "rdfs:label": "EPANET 2.2 Analysis Algorithms"
+        }
+      ],
+      "publicationCheck": [
+        {
+          "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2#publication",
+          "@type": "PublicationCheck",
+          "verdict": "pass",
+          "checkedScope": "typed interface, contract composition and source availability",
+          "prov:wasDerivedFrom": {
+            "@id": "urn:noema:blob:sha256:6a58f2f733224ca994672b8aa1c196378650bcd01ffbe8344051e18ebd285fa0"
+          }
+        }
+      ],
+      "entry": {
+        "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2#entry"
+      },
+      "requiresCheck": {
+        "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2#check"
+      }
+    },
+    {
+      "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2#scope",
+      "@type": "Scope",
+      "version": "1.0.2",
+      "caseScope": [
+        {
+          "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/original/scope"
+        },
+        {
+          "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/adapt/scope"
+        }
+      ],
+      "assumption": [
+        "One pump feeds one service node and one storage tank through a tee.",
+        "Demand and tariff are constant within each time interval.",
+        "Tank head is frozen at the beginning of each interval.",
+        "Signed tank-branch flow is pump flow minus demand.",
+        "Pump operating points use the supplied quadratic pump curve and pipe resistances.",
+        "The pump is either off or runs at exactly one listed speed per interval.",
+        "Switching losses, transients, leakage, uncertain demand and field calibration are outside scope.",
+        "The finite supported envelope is one to eight intervals and two to four speeds, with at most 65,536 schedules.",
+        "The free-text model field is retained but not parsed. Numeric fields are interpreted under this fixed model."
+      ]
+    },
+    {
+      "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2#contract",
+      "@type": "Contract",
+      "version": "1.0.2",
+      "postcondition": [
+        {
+          "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2#contract/post/0",
+          "@type": "Claim",
+          "predicate": {
+            "@id": "urn:noema:check:sha256:7208ebce2a4a4bd37f025c0a0587d9a33b7d1ef8262dd8cfde2327cf47fd6e93"
+          },
+          "checker": {
+            "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2#contract/post/0/binding",
+            "@type": "PythonChecker",
+            "source": {
+              "@id": "urn:noema:blob:sha256:7208ebce2a4a4bd37f025c0a0587d9a33b7d1ef8262dd8cfde2327cf47fd6e93"
+            },
+            "function": "check"
+          }
+        }
+      ]
+    },
+    {
+      "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/original",
+      "@type": "QualificationCase",
+      "identifier": "original",
+      "version": "1.0.2",
+      "component": {
+        "@id": "ncap://local.noema/water/pump_shift_dispatch"
+      },
+      "usesGraph": {
+        "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2"
+      },
+      "package": {
+        "@id": "urn:noema:package:water-pump-shift"
+      },
+      "target": "realization",
+      "realization": "solver",
+      "axis": "verification",
+      "scope": {
+        "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/original/scope",
+        "@type": "FixedValueScope",
+        "version": "1.0.2",
+        "material": [
+          {
+            "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/original/input/problem",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:33c71b1087340e9bfe0edb4ce6a2bfbbc7db5b2091d4dcc3d5394f9a5a6a80f2"
+            },
+            "mediaType": "application/json",
+            "byteLength": 1560,
+            "port": {
+              "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/original/input/problem/port",
+              "@type": "Port",
+              "portName": "problem",
+              "concept": {
+                "@id": "urn:noema:type:water_pump_shift_case"
+              },
+              "direction": "out",
+              "encoding": "json"
+            },
+            "usesGraph": [
+              {
+                "@id": "urn:noema:vocabulary:water-pump-shift-artifacts-clean:version:1.0.2"
+              }
+            ]
+          }
+        ]
+      },
+      "goal": {
+        "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/original/goal",
+        "@type": "QualificationGoal",
+        "rdfs:label": "Minimum-cost pump station handover dispatch",
+        "provides": [
+          {
+            "@id": "urn:noema:type:water_pump_shift_report"
+          }
+        ],
+        "outputPort": [
+          {
+            "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/original/goal/out/dispatch",
+            "@type": "Port",
+            "portName": "dispatch",
+            "concept": {
+              "@id": "urn:noema:type:water_pump_shift_report"
+            },
+            "direction": "out",
+            "encoding": "json"
+          }
+        ],
+        "acceptance": [
+          {
+            "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/original/goal/claim/0",
+            "@type": "Claim",
+            "predicate": {
+              "@id": "urn:noema:check:sha256:7208ebce2a4a4bd37f025c0a0587d9a33b7d1ef8262dd8cfde2327cf47fd6e93"
+            },
+            "checker": {
+              "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/original/goal/claim/0/binding",
+              "@type": "PythonChecker",
+              "source": {
+                "@id": "urn:noema:blob:sha256:7208ebce2a4a4bd37f025c0a0587d9a33b7d1ef8262dd8cfde2327cf47fd6e93"
+              },
+              "function": "check"
+            },
+            "evidenceKind": "test",
+            "minGrade": 2
+          }
+        ],
+        "usesGraph": [
+          {
+            "@id": "urn:noema:vocabulary:water-pump-shift-artifacts-clean:version:1.0.2"
+          }
+        ],
+        "requires": [
+          {
+            "@id": "urn:noema:type:water_pump_shift_report"
+          }
+        ],
+        "available": [
+          {
+            "@id": "urn:noema:type:water_pump_shift_case"
+          }
+        ],
+        "availablePort": [
+          {
+            "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/original/input/problem/port"
+          }
+        ],
+        "scope": {
+          "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/original/scope"
+        }
+      },
+      "checker": {
+        "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/original/checker",
+        "@type": "PythonChecker",
+        "source": {
+          "@id": "urn:noema:blob:sha256:4f64626e7c415c12c3497252d0066fe00ef174998a114d799871a086ff56634c"
+        },
+        "function": "check"
+      },
+      "oracle": {
+        "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/original/oracle",
+        "@type": "Material",
+        "source": {
+          "@id": "urn:noema:blob:sha256:516aa41d306865ece6479d06194b60568365b3b439aea8d214a27af77b53548d"
+        },
+        "mediaType": "application/json",
+        "byteLength": 645,
+        "port": {
+          "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/original/oracle/port",
+          "@type": "Port",
+          "portName": "reference",
+          "concept": {
+            "@id": "urn:noema:type:qualification_reference"
+          },
+          "direction": "out",
+          "encoding": "json"
+        },
+        "usesGraph": [
+          {
+            "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+          }
+        ]
+      },
+      "expectedOutcome": "pass"
+    },
+    {
+      "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/adapt",
+      "@type": "QualificationCase",
+      "identifier": "adapt",
+      "version": "1.0.2",
+      "component": {
+        "@id": "ncap://local.noema/water/pump_shift_dispatch"
+      },
+      "usesGraph": {
+        "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2"
+      },
+      "package": {
+        "@id": "urn:noema:package:water-pump-shift"
+      },
+      "target": "realization",
+      "realization": "solver",
+      "axis": "verification",
+      "scope": {
+        "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/adapt/scope",
+        "@type": "FixedValueScope",
+        "version": "1.0.2",
+        "material": [
+          {
+            "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/adapt/input/problem",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:8a02eff9661001852e25d292b33b166cf3a92d4e78ec7e86e2dcbcbb00216ccd"
+            },
+            "mediaType": "application/json",
+            "byteLength": 1560,
+            "port": {
+              "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/adapt/input/problem/port",
+              "@type": "Port",
+              "portName": "problem",
+              "concept": {
+                "@id": "urn:noema:type:water_pump_shift_case"
+              },
+              "direction": "out",
+              "encoding": "json"
+            },
+            "usesGraph": [
+              {
+                "@id": "urn:noema:vocabulary:water-pump-shift-artifacts-clean:version:1.0.2"
+              }
+            ]
+          }
+        ]
+      },
+      "goal": {
+        "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/adapt/goal",
+        "@type": "QualificationGoal",
+        "rdfs:label": "Minimum-cost pump station handover dispatch",
+        "provides": [
+          {
+            "@id": "urn:noema:type:water_pump_shift_report"
+          }
+        ],
+        "outputPort": [
+          {
+            "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/adapt/goal/out/dispatch",
+            "@type": "Port",
+            "portName": "dispatch",
+            "concept": {
+              "@id": "urn:noema:type:water_pump_shift_report"
+            },
+            "direction": "out",
+            "encoding": "json"
+          }
+        ],
+        "acceptance": [
+          {
+            "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/adapt/goal/claim/0",
+            "@type": "Claim",
+            "predicate": {
+              "@id": "urn:noema:check:sha256:7208ebce2a4a4bd37f025c0a0587d9a33b7d1ef8262dd8cfde2327cf47fd6e93"
+            },
+            "checker": {
+              "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/adapt/goal/claim/0/binding",
+              "@type": "PythonChecker",
+              "source": {
+                "@id": "urn:noema:blob:sha256:7208ebce2a4a4bd37f025c0a0587d9a33b7d1ef8262dd8cfde2327cf47fd6e93"
+              },
+              "function": "check"
+            },
+            "evidenceKind": "test",
+            "minGrade": 2
+          }
+        ],
+        "usesGraph": [
+          {
+            "@id": "urn:noema:vocabulary:water-pump-shift-artifacts-clean:version:1.0.2"
+          }
+        ],
+        "requires": [
+          {
+            "@id": "urn:noema:type:water_pump_shift_report"
+          }
+        ],
+        "available": [
+          {
+            "@id": "urn:noema:type:water_pump_shift_case"
+          }
+        ],
+        "availablePort": [
+          {
+            "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/adapt/input/problem/port"
+          }
+        ],
+        "scope": {
+          "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/adapt/scope"
+        }
+      },
+      "checker": {
+        "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/adapt/checker",
+        "@type": "PythonChecker",
+        "source": {
+          "@id": "urn:noema:blob:sha256:4f64626e7c415c12c3497252d0066fe00ef174998a114d799871a086ff56634c"
+        },
+        "function": "check"
+      },
+      "oracle": {
+        "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/adapt/oracle",
+        "@type": "Material",
+        "source": {
+          "@id": "urn:noema:blob:sha256:ff6069aebd228e0e4fa8d476a456c976e0de99571c15cd0ad2cdfb9c2aeb533e"
+        },
+        "mediaType": "application/json",
+        "byteLength": 644,
+        "port": {
+          "@id": "urn:noema:package:water-pump-shift:version:1.0.2#case/adapt/oracle/port",
+          "@type": "Port",
+          "portName": "reference",
+          "concept": {
+            "@id": "urn:noema:type:qualification_reference"
+          },
+          "direction": "out",
+          "encoding": "json"
+        },
+        "usesGraph": [
+          {
+            "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+          }
+        ]
+      },
+      "expectedOutcome": "pass"
+    },
+    {
+      "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2#entry",
+      "@type": "Bound",
+      "realization": "solver",
+      "input": [
+        {
+          "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2#entry/input/problem",
+          "@type": "PortBinding",
+          "portName": "problem",
+          "dataKey": "problem"
+        }
+      ],
+      "output": [
+        {
+          "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2#entry/output/dispatch",
+          "@type": "PortBinding",
+          "portName": "dispatch",
+          "dataKey": "dispatch"
+        }
+      ],
+      "next": {
+        "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2#check"
+      },
+      "source": {
+        "@id": "urn:noema:blob:sha256:0e8d7cd2cc65b0dbfae1269c0e11b0a19c556e1bea314f2fdf83277793427eb3"
+      },
+      "function": "solve",
+      "replay": "idempotent"
+    },
+    {
+      "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2#check",
+      "@type": "Check",
+      "claim": {
+        "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2#contract/post/0"
+      },
+      "next": {
+        "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2#final"
+      },
+      "input": [
+        {
+          "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2#check/input/dispatch",
+          "@type": "PortBinding",
+          "portName": "dispatch",
+          "dataKey": "dispatch"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2#final",
+      "@type": "Final"
+    },
+    {
+      "@id": "ncap://local.noema/water/pump_shift_dispatch/version/1.0.2",
+      "@type": "LibraryRevision",
+      "usesGraph": [
+        {
+          "@id": "urn:noema:vocabulary:water-pump-shift-artifacts-clean:version:1.0.2"
+        }
+      ]
+    }
+  ]
+}

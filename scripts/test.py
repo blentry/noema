@@ -1,4 +1,4 @@
-"""Run offline tests by cost. Engineering acceptance requires the installed workbench tools."""
+"""Run contract tests and the installed-wheel check, or explicitly select engineering replays."""
 
 import argparse
 from pathlib import Path
@@ -7,61 +7,66 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-FAST = {
-    "test_affine_estimation",
-    "test_empirical",
-    "test_equation",
-    "test_formal_execution",
-    "test_protocol_contracts",
-    "test_quantity_math",
-    "test_qualification_scope",
+
+# These tests actually fit published measurements, simulate the released plants,
+# or execute distributed engineering cases. Inventory and synthetic checks stay in unit.
+ENGINEERING = {
+    "tests.test_affine_estimation.AffineEstimationTests.test_nist_norris_certified_numerical_reference",
+    "tests.test_graph_library.GraphLibraryTests.test_four_engineering_assets_with_their_independent_cases",
+    "tests.test_graph_library.GraphLibraryTests.test_changed_oracle_rejects_an_otherwise_successful_solver",
+    "tests.test_science.ScientificNumericalControls.test_closed_loop_models_and_reversed_sensor",
+    "tests.test_science.ScientificNumericalControls.test_misra_reference_and_measurement_direction",
 }
 
 
-def engineering(module):
-    return (
-        module.startswith("test_lab_")
-        or module.startswith("test_workbench_")
-        or module in {"test_blind_workbench", "test_water_component"}
-    )
+def cases(suite):
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            yield from cases(item)
+        else:
+            yield item
+
+
+def run_tests(tier):
+    sys.path.insert(0, str(ROOT))
+    # tests/ is a namespace package. Qualified names preserve cross-test fixture imports.
+    modules = [
+        ".".join(path.relative_to(ROOT).with_suffix("").parts)
+        for path in sorted((ROOT / "tests").rglob("test_*.py"))
+    ]
+    loader = unittest.TestLoader()
+    discovered = list(cases(loader.loadTestsFromNames(modules)))
+    if loader.errors:
+        raise SystemExit("\n".join(loader.errors))
+    missing = ENGINEERING - {case.id() for case in discovered}
+    if missing:
+        raise SystemExit("Engineering tests missing from discovery: " + ", ".join(sorted(missing)))
+    selected = [
+        case for case in discovered if (case.id() in ENGINEERING) == (tier == "engineering")
+    ]
+    if not selected:
+        raise SystemExit(f"No tests selected for {tier}")
+    print(f"{tier}: selected {len(selected)} of {len(discovered)} tests.", flush=True)
+    result = unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(selected))
+    return result.wasSuccessful()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("tier", choices=("fast", "core", "engineering"))
-    args = parser.parse_args()
-    sys.path.insert(0, str(ROOT))
-    if args.tier == "engineering":
-        from workbench.environment import activate
-
-        activate()
-    loader = unittest.TestLoader()
-    suite = unittest.TestSuite()
-    for path in sorted((ROOT / "tests").glob("test_*.py")):
-        name = path.stem
-        if args.tier == "fast" and name not in FAST:
-            continue
-        if engineering(name) != (args.tier == "engineering"):
-            continue
-        suite.addTests(loader.loadTestsFromName(f"tests.{name}"))
-    result = unittest.TextTestRunner().run(suite)
-    for case, reason in result.skipped:
-        print(f"Incomplete: {case}: {reason}", file=sys.stderr)
-    if not result.testsRun or not result.wasSuccessful() or result.skipped:
+    parser.add_argument(
+        "tier",
+        nargs="?",
+        default="all",
+        choices=("all", "unit", "wheel", "engineering"),
+        help="all runs unit then wheel (default)",
+    )
+    tier = parser.parse_args().tier
+    if tier != "wheel" and not run_tests("unit" if tier == "all" else tier):
         return 1
-    if args.tier == "core":
-        for script in ("acceptance.py", "accept_semantic_transforms.py", "accept_projects.py"):
-            subprocess.run([sys.executable, ROOT / "scripts" / script], cwd=ROOT, check=True)
-    if args.tier == "engineering":
+    if tier in {"all", "wheel"}:
         subprocess.run(
-            [sys.executable, ROOT / "scripts/accept_library_projects.py"], cwd=ROOT, check=True
+            [sys.executable, ROOT / "scripts/verify_distribution.py"], cwd=ROOT, check=True
         )
-        for options in [["doctor"], ["run", "--transport", "both"]]:
-            subprocess.run(
-                [sys.executable, ROOT / "scripts/setup-workbench.py", *options],
-                cwd=ROOT,
-                check=True,
-            )
     return 0
 
 

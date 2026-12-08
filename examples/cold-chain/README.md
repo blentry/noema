@@ -4,13 +4,15 @@
 
 下一趟运输可以选 15、20 或 30 tick 的采样周期，每趟成本依次为 4、3 和 2。每 tick 最长 1.05 秒，最多连续丢失一次采样，成功采样到报警最多 5 秒，记录窗覆盖事件两端。报警条件是测量值减去硬误差后仍严格大于 8 °C。真温严格高于 8.4 °C 并持续至少 45 秒的事件，须在其开始后 50 秒内报警。在这些条件下，选择满足要求的最低成本配置。
 
-在仓库根目录运行以下命令。程序会为 CLI 和 MCP 分别复制一份项目，在两个新工作区运行。项目使用已登记的摄氏点转换与设备时钟转换，首次规划会报告缺少断采检测能力。提交同目录中的 handoff.json 后，原项目继续运行，补充的步骤会写入该次运行目录的 project.json。
+从仓库根目录运行准备命令。它将分析代码、转换函数、独立检查器和留出时间线按内容摘要存入工作区，发布 `project.json` 知识图与 `goal.json` 目标图，然后输出计划。
 
 ```sh
-.venv/bin/python scripts/accept_projects.py --transport both
+.venv/bin/python scripts/accept_projects.py /tmp/cold-chain --transport cli
 ```
 
-报告 comparison.json 包含独立判分、普通 Python 对照、各配置的判定、留出时间线复算出的报警延迟、各传输用时及调用记录。项目的 heldout-alarm 检查和实验评分器分别复核最终产物，保留独立时间线的摘要与报警延迟。本例提供一份留出资料；如果看过其结果后再调参，下一次验证需要另给独立时间线。Python 对照和内核使用相同原始文件、叶函数、候选参数和判据。固定程序用时包括该入口的运行开销，作者编写和返工所用时间须由实际参与者另行记录。
+计划就绪后，`run` 请求使用返回的 `plan_graph`、一个新的执行 IRI 和 `inputs`。其中 `urn:noema:cold-chain:raw`、`urn:noema:cold-chain:anchor`、`urn:noema:cold-chain:spec` 分别取 readings.json、clock.json、policy.json 的 JSON 内容。流程先等待断采分析。missing.py 提供可复核的计算方法。用 `resume` 传回同一计划和执行 IRI，在 `answer.request` 填入等待请求 IRI，在 `answer.value` 填入缺失 tick 的数组。执行结果的 `data` 中，`urn:noema:cold-chain:history` 和 `urn:noema:cold-chain:configuration` 是交付物，`judgment` 指向执行图内的判断。
+
+配置计算遍历 task.json 的候选周期和成本，保留满足报警条件的候选并取最低成本。独立检查器从原始记录复算历史区间、报警时限和留出事件。留出时间线经 `Data` 状态送给检查器。普通 Python 对照使用 direct.py，分别记录候选和成本。重新验证经调参的规则需要新的独立时间线。
 
 连续越温按包含起点和终点的时间段判定。若每个可容纳该时长的窗内区间都含一次确定安全的采样，历史判断为 `refuted`。其余情况根据现有点测量保留 `unknown`。
 
@@ -29,7 +31,7 @@
 
 ## 作答成本观测
 
-2026 年 12 月 1 日的四轮首次独立 AI 会话均通过同一评分器。下表取各会话记录的编写、执行和返工总时长，四舍五入到秒。
+以下是改用原生图协议前的历史观测。2026 年 12 月 1 日的四轮首次独立 AI 会话均通过同一评分器。下表取各会话记录的编写、执行和返工总时长，四舍五入到秒。
 
 | 题目 | Noema | 直接 Python |
 |---|---:|---:|

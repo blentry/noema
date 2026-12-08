@@ -20,15 +20,14 @@ def read(directory, filename):
 def solve(directory):
     directory = Path(directory)
     started = monotonic()
-    project = read(directory, "project.json")
-    files = {key: read(directory, spec["file"]) for key, spec in project["materials"].items()}
+    project = read(directory, "task.json")
+    files = {key: read(directory, spec) for key, spec in project["materials"].items()}
     functions = load_source(directory / "analysis.py")
     gap_function = load_source(directory / "missing.py")["run"]
     checks = load_source(directory / "reference.py")
     reference = read(directory, "reference.json")
     raw, policy = files["raw"], files["spec"]
-    read_step = next(step for step in project["steps"] if step["id"] == "read")
-    acquisition = {name: option["choices"][0] for name, option in read_step["parameters"].items()}
+    acquisition = {name: project[name] for name in ("probe_id", "clock_id")}
     prepared = functions["prepare"]({"records": raw, "anchor": files["anchor"]}, acquisition)
     kelvin = [celsius_point_to_kelvin({"value": row}, {})["result"] for row in prepared["celsius"]]
     times = [
@@ -42,8 +41,7 @@ def solve(directory):
     )["history"]
     if not checks["history"]({"output": history, "materials": files}, {"reference": reference}):
         raise ValueError("Direct calculation failed the historical reference")
-    design = next(s for s in project["steps"] if s["id"] == "design")
-    domain = design["parameters"]["period_ticks"]
+    domain = project["period_ticks"]
     candidates = []
     for period, cost in zip(domain["choices"], domain["costs"], strict=True):
         params = {"period_ticks": period}

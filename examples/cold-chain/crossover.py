@@ -25,24 +25,22 @@ def write(path, data):
 def issue(directory):
     directory.mkdir(parents=True, exist_ok=False)
     variants = read(HERE / "variant-b.json")
-    project = read(HERE / "project.json")
+    project = read(HERE / "task.json")
     for variant in ("A", "B"):
         dest = directory / variant
         dest.mkdir()
-        for material in project["materials"].values():
-            filename = material["file"]
+        for filename in project["materials"].values():
             if variant == "B":
                 write(dest / filename, variants[filename])
             else:
                 copyfile(HERE / filename, dest / filename)
         copyfile(HERE / "brief.md", dest / "brief.md")
-        design = next(s for s in project["steps"] if s["id"] == "design")
         write(
             dest / "task.json",
             {
                 "target": project["target"],
-                "products": project["outputs"],
-                "period_ticks": design["parameters"]["period_ticks"],
+                "products": project["products"],
+                "period_ticks": project["period_ticks"],
                 "alarm_rule": "Alarm when measured Celsius minus absolute error exceeds threshold_c.",
                 "registered_leaves": ["celsius_point_to_kelvin", "device_ticks_to_utc"],
             },
@@ -69,7 +67,7 @@ def schedule(directory):
 def score_product(outputs, variant, variants, score):
     with TemporaryDirectory() as temporary:
         fixture = Path(temporary)
-        for name in ("project.json", "reference.json", "readings.json", "clock.json",
+        for name in ("task.json", "reference.json", "readings.json", "clock.json",
                      "policy.json", "heldout.json"):
             if variant == "B" and name in variants:
                 write(fixture / name, variants[name])

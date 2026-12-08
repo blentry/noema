@@ -1,0 +1,531 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "@vocab": "https://w3id.org/noema/",
+    "n": "https://w3id.org/noema/",
+    "prov": "http://www.w3.org/ns/prov#",
+    "skos": "http://www.w3.org/2004/02/skos/core#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "owl": "http://www.w3.org/2002/07/owl#",
+    "qudt": "http://qudt.org/schema/qudt/",
+    "dct": "http://purl.org/dc/terms/"
+  },
+  "@id": "ncap://workbench.local/scale/geometry/version/1.0.0",
+  "@graph": [
+    {
+      "@id": "ncap://workbench.local/scale/geometry",
+      "@type": "Component",
+      "version": "1.0.0",
+      "rdfs:label": "Verify a strain-gauge cantilever weighing instrument / geometry",
+      "rdfs:comment": "Verify a strain-gauge cantilever weighing instrument / geometry",
+      "prov:wasDerivedFrom": {
+        "@id": "urn:noema:blob:sha256:602c121a012a34b3b3c370c43a91e50bf55a5aa39fdb5d68caaeae1f9f486a50"
+      },
+      "license": "LicenseRef-Local",
+      "status": "published",
+      "effect": [
+        "exec"
+      ],
+      "category": [
+        {
+          "@id": "urn:noema:category:scale"
+        }
+      ],
+      "requires": [
+        {
+          "@id": "urn:noema:type:cantilever_geometry"
+        }
+      ],
+      "provides": [
+        {
+          "@id": "urn:noema:type:cantilever_step"
+        }
+      ],
+      "scope": {
+        "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#scope"
+      },
+      "contract": {
+        "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#contract"
+      },
+      "evidence": [
+        {
+          "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry"
+        }
+      ],
+      "usesGraph": [
+        {
+          "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+        },
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ],
+      "inputPort": [
+        {
+          "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#in/beam",
+          "@type": "Port",
+          "portName": "beam",
+          "concept": {
+            "@id": "urn:noema:type:cantilever_geometry"
+          },
+          "direction": "in",
+          "field": [
+            {
+              "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#in/beam/field/%2Fgauge_x_mm",
+              "@type": "Field",
+              "pointer": "/gauge_x_mm",
+              "valueType": "array",
+              "unitCode": "mm",
+              "hasUnit": {
+                "@id": "urn:noema:unit:mm"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Length"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#in/beam/field/%2Fheight_mm",
+              "@type": "Field",
+              "pointer": "/height_mm",
+              "valueType": "number",
+              "unitCode": "mm",
+              "hasUnit": {
+                "@id": "urn:noema:unit:mm"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Length"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#in/beam/field/%2Flength_mm",
+              "@type": "Field",
+              "pointer": "/length_mm",
+              "valueType": "number",
+              "unitCode": "mm",
+              "hasUnit": {
+                "@id": "urn:noema:unit:mm"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Length"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#in/beam/field/%2Fmesh_sizes_mm",
+              "@type": "Field",
+              "pointer": "/mesh_sizes_mm",
+              "valueType": "array",
+              "unitCode": "mm",
+              "hasUnit": {
+                "@id": "urn:noema:unit:mm"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Length"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#in/beam/field/%2Fpoisson",
+              "@type": "Field",
+              "pointer": "/poisson",
+              "valueType": "number"
+            },
+            {
+              "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#in/beam/field/%2Fwidth_mm",
+              "@type": "Field",
+              "pointer": "/width_mm",
+              "valueType": "number",
+              "unitCode": "mm",
+              "hasUnit": {
+                "@id": "urn:noema:unit:mm"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Length"
+              }
+            },
+            {
+              "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#in/beam/field/%2Fyoung_mpa",
+              "@type": "Field",
+              "pointer": "/young_mpa",
+              "valueType": "number",
+              "unitCode": "MPa",
+              "hasUnit": {
+                "@id": "urn:noema:unit:MPa"
+              },
+              "quantityKind": {
+                "@id": "http://qudt.org/vocab/quantitykind/Pressure"
+              }
+            }
+          ]
+        }
+      ],
+      "outputPort": [
+        {
+          "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#out/step",
+          "@type": "Port",
+          "portName": "step",
+          "concept": {
+            "@id": "urn:noema:type:cantilever_step"
+          },
+          "direction": "out"
+        }
+      ],
+      "publicationCheck": [
+        {
+          "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#publication",
+          "@type": "PublicationCheck",
+          "verdict": "pass",
+          "checkedScope": "typed interface, contract composition and source availability",
+          "prov:wasDerivedFrom": {
+            "@id": "urn:noema:blob:sha256:58439361b1a5037609dc285e1cad79e7b4675ed7e6ab85e3e619eb7de270cc7d"
+          }
+        }
+      ],
+      "entry": {
+        "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#entry"
+      },
+      "requiresCheck": {
+        "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#check"
+      }
+    },
+    {
+      "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#scope",
+      "@type": "Scope",
+      "version": "1.0.0",
+      "caseScope": [
+        {
+          "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry/scope"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#contract",
+      "@type": "Contract",
+      "version": "1.0.0",
+      "postcondition": [
+        {
+          "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#contract/post/0",
+          "@type": "Claim",
+          "predicate": {
+            "@id": "urn:noema:check:sha256:602c121a012a34b3b3c370c43a91e50bf55a5aa39fdb5d68caaeae1f9f486a50"
+          },
+          "checker": {
+            "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#contract/post/0/binding",
+            "@type": "PythonChecker",
+            "source": {
+              "@id": "urn:noema:blob:sha256:602c121a012a34b3b3c370c43a91e50bf55a5aa39fdb5d68caaeae1f9f486a50"
+            },
+            "function": "check"
+          },
+          "hasParameter": [
+            {
+              "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#contract/post/0/parameter/stage",
+              "@type": "Parameter",
+              "key": "stage",
+              "value": "geometry"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry",
+      "@type": "QualificationCase",
+      "identifier": "geometry",
+      "version": "1.0.0",
+      "component": {
+        "@id": "ncap://workbench.local/scale/geometry"
+      },
+      "usesGraph": {
+        "@id": "ncap://workbench.local/scale/geometry/version/1.0.0"
+      },
+      "package": {
+        "@id": "urn:noema:workbench:scale"
+      },
+      "target": "realization",
+      "realization": "python",
+      "axis": "verification",
+      "scope": {
+        "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry/scope",
+        "@type": "FixedMaterialScope",
+        "version": "1.0.0",
+        "material": [
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry/input/beam",
+            "@type": "Material",
+            "source": {
+              "@id": "urn:noema:blob:sha256:f18a2348babff1cf90d5fa6b19a2bf0015ebea04cc5f7e084a44f91498026ac0"
+            },
+            "mediaType": "application/json",
+            "byteLength": 194,
+            "port": {
+              "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry/input/beam/port",
+              "@type": "Port",
+              "portName": "beam",
+              "concept": {
+                "@id": "urn:noema:type:cantilever_geometry"
+              },
+              "direction": "out",
+              "field": [
+                {
+                  "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry/input/beam/port/field/%2Fgauge_x_mm",
+                  "@type": "Field",
+                  "pointer": "/gauge_x_mm",
+                  "valueType": "array",
+                  "unitCode": "mm",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:mm"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Length"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry/input/beam/port/field/%2Fheight_mm",
+                  "@type": "Field",
+                  "pointer": "/height_mm",
+                  "valueType": "number",
+                  "unitCode": "mm",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:mm"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Length"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry/input/beam/port/field/%2Flength_mm",
+                  "@type": "Field",
+                  "pointer": "/length_mm",
+                  "valueType": "number",
+                  "unitCode": "mm",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:mm"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Length"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry/input/beam/port/field/%2Fmesh_sizes_mm",
+                  "@type": "Field",
+                  "pointer": "/mesh_sizes_mm",
+                  "valueType": "array",
+                  "unitCode": "mm",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:mm"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Length"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry/input/beam/port/field/%2Fpoisson",
+                  "@type": "Field",
+                  "pointer": "/poisson",
+                  "valueType": "number"
+                },
+                {
+                  "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry/input/beam/port/field/%2Fwidth_mm",
+                  "@type": "Field",
+                  "pointer": "/width_mm",
+                  "valueType": "number",
+                  "unitCode": "mm",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:mm"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Length"
+                  }
+                },
+                {
+                  "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry/input/beam/port/field/%2Fyoung_mpa",
+                  "@type": "Field",
+                  "pointer": "/young_mpa",
+                  "valueType": "number",
+                  "unitCode": "MPa",
+                  "hasUnit": {
+                    "@id": "urn:noema:unit:MPa"
+                  },
+                  "quantityKind": {
+                    "@id": "http://qudt.org/vocab/quantitykind/Pressure"
+                  }
+                }
+              ]
+            },
+            "usesGraph": [
+              {
+                "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+              },
+              {
+                "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+              }
+            ]
+          }
+        ]
+      },
+      "goal": {
+        "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry/goal",
+        "@type": "QualificationGoal",
+        "rdfs:label": "Verify a strain-gauge cantilever weighing instrument / geometry",
+        "provides": [
+          {
+            "@id": "urn:noema:type:cantilever_step"
+          }
+        ],
+        "outputPort": [
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry/goal/out/step",
+            "@type": "Port",
+            "portName": "step",
+            "concept": {
+              "@id": "urn:noema:type:cantilever_step"
+            },
+            "direction": "out"
+          }
+        ],
+        "acceptance": [
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry/goal/claim/0",
+            "@type": "Claim",
+            "predicate": {
+              "@id": "urn:noema:check:sha256:602c121a012a34b3b3c370c43a91e50bf55a5aa39fdb5d68caaeae1f9f486a50"
+            },
+            "checker": {
+              "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry/goal/claim/0/binding",
+              "@type": "PythonChecker",
+              "source": {
+                "@id": "urn:noema:blob:sha256:602c121a012a34b3b3c370c43a91e50bf55a5aa39fdb5d68caaeae1f9f486a50"
+              },
+              "function": "check"
+            },
+            "hasParameter": [
+              {
+                "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry/goal/claim/0/parameter/stage",
+                "@type": "Parameter",
+                "key": "stage",
+                "value": "geometry"
+              }
+            ],
+            "evidenceKind": "test",
+            "minGrade": 2
+          }
+        ],
+        "requires": [
+          {
+            "@id": "urn:noema:type:cantilever_step"
+          }
+        ],
+        "available": [
+          {
+            "@id": "urn:noema:type:cantilever_geometry"
+          }
+        ],
+        "availablePort": [
+          {
+            "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry/input/beam/port"
+          }
+        ],
+        "scope": {
+          "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry/scope"
+        }
+      },
+      "checker": {
+        "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry/checker",
+        "@type": "PythonChecker",
+        "source": {
+          "@id": "urn:noema:blob:sha256:ad1a163ec32517512190d298f19802417c21517f21431a7cda3868763c910cc1"
+        },
+        "function": "check"
+      },
+      "oracle": {
+        "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry/oracle",
+        "@type": "Material",
+        "source": {
+          "@id": "urn:noema:blob:sha256:e8213b1e9cad1f9f6ff0e3ee7e496ec8ac633b242b68cc33565c97abb1ffa8c1"
+        },
+        "mediaType": "application/json",
+        "byteLength": 20,
+        "port": {
+          "@id": "urn:noema:workbench:scale:version:1.0.0#case/geometry/oracle/port",
+          "@type": "Port",
+          "portName": "reference",
+          "concept": {
+            "@id": "urn:noema:type:qualification_reference"
+          },
+          "direction": "out"
+        },
+        "usesGraph": [
+          {
+            "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+          }
+        ]
+      },
+      "expectedOutcome": "pass"
+    },
+    {
+      "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#entry",
+      "@type": "Bound",
+      "realization": "python",
+      "input": [
+        {
+          "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#entry/input/beam",
+          "@type": "PortBinding",
+          "portName": "beam",
+          "dataKey": "beam"
+        }
+      ],
+      "output": [
+        {
+          "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#entry/output/step",
+          "@type": "PortBinding",
+          "portName": "step",
+          "dataKey": "step"
+        }
+      ],
+      "next": {
+        "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#check"
+      },
+      "source": {
+        "@id": "urn:noema:blob:sha256:602c121a012a34b3b3c370c43a91e50bf55a5aa39fdb5d68caaeae1f9f486a50"
+      },
+      "function": "geometry",
+      "replay": "idempotent",
+      "requiredDistribution": [
+        "cadquery"
+      ]
+    },
+    {
+      "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#check",
+      "@type": "Check",
+      "claim": {
+        "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#contract/post/0"
+      },
+      "next": {
+        "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#final"
+      },
+      "input": [
+        {
+          "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#check/input/step",
+          "@type": "PortBinding",
+          "portName": "step",
+          "dataKey": "step"
+        }
+      ]
+    },
+    {
+      "@id": "ncap://workbench.local/scale/geometry/version/1.0.0#final",
+      "@type": "Final"
+    },
+    {
+      "@id": "ncap://workbench.local/scale/geometry/version/1.0.0",
+      "@type": "LibraryRevision",
+      "usesGraph": [
+        {
+          "@id": "ncap://local.vocabulary/import-c0331fce443391295f00bcd1/version/3.5.4"
+        },
+        {
+          "@id": "urn:noema:vocabulary:scientific-engineering:version:1.0.0"
+        }
+      ]
+    }
+  ]
+}

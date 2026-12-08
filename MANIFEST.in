@@ -1,4 +1,4 @@
-include AGENTS.md uv.lock
+include AGENTS.md CONTEXT.md uv.lock
 include scripts/*.py
 recursive-include docs *.md *.py *.json
 recursive-include examples *.json *.py *.md

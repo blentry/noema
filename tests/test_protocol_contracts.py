@@ -1,97 +1,108 @@
-"""Installed contracts must resolve offline both in the registry and on standalone MCP clients."""
+"""Dispatcher, CLI and MCP advertise and enforce the same public action shapes."""
 
-from collections import Counter
+import asyncio
+import json
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 import unittest
 
 from jsonschema import Draft202012Validator
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
 
-from kernal.contracts import registry, schemas, tool_schema, validate, validator
-from kernal.store import Problem
-
-
-def references(value):
-    if isinstance(value, dict):
-        if "$ref" in value:
-            yield value["$ref"]
-        for child in value.values():
-            yield from references(child)
-    if isinstance(value, list):
-        for child in value:
-            yield from references(child)
+from kernal.api import dispatch
+from kernal.contracts import ACTIONS, tool_schema
 
 
-def selectors(variants):
-    return Counter(
-        tuple(
-            (key, branch["properties"][key]["const"])
-            for key in ("action", "mode", "projection")
-            if key in branch["properties"]
-        )
-        for branch in variants
-    )
+VALID = {
+    "impact": {"graph": "urn:test:version"},
+    "disposition": {
+        "graph": "urn:test:version",
+        "state": "withdrawn",
+        "reason": "Recalibration",
+        "request": "urn:test:req:1",
+    },
+    "publish": {"kind": "knowledge", "document": []},
+    "discover": {"output": "urn:test:output", "query": "sensor"},
+    "plan": {"goal": "urn:test:g", "choice": "urn:test:choice"},
+    "run": {"plan": "urn:test:p", "execution": "urn:test:e", "inputs": {}, "max_steps": 2},
+    "resume": {
+        "plan": "urn:test:p",
+        "execution": "urn:test:e",
+        "answer": {"request": "urn:test:q", "value": 0},
+    },
+    "inspect": {},
+    "blob": {"file": "measurements.tsv"},
+    "classify": {"graphs": [], "timeout_seconds": 30},
+    "import-model": {"model": "urn:test:model", "file": "plant.json"},
+    "assess": {"case": "urn:test:case", "graphs": ["urn:test:scope"]},
+}
 
 
 class ProtocolContracts(unittest.TestCase):
-    def test_each_transport_action_has_matching_requests_responses_and_local_mcp_pointers(self):
-        actions = {"discover", "plan", "run", "resume", "submit", "inspect", "register"}
-        docs = schemas()
-        self.assertEqual({key[9:] for key in docs if key.startswith("protocol/")}, actions)
-        branches = 0
-        for action in actions:
-            doc = docs["protocol/" + action]
-            requests = doc["$defs"]["request"]["oneOf"]
-            responses = doc["$defs"]["response"]["oneOf"]
-            with self.subTest(action=action):
-                self.assertEqual(selectors(requests), selectors(responses))
-                self.assertTrue(all(count == 1 for count in selectors(requests).values()))
-                mcp = tool_schema(action)
-                Draft202012Validator.check_schema(mcp)
-                self.assertEqual(len(mcp["oneOf"]), len(requests))
-                for reference in references(mcp):
-                    self.assertTrue(reference.startswith("#/$defs/"), reference)
-                    self.assertIn(reference.removeprefix("#/$defs/"), mcp["$defs"])
-            branches += len(requests)
-        self.assertEqual(branches, 29)
-        for document in docs.values():
-            Draft202012Validator.check_schema(document)
-            resolver = registry().resolver(document["$id"])
-            for reference in references(document):
-                resolver.lookup(reference)
+    def test_all_action_schemas_and_invalid_envelopes(self):
+        self.assertEqual(set(ACTIONS), set(VALID))
+        with TemporaryDirectory() as workspace:
+            for action, parameters in VALID.items():
+                with self.subTest(action=action):
+                    schema = tool_schema(action)
+                    Draft202012Validator.check_schema(schema)
+                    validator = Draft202012Validator(schema)
+                    self.assertTrue(validator.is_valid(parameters))
+                    invalid = dict(parameters, unexpected=True)
+                    self.assertFalse(validator.is_valid(invalid))
+                    reply = dispatch(workspace, dict(action=action, **invalid))
+                    self.assertEqual(reply["error"]["code"], "invalid_request")
+            for action, parameters in [
+                ("publish", {"kind": "goal"}),
+                ("publish", {"kind": "goal", "file": "a", "document": []}),
+                ("blob", {}),
+                ("blob", {"file": "a", "ref": "b"}),
+                ("plan", {}),
+                ("resume", {"plan": "urn:p"}),
+                ("run", dict(VALID["run"], max_steps=True)),
+                ("classify", {"graphs": ["urn:x", "urn:x"]}),
+            ]:
+                with self.subTest(action=action, parameters=parameters):
+                    self.assertFalse(Draft202012Validator(tool_schema(action)).is_valid(parameters))
+                    self.assertIn("error", dispatch(workspace, {"action": action, **parameters}))
 
-    def test_plan_modes_and_resume_validate_against_their_own_branches(self):
-        ref = "sha256:" + "a" * 64
-        freeze = {"mode": "freeze", "payload": {"report_ref": ref, "plan_ref": ref,
-                  "budget": {"expansions": 4, "wall_ms": 250}}, "request_key": ref}
-        for request in (dict(action="plan", **freeze), {"action": "plan", "payload": {"project": "."}},
-                        {"action": "resume", "payload": {"execution_ref": ref}, "request_key": ref}):
-            validate("protocol", request, "request")
-        validate("protocol", {"action":"plan", "mode":"freeze", "result":{
-            "frozen_plan_ref": ref, "goal_ref": ref, "registry_key": ref, "handoff_steps":[]}}, "response")
-        with self.assertRaises(Problem):
-            validate("protocol", {"action":"run","payload":{"execution_ref":ref},"request_key":ref}, "request")
-        with self.assertRaises(Problem):
-            validate("protocol", {"action":"plan","mode":"component","payload":{"project":"."}}, "request")
-
-    def test_standalone_mcp_and_protocol_agree_on_discovery_filters(self):
-        body = {"mode": "list", "payload": {"qualified_only": True}}
-        mcp = Draft202012Validator(tool_schema("discover"))
-        self.assertTrue(mcp.is_valid(body))
-        request = dict(body, action="discover")
-        validate("protocol", request, "request")
-        self.assertTrue(validator("protocol").is_valid(request))
-        bad_body = dict(body, payload={"qualified_only": 1})
-        self.assertFalse(mcp.is_valid(bad_body))
-        with self.assertRaises(Problem):
-            validate("protocol", dict(bad_body, action="discover"), "request")
-        self.assertTrue(
-            validator("protocol").is_valid(
-                {
-                    "error": {
-                        "code": "unknown_action",
-                        "path": "/action",
-                        "message": "Unknown verb",
-                    },
-                    "requested_action": "future",
-                }
+    def test_stdio_mcp_exposes_the_schemas_and_returns_the_dispatcher_envelope(self):
+        async def check(workspace):
+            server = StdioServerParameters(
+                command=sys.executable, args=["-m", "kernal.mcp_server", "--workspace", workspace]
             )
-        )
+            async with stdio_client(server) as streams, ClientSession(*streams) as session:
+                await session.initialize()
+                schemas = {
+                    tool.name: tool.inputSchema for tool in (await session.list_tools()).tools
+                }
+                self.assertEqual(schemas, {action: tool_schema(action) for action in VALID})
+                for args in ({}, {"projection": "legacy"}):
+                    response = await session.call_tool("inspect", args)
+                    expected = dispatch(workspace, {"action": "inspect", **args})
+                    self.assertEqual(response.structuredContent, expected)
+                    self.assertEqual(json.loads(response.content[0].text), expected)
+                    self.assertEqual(response.isError, "error" in expected)
+
+        with TemporaryDirectory() as workspace:
+            asyncio.run(asyncio.wait_for(check(workspace), timeout=60))
+
+    def test_cli_reads_stdin_and_rejects_action_mismatch(self):
+        with TemporaryDirectory() as workspace:
+            for request, expected_code in [({}, 0), ({"action": "run"}, 1), ([], 1)]:
+                proc = subprocess.run(
+                    [sys.executable, "-m", "kernal", "--workspace", workspace, "inspect"],
+                    input=json.dumps(request),
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                self.assertEqual(proc.returncode, expected_code, proc.stderr)
+                reply = json.loads(proc.stdout)
+                self.assertEqual(reply["action"], "inspect")
+                if expected_code:
+                    self.assertEqual(reply["error"]["code"], "invalid_request")
+                else:
+                    self.assertEqual(reply, dispatch(workspace, {"action": "inspect"}))

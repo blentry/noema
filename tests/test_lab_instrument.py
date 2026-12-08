@@ -58,30 +58,3 @@ class InstrumentTests(unittest.TestCase):
             else:
                 changed[key][1] += 1
             self.assertFalse(instrument.check({"measurement": changed}, {}), key)
-
-    def test_installed_toolchain_rc_and_firmware_doctor(self):
-        from shutil import which
-        from workbench.environment import activate
-
-        activate()
-        required = ["kicad-cli", "ngspice", "gcc", "arm-none-eabi-gcc", "qemu-system-arm"]
-        missing = [tool for tool in required if which(tool) is None]
-        if missing:
-            self.skipTest("Run the WSL workbench install first: " + ", ".join(missing))
-        result = instrument.doctor()
-        self.assertEqual(len(result["rc_step"]), 2)
-        for fixture in result["rc_step"]:
-            self.assertLess(fixture["error_v"], 0.001)
-        self.assertEqual(len(result["decoded"]), len(result["adc_boundary_uv"]))
-        signal = {
-            "time_s": [0, 0.01, 0.05, 0.5, 1.18],
-            "voltage_v": [0, 0.2, 2.0, 2.0, 2.0],
-            "resistance_ohm": 1000,
-            "capacitance_f": 1e-6,
-            "zero_uv": 100_000,
-            "gain_milli_per_v": 10_000,
-            "unit": "g",
-        }
-        output = instrument.run({"signal": signal}, {})
-        self.assertTrue(instrument.check(output, {}))
-        self.assertEqual(output["measurement"]["unit"], "g")

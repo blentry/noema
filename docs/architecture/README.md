@@ -1,17 +1,15 @@
-# Noema 正式架构
+# Noema 架构
 
-工程从 `project.json` 开始。目录保存本次目标、材料与可编辑代码，工作区保存实际运行的冻结版本、候选路线与独立判断。[可运行的冷链项目](../../examples/cold-chain/)
+Noema 在本机保存可复用的工程知识，按目标找路线，并留下足以复查一次运行的记录。比如给它一份称量参考文件，它可以找出读取文件的组件，按约定核对数值，再告诉你用了哪个版本、读到了什么、哪项检查通过。要判断秤本身的准确度，还需要实际采集和校准证据。
 
-库中的内容有统一身份。资料用 `data` 提供原始字节，工具用 `bound` 提供可执行实现，组合用 `composite` 连接具名子调用。Goal 描述本次需要的结果，Execution 记录实际用了什么，Judgment 记录这次检查支持什么结论。
+| 我想做什么 | 从哪里读 |
+| --- | --- |
+| 分清材料、组件、目标和一次运行 | [术语](../../CONTEXT.md) · [工作区与图的身份](02-domain-model.md) |
+| 把手头的文件或程序变成可复用知识 | [作者示例，从 100 克参考文件到可检查的组件](03-library-authoring-retrieval.md) |
+| 让实验室自己的对象和术语进入本体 | [称量领域扩展、BFO 与离线来源](07-interfaces-and-packs.md) |
+| 看懂候选、缺口与选择依据 | [规划和组合](04-planning-gaps-composition.md) |
+| 开始、暂停或恢复一次运行 | [执行与检查点](05-runtime-roles-tools.md) |
+| 沿着输出找证据，区分运行通过与用例通过 | [检查、来源与判定](06-assurance-evidence.md) |
+| 从命令行完成一个例子 | [CLI 与 MCP](08-protocol-api.md) |
 
-| 使用者的问题 | 正式说明 |
-|---|---|
-| 什么事情交给外部 AI？什么由内核处理？ | [范围和原则](01-vision-scope-principles.md) |
-| 怎样表示一个可拆分的单元，后来怎么复用？ | [对象与生命周期](02-domain-model.md) · [组合原理](13-reuse-and-composition-theory.md) |
-| 怎么编写、登记和找到它？ | [作者通道和检索](03-library-authoring-retrieval.md) · [外部协议](08-protocol-api.md) |
-| 哪些端口可以连，缺材料时怎么处理？ | [规划和缺口](04-planning-gaps-composition.md) · [端口语义](07-interfaces-and-packs.md) |
-| 为什么能续跑，结果到底说明什么？ | [运行与恢复](05-runtime-roles-tools.md) · [证据规则](06-assurance-evidence.md) |
-| 怎样验收组件、跟踪用途、弃用或撤回一个版本？ | [组件库治理](10-library-governance.md) |
-| 当前实现边界在哪里？ | [设计选择](09-alternatives-decisions.md) · [风险](11-risks-open-questions.md) · [工程工具证据](12-appendix-tooling-and-fit.md) |
-
-协议处理、检索、规划、执行和存储分别在正式 Python 包中实现。CLI 和 MCP 共用同一个请求处理函数。安装后的 schema 可从包资源读取。[正式包](../../src/kernal/) · [JSON Schema](../../src/kernal/schemas/) · [软件验收](../../scripts/acceptance.py) · [纯软件 workbench](../../workbench/)
+外部作者或 AI 提供领域知识、实际材料、目标和科学判据。工作区负责检查来图、固定版本、寻找有依据的组合以及执行已选计划。它可以复现一份文件怎样产生；仪器状态、采样是否独立、模型是否适用于实物，需要作者给出可核对的事实。[请求分派](../../src/kernal/api.py) · [原始研究与实验](../research/README.md)

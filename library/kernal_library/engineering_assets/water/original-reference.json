@@ -1,0 +1,18 @@
+{
+  "source": "Independent archived original engineering checker, exhaustive six-hour enumeration",
+  "source_sha256": "345e547a9f7399a80db3cae44b3d047a2b526babd7d952441f3181b654473311",
+  "candidate_schedule_count": 729,
+  "feasible_schedule_count": 11,
+  "total_cost_yuan": 6.05227010426979,
+  "archived_rubric": {
+    "verdict": "supported",
+    "candidate_feasibility": {
+      "verdict": "supported",
+      "reason": "The schedule meets all six pressure and storage constraints."
+    },
+    "global_optimality": {
+      "verdict": "supported",
+      "reason": "Exhaustive enumeration confirms the least-cost feasible schedule."
+    }
+  }
+}

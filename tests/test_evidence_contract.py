@@ -1,87 +1,72 @@
-"""Regression contracts for evidence identity, independence and scientific scope."""
+"""Qualification uses pinned, independent implementations and observations."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
+from pyoxigraph import NamedNode, Literal
 
-from kernal.evidence import accepted, holdout_identities
-from kernal.project_runtime import check_deliveries, pack
-from kernal.store import Store
+from kernal.workflow import BLOB
+from tests.test_graph_assessment import CaseFixture
 
 
-class EvidenceContractTests(unittest.TestCase):
-    def setUp(self):
-        directory = TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.store = Store(Path(directory.name))
-        self.addCleanup(self.store.close)
-        self.source = self.store.blob(b"def check(values, parameters):\n    return True\n")
-        self.raw = self.store.put({"observed": 3})
-        self.reference = self.store.put({"expected": 3})
-        self.output = pack(self.store, 3, "result")
-        self.inputs = {
-            "training": {
-                "type": "data",
-                "encoding": "json",
-                "blob_ref": self.raw,
-                "acquisition_id": "run-a",
-                "partition": "development",
-            },
-            "unused": {
-                "type": "data",
-                "encoding": "json",
-                "blob_ref": self.reference,
-                "acquisition_id": "run-b",
-            },
-        }
-        self.check = {
-            "id": "agreement",
-            "output": "result",
-            "source_ref": self.source,
-            "holdout_refs": [self.reference],
-            "holdout_origins": {self.reference: {"acquisition_id": "run-b"}},
-        }
+class EvidenceContractTests(CaseFixture, unittest.TestCase):
+    def test_same_source_or_shared_oracle_helper_cannot_qualify(self):
+        self.replace("checker", "source", NamedNode(BLOB + self.target_ref))
+        self.assertEqual(self.result()["code"], "same_source")
+        self.source("checker", b"def compare(values, p):\n    return True")
+        self.turtle(
+            f':checker n:module :helper . :helper n:name "helper" ; '
+            f"n:source <{BLOB + self.target_ref}> ."
+        )
+        self.assertEqual(self.result()["code"], "same_source")
 
-    def assess(self):
-        manifest = {"outputs": ["result"], "checks": [self.check], "materials": self.inputs}
-        route = {
-            "route_ref": self.store.put("route"),
-            "parameters": {},
-            "bindings": {"$goal/0": ["calc", "value"], "calc/data": ["material", "training"]},
-        }
-        return check_deliveries(
-            self.store, manifest, route, {"result": self.output}, set(), set(), phase="final"
-        )[0]
+    def test_formatted_copy_or_shared_acquisition_is_not_independent(self):
+        self.source("reference", b"3.000\n")
+        self.assertEqual(self.result()["code"], "shared_reference")
+        self.source("reference", b'{"expected":6}')
+        self.turtle(':input n:acquisitionId "one" . :reference n:acquisitionId "one" .')
+        self.assertEqual(self.result()["code"], "shared_reference")
 
-    def test_independence_traces_inputs_and_declared_ancestors(self):
-        self.assertEqual(self.assess()["verdict"], "supported")
-        self.inputs["training"]["derived_from"] = ["unused"]
-        judgment = self.assess()
-        self.assertEqual(judgment["verdict"], "unknown")
-        self.assertFalse(judgment["held_out"])
-        self.assertEqual(set(judgment["material_refs"]), {"training", "unused"})
-        self.inputs["training"].pop("derived_from")
-        self.inputs["training"]["blob_ref"] = self.store.blob(b'{ "expected" : 3.000 }')
-        self.assertEqual(self.assess()["verdict"], "unknown")
+    def test_lineage_of_fixed_inputs_and_references_is_checked(self):
+        self.turtle(":input <http://www.w3.org/ns/prov#wasDerivedFrom> :reference .")
+        result = self.result()
+        self.assertFalse(result["positive"])
+        self.assertEqual(result["code"], "shared_reference")
 
-    def test_unknown_lineage_and_prespecified_partitions_expose_premises(self):
-        self.inputs["training"].pop("acquisition_id")
-        self.assertEqual(self.assess()["verdict"], "conditional")
-        self.inputs["training"]["acquisition_id"] = "run-b"
-        self.assertEqual(self.assess()["verdict"], "unknown")
-        self.check["independence"] = "declared_partition"
-        self.check["holdout_origins"][self.reference]["partition"] = "evaluation"
-        judgment = self.assess()
-        self.assertEqual(judgment["verdict"], "conditional")
-        self.assertFalse(accepted(judgment, {"agreement": self.check}))
-        self.check["accept_conditional"] = True
-        self.assertTrue(accepted(judgment, {"agreement": self.check}))
+    def test_independence_uses_actual_target_execution_sources_only(self):
+        self.turtle(f":irrelevant a n:Bound ; n:source <{BLOB + self.target_ref}> .")
+        self.replace("claim", "evidenceKind", Literal("simulation"))
+        self.replace("criterion", "evidenceKind", Literal("simulation"))
+        result = self.result()
+        self.assertEqual((result["positive"], result["evidence_kind"]), (True, ["simulation"]))
 
-    def test_newline_and_acquisition_both_identify_consumed_observations(self):
-        formatted = self.store.blob(b'{ "expected": 3.0 }\n')
-        self.check["holdout_origins"][formatted] = {"acquisition_id": "misnamed"}
-        keys = holdout_identities(self.store, self.check, self.reference)
-        self.assertEqual(keys[0], holdout_identities(self.store, self.check, formatted)[0])
-        changed = self.store.put({"expected": 3, "operator": "new header"})
-        self.check["holdout_origins"][changed] = {"acquisition_id": "run-b"}
-        self.assertEqual(keys[1], holdout_identities(self.store, self.check, changed)[1])
+    def test_unresolved_acquisition_and_declared_partition_remain_conditional(self):
+        self.turtle(':reference n:acquisitionId "one" .')
+        self.assertEqual(self.result()["verdict"], "conditional")
+        self.turtle(
+            ':input n:acquisitionId "one" ; n:partition "training" . '
+            ':reference n:partition "holdout" . :case n:independence "declared_partition" .'
+        )
+        result = self.result()
+        self.assertEqual((result["verdict"], result["positive"]), ("conditional", False))
+        self.replace("input", "partition", Literal("holdout"))
+        self.assertEqual(self.result()["verdict"], "unknown")
+
+    def test_each_claim_is_endorsed_with_its_own_evidence_kind(self):
+        from kernal.workflow import n
+        from tests.test_graph_assessment import ex
+
+        self.turtle(
+            ":goal n:acceptance :second . :second n:checker :separate ; "
+            'n:minGrade 2 ; n:evidenceKind "simulation" . '
+            ':separate n:function "check" ; n:evidenceKind "simulation" .'
+        )
+        self.source("separate", b'def check(values, p):\n    return values["y"] == 6')
+        result = self.result()
+        self.assertTrue(result["positive"])
+        graph = NamedNode(result["assessment_graph"])
+        actual = {}
+        for j in result["claim_judgments"]:
+            node = NamedNode(j)
+            (claim,) = self.db.quads_for_pattern(node, n("claim"), None, graph)
+            (kind,) = self.db.quads_for_pattern(node, n("evidenceKind"), None, graph)
+            actual[claim.object] = kind.object.value
+        self.assertEqual(actual, {ex("claim"): "test", ex("second"): "simulation"})

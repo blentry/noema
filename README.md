@@ -1,64 +1,36 @@
 # Noema 本地研发内核
 
-把想交付的结果、手头的材料和验收条件写进一个项目目录。Noema 从个人库和项目源码里找能产出这些结果的步骤，尝试接线与参数，并保存每条结论的依据。缺少能力时，它会指出哪个输入需要补齐。你或外部 AI 可以交一份本机代码，接着同一次任务做下去。
+给 Noema 一份结构化目标，说明要得到什么、手头有什么、怎样算通过。Noema 查找有相应输入、输出和适用条件的组件，生成研发路线，并在本机执行。遇到需要人或外部 AI 判断的问题，路线可以暂停，等答复后继续。一个组件既能执行计算，也能调用其他组件，组成可复用的研发流程。
 
-例如，冷链记录器把摄氏度与开尔文统一起来，再把设备 tick 换成 UTC 秒。给定的记录能证明第 20 秒当时已越温，中间缺少三次采样，连续越温 45 秒仍然未知。为下一趟运输选择采样周期则有另一套验收条件，包括时钟最慢速度、丢包、报警延迟和成本。[完整题面与留出评测](examples/cold-chain/README.md)
+例如，两个模型都需要温度。一个接受摄氏温度点，另一个接受温差。Noema 可以通过共同术语找到两者，再用端口的单位、温标角色、对象和字段决定能否接线。一次仿真得到的结果、执行仿真的过程和对结果的判断各有自己的记录。[组件库](library/README.md) · [术语](CONTEXT.md)
 
-## 第一次运行
+## 从本机试用
 
-从仓库根目录使用 Python 3.12，安装依赖并运行冷链项目。验收程序为 CLI 和 MCP 各复制一份项目，完成补件、恢复、检查和普通 Python 对照。它会打印含完整报告的本机路径。
+从仓库根目录安装锁定的 Python 3.12 环境。OWL 分类需要本机 Java 17。依赖安装好后，组件、语义模块和检查所需的数据均可从本机读取。以下命令检索组件并生成路线，默认工作区在 `.kernal/`。
 
-```sh
+```bash
 uv sync --locked
-uv run python scripts/accept_projects.py --transport both
+uv run kernal discover <<<'{"output":"urn:noema:type:nonlinear_fit_report"}'
+uv run kernal publish <<<'{"kind":"goal","file":"examples/science/misra1a.goal.json"}'
+goal=$(python3 -c 'import json; print(json.load(open("examples/science/misra1a.goal.json"))["@id"])')
+uv run kernal plan <<<"{\"goal\":\"$goal\"}"
 ```
 
-在 `project.json` 中声明目标产物、材料、候选步骤、参数、判据和预算。材料和本地源码按相对项目目录的路径引用。同一探头的对象和单位可以在 `ports` 中只写一次。步骤既能调用本地函数，也能按接口查找库中组件，或直接引用组件 ID。
+`plan` 的结果给出候选、匹配依据和缺口。可执行的方案返回 `ready` 和 `plan_graph`。如有多个可选方案，使用同一目标和返回的候选 IRI 再次调用 `plan`，将该 IRI 放在 `choice`。调用 `run` 时提供计划 IRI 和本次执行的 IRI；之后可以通过 `inspect` 导出执行图。[从编写目标到得到判断的完整示例](docs/architecture/08-protocol-api.md)
 
-首次打开工作区会登记内置组件。用 `plan` 预览冷链项目的断采检测缺口，用 `discover` 列出已发布的组件。
+## 数据和本体
 
-```sh
-echo '{"payload":{"project":"examples/cold-chain"}}' | uv run kernal --workspace /tmp/noema-demo plan
-echo '{"mode":"list","payload":{}}' | uv run kernal --workspace /tmp/noema-demo discover
+工作区的 `dataset/` 保存 Oxigraph RDF 数据集。知识版本、目标、计划、执行与判断可以用稳定的 IRI 关联。JSON-LD 1.1 是知识的交换格式。Noema 对 RDF 做 RDFC-1.0 规范化，再计算 SHA-256。源码、参考文件和仿真产物按原始字节摘要保存在 `objects/`。同一 IRI 的已发表图具有固定内容。
+
+BFO 描述过程、物体和性质等共同概念。IAO 表达模型、规格和信息内容，IOF Core 提供工程术语，PROV-O 串起来源，QUDT 与 UCUM 提供量和单位。SHACL 检查提交的结构。HermiT 对指定图的 OWL 公理作分类和一致性检查，并保留这次判断的范围、来源和证据。[本体锁与许可](src/kernal/datasets/ontology/README.md) · [工程架构](docs/architecture/README.md)
+
+CLI 与本地 MCP 服务共用同一个入口。启动服务可使用 `uv run kernal-mcp --workspace /path/to/workspace`。SysML 2.0 / KerML 1.0 的 JSON 元素记录可以通过 `import-model` 导入，返回逐项的未映射内容与未解析引用。
+
+## 验证
+
+```bash
+uv run python scripts/test.py unit
+uv run python scripts/verify_distribution.py
 ```
 
-使用 `--input request.json` 时，请求中项目目录的相对路径从该请求文件所在目录起算。省略 `--workspace` 时使用当前目录的 `.kernal/`。用 `uv run kernal-mcp --workspace /tmp/noema-demo` 启动同一套工具的 MCP stdio 服务。
-
-## 从项目到结果
-
-| 动作 | 用途 |
-|---|---|
-| `plan`、`run` | 预览路线和缺口，或启动一次项目执行并取得 `project_ref` |
-| `submit`、`resume` | 补交具名材料、步骤或检查并写回工程目录，继续同一次执行，必要时增加预算 |
-| `inspect` | 用 `projection=project` 查看已尝试的路线、产物、剩余预算与逐项判断，用 `artifact` 读取产物字节 |
-| `discover` | 用 `waiting` 找回待处理任务，用 `list` 或 `search` 浏览、分页或按产物查组件 |
-| `register` | 发布可复用定义和工程包，检验包内组件资格 |
-
-写请求使用 `request_key`，格式为 `sha256:` 加 64 位十六进制。同一请求重试沿用原键，每个新操作使用新键。登记到库中的版本供以后的项目发现。局部步骤可以先在本项目中使用。科研结论按产物记录，`conditional` 带所需前提，`unknown` 给出还需补什么证据。[项目清单](src/kernal/schemas/project.schema.json) · [操作与输入输出](docs/architecture/08-protocol-api.md) · [组件作者入口](library/README.md)
-
-## 验收与证据
-
-| 目的 | 命令 |
-|---|---|
-| 快速检查协议、数值运算和适用域 | `uv run python scripts/test.py fast` |
-| 内核回归以及 CLI、MCP 的端到端使用 | `uv run python scripts/test.py core` |
-| 工程领域的项目验收、工具自检和跨项目复用 | `uv run --group lab python scripts/test.py engineering` |
-| 代码检查和模块依赖检查 | `uv run ruff check .` 和 `uv run lint-imports` |
-| 从仓库外安装 wheel、运行 CLI 与 MCP，再从源码发行包自检工作台 | `uv run python scripts/verify_distribution.py` |
-
-工程测试和发行物检查需要下节的本机工具与资料。单独运行 `uv run --group lab python scripts/accept_library_projects.py` 可从全库翻页发现组件，核对数学、标定、数值复现、控制、水浴和电子秤项目的独立参考。测试入口会列出缺失条件，并把跳过必需用例视为未完成。
-
-验收脚本通过 CLI 和 MCP 分别从空库运行倒立摆、巡线小车和 NIST Misra1a。它在两个项目中核对共享组件的版本，提交标定后继续运行，并检查反转传感方向时能否检出失败。控制仿真说明模型在给定初值和参数下的行为。Misra1a 检查指定数据集的数值复现。实物性能需要测量证据。[示例目标和材料](examples/science/) · [架构](docs/architecture/README.md) · [工程实验与调研原件](docs/research/2026-11-23-noema-capability-library-architecture/evidence/README.md)
-
-## 纯软件工程工作台
-
-从源码仓库或解压的源码发行包根目录运行以下命令。`install` 准备 WSL 工具和锁定的 Python 环境，`fetch` 下载带摘要的参考数据。`doctor` 核对已知答案，`run` 通过 CLI 和 MCP 执行水浴、电子秤、材料交接、反例和组件复用场景。每次验收的报告、调用记录与工作区都放在 `.workbench-runs/` 的独立目录，也可用 `--output` 指定路径。
-
-```sh
-python3 scripts/setup-workbench.py install
-python3 scripts/setup-workbench.py fetch
-python3 scripts/setup-workbench.py doctor
-python3 scripts/setup-workbench.py run --transport both
-```
-
-工作台的场景、软件位置和报告结构见[运行指南](workbench/README.md)。题库来源、许可与独立判分方式见 [workbench/benchmarks](workbench/benchmarks/README.md)。两份留出任务附独立评分器，真实 AI 盲测等待实际调用记录。[盲测任务包](workbench/blind/v1/README.md)
+工程工作台的材料、独立判据和运行说明见[工作台](workbench/README.md)。
