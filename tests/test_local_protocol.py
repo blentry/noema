@@ -5,10 +5,24 @@ import json
 import subprocess
 import sys
 
+from kernal.graph_workspace import REGISTRY
+from kernal.ontology import modules
 from tests.vocabulary_fixtures import BASE, ProtocolCase, component, document
 
 
 class LocalProtocolTests(ProtocolCase):
+    def test_new_workspace_has_only_pinned_ontologies_until_explicit_publication(self):
+        pinned = sorted(module["graph"] for module in modules())
+        self.assertEqual(self.result("inspect")["graphs"], pinned)
+        self.assertEqual(self.result("discover")["candidates"], [])
+        self.assertFalse((self.workspace / "objects").exists())
+        published = self.publish(component("probe"))
+        (card,) = self.result("discover")["candidates"]
+        self.assertEqual(card["graph"], published["graph"])
+        self.assertEqual(
+            self.result("inspect")["graphs"], sorted([*pinned, REGISTRY.value, published["graph"]])
+        )
+
     def test_preview_republish_and_collision_are_atomic(self):
         first = component("probe")
         preview = self.publish(first, preview=True)
@@ -37,6 +51,123 @@ class LocalProtocolTests(ProtocolCase):
                 self.assertEqual(reply["error"]["code"], "invalid_request", reply)
                 self.assertNotIn(graph, self.result("inspect")["graphs"])
         self.assertEqual(self.result("discover", output=BASE + "Never")["candidates"], [])
+
+    def test_publication_compares_complete_contracts_before_publication(self):
+        original = self.publish(
+            component(
+                "original",
+                provides=":Report, :Audit",
+                properties='''
+                    :original n:requires :Capture ; n:inputPort :original-in ;
+                        n:outputPort :original-out .
+                    :original-in a n:Port ; n:portName "capture" ; n:concept :Capture ;
+                        n:encoding "application/json" .
+                    :original-out a n:Port ; n:portName "reading" ; n:concept :Report ;
+                        n:unitCode "K" ; n:role "point" ; n:subjectInstance :probe ;
+                        n:field [ n:pointer "/value" ; n:valueType "number" ; n:min 0 ; n:max 100 ] .
+                ''',
+            )
+        )
+        proposal = component(
+            "replacement",
+            provides=":Report, :Audit",
+            properties='''
+                :replacement n:requires :Capture ; n:inputPort :replacement-in ;
+                    n:outputPort :replacement-out .
+                :replacement-in a n:Port ; n:portName "capture" ; n:concept :Capture ;
+                    n:encoding "application/json" .
+                :replacement-out a n:Port ; n:portName "reading" ; n:concept :Report ;
+                    n:unitCode "K" ; n:role "point" ; n:subjectInstance :probe ;
+                    n:field [ n:pointer "/value" ; n:valueType "number" ; n:min 0 ; n:max 100 ] .
+            ''',
+        )
+        preview = self.publish(proposal, preview=True)
+        (card,) = preview["reuse_candidates"]
+        self.assertEqual(card["contract"], [BASE + "original-contract"])
+        (comparison,) = card["contract_relations"]
+        self.assertEqual(comparison["proposal"], BASE + "replacement")
+        self.assertEqual(comparison["status"], "coverage")
+        self.assertTrue(comparison["inputs"])
+        self.assertTrue(comparison["outputs"])
+        self.assertEqual(len(comparison["scope"]), 1)
+        for direction in ("inputs", "outputs", "scope"):
+            self.assertTrue(all(item["status"] == "coverage" for item in comparison[direction]))
+        output = next(item for item in comparison["outputs"] if "facets" in item)
+        self.assertEqual(output["candidate"]["graph"], original["graph"])
+        self.assertEqual(output["proposal"]["graph"], preview["graph"])
+        self.assertEqual({w["requested"] for w in card["witnesses"]}, {BASE + "Report", BASE + "Audit"})
+        self.assertNotIn(preview["graph"], self.result("inspect")["graphs"])
+
+    def test_publication_marks_facet_conflicts_as_contract_differences(self):
+        self.publish(
+            component(
+                "point-meter",
+                properties='''
+                    :point-meter n:outputPort [ a n:Port ; n:portName "reading" ;
+                        n:concept :Report ; n:unitCode "K" ; n:role "point" ] .
+                ''',
+            )
+        )
+        proposal = component(
+            "difference-meter",
+            properties='''
+                :difference-meter n:outputPort [ a n:Port ; n:portName "reading" ;
+                    n:concept :Report ; n:unitCode "K" ; n:role "difference" ] .
+            ''',
+        )
+        (card,) = self.publish(proposal, preview=True)["reuse_candidates"]
+        (comparison,) = card["contract_relations"]
+        self.assertEqual(comparison["status"], "difference")
+        (output,) = [item for item in comparison["outputs"] if "facets" in item]
+        self.assertEqual(output["concept"]["status"], "coverage")
+        self.assertEqual(output["facets"]["status"], "difference")
+        self.assertIn("role", output["facets"]["reason"])
+
+    def test_publication_compares_inputs_contravariantly_with_ontology_witness(self):
+        ontology_graph = BASE + "input-hierarchy"
+        self.publish(
+            document(
+                ontology_graph,
+                ":terms a owl:Ontology . :Child a owl:Class ; rdfs:subClassOf :Parent .",
+            ),
+            "ontology",
+        )
+        self.publish(
+            component(
+                "parent-input",
+                properties='''
+                    :parent-input n:requires :Parent ;
+                        n:inputPort [ a n:Port ; n:portName "capture" ; n:concept :Parent ] .
+                ''',
+            )
+        )
+        proposal = component(
+            "child-input",
+            properties='''
+                :child-input n:requires :Child ;
+                    n:inputPort [ a n:Port ; n:portName "capture" ; n:concept :Child ] .
+            ''',
+        )
+        (card,) = self.publish(proposal, preview=True)["reuse_candidates"]
+        (comparison,) = card["contract_relations"]
+        self.assertEqual(comparison["inputs"][0]["status"], "coverage")
+        self.assertEqual(comparison["inputs"][0]["witness"]["path"][0][-1], ontology_graph)
+        port = next(item for item in comparison["inputs"] if "facets" in item)
+        self.assertEqual(port["status"], "coverage")
+        self.assertEqual(port["concept"]["witness"]["path"][0][-1], ontology_graph)
+
+    def test_publication_keeps_unrelated_scope_as_unknown(self):
+        self.publish(component("bench-meter"))
+        proposal = component(
+            "remote-meter",
+            properties=":remote-meter n:scope :remote-lab .",
+        )
+        (card,) = self.publish(proposal, preview=True)["reuse_candidates"]
+        (comparison,) = card["contract_relations"]
+        self.assertEqual(comparison["status"], "unknown")
+        scopes = {item["proposal"]: item["status"] for item in comparison["scope"]}
+        self.assertEqual(scopes[BASE + "bench"], "coverage")
+        self.assertEqual(scopes[BASE + "remote-lab"], "unknown")
 
     def test_cli_file_paths_resolve_against_the_request_directory(self):
         directory = self.base / "experiment"

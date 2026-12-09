@@ -34,7 +34,7 @@ class ProjectPortTests(ProtocolCase):
             n:next :end . :end a n:Final .""",
             )
         )
-        ready = self.result("plan", goal=self.goal())
+        ready = self.checked(goal=self.goal())
         self.assertEqual(ready["status"], "ready")
         self.assertTrue(
             self.ask(
@@ -72,7 +72,7 @@ class ProjectPortTests(ProtocolCase):
                         n:unitCode "{unit}" ] ]""",
                     name=label,
                 )
-                self.assertEqual(self.result("plan", goal=goal)["status"], status)
+                self.assertEqual(self.checked(goal=goal)["status"], status)
 
     def test_malformed_port_does_not_publish_half_a_component(self):
         doc = component(

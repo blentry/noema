@@ -66,7 +66,7 @@ REASONER_VERSION = f"HermiT {_HERMIT_VERSION} (Owlready2 {_DIST.version})"
 def _engine_digest():
     # Owlready2 ships patched CLI/realization classes ahead of the original JAR.
     digest = sha256(
-        f"noema.hermit-class-types/2\0{REASONER_VERSION}\0{version('pyoxigraph')}".encode()
+        f"noema.hermit-class-types/3\0{REASONER_VERSION}\0{version('pyoxigraph')}".encode()
     )
     for path in [_JAR, *sorted(_HERMIT.rglob("*.class"))]:
         digest.update(str(path.relative_to(_HERMIT)).encode() + b"\0")
@@ -96,45 +96,28 @@ def _selected_graphs(graph_names):
 
 def _input(dataset, graphs):
     facts = Dataset()
-    documents = {}
-    imports = set()
     modules = {NamedNode(m["graph"]): m for m in ontology.modules()}
-    pinned = {
-        NamedNode(m[key]): graph
-        for graph, m in modules.items()
-        for key in ("ontology_iri", "version_iri")
-        if key in m
-    }
-    errors = []
+    index = ontology.ImportIndex(dataset, graphs)
+    errors = list(index.errors)
     for graph in graphs:
         if not dataset.contains_named_graph(graph):
             errors.append(("missing_graph", graph.value))
             continue
         if graph in modules:
             ontology.verify_graph(dataset, modules[graph])
-        headers = set()
-        versions = {}
         for q in dataset.quads_for_pattern(None, None, None, graph):
             facts.add(q)
             if q.predicate == OWL_IMPORTS:
-                imports.add(q.object)
-            elif q.predicate == _RDF_TYPE and q.object == ontology.OWL_ONTOLOGY:
-                headers.add(q.subject)
-            elif q.predicate == ontology.OWL_VERSION_IRI:
-                versions.setdefault(q.subject, set()).add(q.object)
-        for header in headers:
-            version_iris = versions.get(header, set())
-            if len(version_iris) > 1 or any(not isinstance(v, NamedNode) for v in version_iris):
-                errors.append(("invalid_version", str(header)))
-            for iri in {header, *version_iris}:
-                if not isinstance(iri, NamedNode):
-                    continue
-                previous = documents.setdefault(iri, (graph, header))
-                if previous != (graph, header) or pinned.get(iri, graph) != graph:
-                    errors.append(("ambiguous_ontology", str(iri)))
-    missing = imports - documents.keys()
-    if missing:
-        errors.append(("unresolved_import", ", ".join(sorted(map(str, missing)))))
+                owners = index.resolve(q.object)
+                if not owners:
+                    errors.append(("unresolved_import", str(q.object)))
+                elif len(owners) > 1:
+                    errors.append(("ambiguous_ontology", f"{q.object}: {', '.join(owners)}"))
+    # Two different source documents with the same header/version cannot be
+    # merged into one OWL ontology even if no third graph imports that header.
+    for name, owners in index.owners.items():
+        if len(owners) > 1:
+            errors.append(("ambiguous_ontology", f"{name}: {', '.join(sorted(owners))}"))
     pins = [modules[g]["sha256"] for g in graphs if g in modules]
     return facts, pins, min(errors) if errors else None
 
@@ -193,9 +176,7 @@ def classify(store: Store, graph_names=(), timeout_seconds=DEFAULT_TIMEOUT_SECON
     graphs = _selected_graphs(graph_names)
     if hasattr(store, "dataset"):
         # The workspace entry point includes its installed semantic modules.
-        graphs = _selected_graphs(
-            [*graphs, *(m["graph"] for m in ontology.modules() if m["id"] != "noema-shapes")]
-        )
+        graphs = _selected_graphs(ontology.scope(store.dataset, graphs))
         store = store.dataset
     facts, pins, error = _input(store, graphs)
     facts.canonicalize(CanonicalizationAlgorithm.RDFC_1_0)

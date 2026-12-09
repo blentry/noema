@@ -18,13 +18,13 @@ def source_inventory(tree):
     """Expected archive paths and original bytes, independently of setuptools' file list."""
     wheel = {}
     sdist = {}
-    for directory in ("src/kernal", "library/kernal_library"):
-        package = tree / directory
-        for path in package.rglob("*"):
-            if path.is_file():
-                content = path.read_bytes()
-                wheel[path.relative_to(package.parent).as_posix()] = content
-                sdist[path.relative_to(tree).as_posix()] = content
+    package = tree / "src/kernal"
+    external_pilot = tree / "docs/research/2026-12-09-external-ai"
+    for path in package.rglob("*"):
+        if path.is_file():
+            content = path.read_bytes()
+            wheel[path.relative_to(package.parent).as_posix()] = content
+            sdist[path.relative_to(tree).as_posix()] = content
 
     for name in (
         "AGENTS.md",
@@ -33,19 +33,16 @@ def source_inventory(tree):
         "README.md",
         "pyproject.toml",
         "uv.lock",
-        "library/README.md",
     ):
         sdist[name] = (tree / name).read_bytes()
     for directory, patterns in {
         "scripts": ("*.py",),
-        "docs": ("**/*.md", "**/*.py", "**/*.json"),
-        "examples": ("**/*.md", "**/*.py", "**/*.json"),
-        "tests": ("**/*.py", "**/*.dat", "**/*.md"),
-        "workbench": ("**/*.md", "**/*.py", "**/*.json"),
+        "docs": ("**/*.md", "**/*.json"),
+        "tests": ("**/*.py",),
     }.items():
         for pattern in patterns:
             for path in (tree / directory).glob(pattern):
-                if path.is_file():
+                if path.is_file() and not path.is_relative_to(external_pilot):
                     sdist[path.relative_to(tree).as_posix()] = path.read_bytes()
     return sdist, wheel
 
@@ -83,7 +80,7 @@ def verify_archives(sdist_path, wheel_path, inventory, unpack_to):
         "requires.txt",
         "top_level.txt",
     }
-    metadata = {f"{name}.egg-info/{file}" for file in egg_files} | {"PKG-INFO", "setup.cfg"}
+    metadata = {f"src/{name}.egg-info/{file}" for file in egg_files} | {"PKG-INFO", "setup.cfg"}
     with tarfile.open(sdist_path) as archive:
         names = []
         for member in archive:
@@ -154,14 +151,24 @@ def main():
         )
         env = os.environ.copy()
         env.pop("PYTHONPATH", None)
-        # Run with only the released interpreter, installed package and unpacked
-        # client scripts. The smoke discovers a default graph and reads its source blob.
+        # The installed client and its CLI/MCP children inherit a fresh Linux
+        # network namespace. Only build and dependency installation use the host network.
         subprocess.run(
-            [python, "-I", source / "scripts/acceptance.py", "--bin-dir", python.parent],
+            [
+                "unshare",
+                "-Urn",
+                "--",
+                python,
+                "-I",
+                source / "scripts/acceptance.py",
+                "--bin-dir",
+                python.parent,
+            ],
             cwd=directory,
             env=env,
             check=True,
         )
+        print("Installed CLI and MCP acceptance passed in an isolated network namespace.")
 
 
 if __name__ == "__main__":

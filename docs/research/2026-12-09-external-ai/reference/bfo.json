@@ -1,0 +1,66 @@
+{
+  "publication": {
+    "source": "urn:noema-study:source:01",
+    "iri": "http://purl.obolibrary.org/obo/IAO_0000311",
+    "parents": [
+      "http://purl.obolibrary.org/obo/IAO_0000310"
+    ]
+  },
+  "measurement datum": {
+    "source": "urn:noema-study:source:02",
+    "iri": "http://purl.obolibrary.org/obo/IAO_0000109",
+    "parents": [
+      "http://purl.obolibrary.org/obo/IAO_0000027"
+    ]
+  },
+  "information content entity": {
+    "source": "urn:noema-study:source:03",
+    "iri": "http://purl.obolibrary.org/obo/IAO_0000030",
+    "parents": [
+      "http://purl.obolibrary.org/obo/BFO_0000031"
+    ]
+  },
+  "journal article": {
+    "source": "urn:noema-study:source:04",
+    "iri": "http://purl.obolibrary.org/obo/IAO_0000013",
+    "parents": [
+      "http://purl.obolibrary.org/obo/IAO_0000088",
+      "http://purl.obolibrary.org/obo/IAO_0000311"
+    ]
+  },
+  "information carrier": {
+    "source": "urn:noema-study:source:05",
+    "iri": "http://purl.obolibrary.org/obo/IAO_0000015",
+    "parents": [
+      "http://purl.obolibrary.org/obo/BFO_0000019"
+    ]
+  },
+  "document": {
+    "source": "urn:noema-study:source:06",
+    "iri": "http://purl.obolibrary.org/obo/IAO_0000310",
+    "parents": [
+      "http://purl.obolibrary.org/obo/IAO_0000030"
+    ]
+  },
+  "report": {
+    "source": "urn:noema-study:source:07",
+    "iri": "http://purl.obolibrary.org/obo/IAO_0000088",
+    "parents": [
+      "http://purl.obolibrary.org/obo/IAO_0000310"
+    ]
+  },
+  "data item": {
+    "source": "urn:noema-study:source:08",
+    "iri": "http://purl.obolibrary.org/obo/IAO_0000027",
+    "parents": [
+      "http://purl.obolibrary.org/obo/IAO_0000030"
+    ]
+  },
+  "data set": {
+    "source": "urn:noema-study:source:09",
+    "iri": "http://purl.obolibrary.org/obo/IAO_0000100",
+    "parents": [
+      "http://purl.obolibrary.org/obo/IAO_0000027"
+    ]
+  }
+}

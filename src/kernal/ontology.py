@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from functools import lru_cache
 from hashlib import sha256
 import json
@@ -68,6 +69,7 @@ def modules():
             {
                 key: list(entry[key]) if key == "imports" else entry[key]
                 for key in (
+                    "role",
                     "id",
                     "version",
                     "sha256",
@@ -106,6 +108,92 @@ def import_closure(graph_names):
             if target not in aliases:
                 raise RuntimeError(f"Unpinned OWL import {target} in {graph}")
             pending.append(aliases[target])
+    return sorted(closure)
+
+
+def _names(values):
+    if isinstance(values, (str, NamedNode)):
+        values = [values]
+    return {value.value if isinstance(value, NamedNode) else NamedNode(value).value for value in values}
+
+
+def _source_names(dataset):
+    from .graph_workspace import KIND, KINDS, REGISTRY
+
+    return {entry["graph"] for entry in _entries() if entry.get("role") != "validation"} | {
+        q.subject.value for q in dataset.quads_for_pattern(None, KIND, None, REGISTRY)
+        if q.object.value in KINDS
+    }
+
+
+class ImportIndex:
+    """Resolve OWL imports against source documents, including exact graph names.
+
+    An empty result means unresolved. More than one owner means ambiguous.
+    Premise copies and inference results are never implicit source documents.
+    """
+
+    def __init__(self, dataset, graph_iris=None):
+        names = _source_names(dataset) if graph_iris is None else _names(graph_iris)
+        self.owners = defaultdict(set)
+        self.errors = []
+        pinned = {entry[key]: entry["graph"] for entry in _entries()
+                  for key in ("ontology_iri", "version_iri") if key in entry}
+        for name in sorted(names):
+            graph = NamedNode(name)
+            if not dataset.contains_named_graph(graph):
+                continue
+            self.owners[name].add(name)
+            for q in dataset.quads_for_pattern(None, _RDF_TYPE, OWL_ONTOLOGY, graph):
+                header = q.subject
+                versions = {v.object for v in dataset.quads_for_pattern(header, OWL_VERSION_IRI, None, graph)}
+                if len(versions) > 1 or any(not isinstance(v, NamedNode) for v in versions):
+                    self.errors.append(("invalid_version", str(header)))
+                for alias in {header, *versions}:
+                    if isinstance(alias, NamedNode):
+                        self.owners[alias.value].add(name)
+                        if pinned.get(alias.value, name) != name:
+                            self.errors.append(("ambiguous_ontology", alias.value))
+
+    def resolve(self, target):
+        if not isinstance(target, (str, NamedNode)):
+            return ()
+        key = target.value if isinstance(target, NamedNode) else target
+        return tuple(sorted(self.owners.get(key, ())))
+
+
+def scope(dataset, graph_iris, extensions=()):
+    """Select source graphs for one semantic check. Keep unresolved pins observable.
+
+    Caller-supplied fact graphs (including model facts) and explicit domain
+    graphs are roots. Both usesGraph and componentGraph identify exact revisions.
+    OWL document IRIs are resolved locally. All competing owners of an ambiguous
+    import enter the scope so classify can record the ambiguity.
+    """
+    selected = _names(graph_iris) | _names(extensions)
+    base = {entry["graph"] for entry in _entries() if entry.get("role") == "base"}
+    index = ImportIndex(dataset, _source_names(dataset) | selected)
+    pending = list(selected | base)
+    closure = set()
+    pins = (NamedNode("https://w3id.org/noema/usesGraph"), NamedNode("https://w3id.org/noema/componentGraph"))
+    while pending:
+        name = pending.pop()
+        if name in closure:
+            continue
+        closure.add(name)
+        graph = NamedNode(name)
+        for pred in pins:
+            pending.extend(q.object.value for q in dataset.quads_for_pattern(None, pred, None, graph)
+                           if isinstance(q.object, NamedNode))
+        for q in dataset.quads_for_pattern(None, OWL_IMPORTS, None, graph):
+            pending.extend(index.resolve(q.object))
+        for q in dataset.quads_for_pattern(None, _RDF_TYPE, OWL_ONTOLOGY, graph):
+            pending.extend(index.resolve(q.subject))
+            pending.extend(
+                owner
+                for version in dataset.quads_for_pattern(q.subject, OWL_VERSION_IRI, None, graph)
+                for owner in index.resolve(version.object)
+            )
     return sorted(closure)
 
 

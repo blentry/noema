@@ -1,0 +1,64 @@
+{
+  "terms": [
+    {
+      "num": "1",
+      "label": "publication",
+      "definition": "A document that is the output of a publishing process.",
+      "source": "urn:noema-study:source:01"
+    },
+    {
+      "num": "2",
+      "label": "measurement datum",
+      "definition": "A measurement datum is an information content entity that is a recording of the output of a measurement such as produced by a device.",
+      "source": "urn:noema-study:source:02"
+    },
+    {
+      "num": "3",
+      "label": "information content entity",
+      "definition": "A generically dependent continuant that is about some thing.",
+      "source": "urn:noema-study:source:03"
+    },
+    {
+      "num": "4",
+      "label": "journal article",
+      "definition": "A report that is published in a journal.",
+      "source": "urn:noema-study:source:04"
+    },
+    {
+      "num": "5",
+      "label": "information carrier",
+      "definition": "A quality of an information bearer that imparts the information content",
+      "source": "urn:noema-study:source:05"
+    },
+    {
+      "num": "6",
+      "label": "document",
+      "definition": "A collection of information content entities intended to be understood together as a whole",
+      "source": "urn:noema-study:source:06"
+    },
+    {
+      "num": "7",
+      "label": "report",
+      "definition": "A document assembled by an author for the purpose of providing information for the audience. A report is the output of a documenting process and has the objective to be consumed by a specific audience. Topic of the report is on something that has completed. A report is not a single figure. Examples of reports are journal article, patent application, grant progress report, case report (not patient record).",
+      "source": "urn:noema-study:source:07"
+    },
+    {
+      "num": "8",
+      "label": "data item",
+      "definition": "An information content entity that is intended to be a truthful statement about something (modulo, e.g., measurement precision or other systematic errors) and is constructed/acquired by a method which reliably tends to produce (approximately) truthful statements.",
+      "source": "urn:noema-study:source:08"
+    },
+    {
+      "num": "9",
+      "label": "data set",
+      "definition": "A data item that is an aggregate of other data items of the same type that have something in common. Averages and distributions can be determined for data sets.",
+      "source": "urn:noema-study:source:09"
+    }
+  ],
+  "catalog": {
+    "publication": "http://purl.obolibrary.org/obo/IAO_0000311",
+    "document": "http://purl.obolibrary.org/obo/IAO_0000310",
+    "data item": "http://purl.obolibrary.org/obo/IAO_0000027"
+  },
+  "license": "https://creativecommons.org/licenses/by/4.0/"
+}

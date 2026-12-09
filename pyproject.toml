@@ -5,18 +5,16 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "kernal"
 version = "0.3.0"
-description = "Noema local Component library and execution engine"
+description = "Noema local knowledge planning and execution kernel"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "cvc5==1.4.2",
+    "cwltool==3.3.20261106131234",
     "jsonschema>=4.23,<5",
     "mcp>=1.12,<2",
     "owlready2==0.51",
     "pyoxigraph==0.5.13",
     "pyshacl[oxigraph]==0.40.2",
     "rdflib>=7.1,<8",
-    "scipy==1.18.1",
-    "sympy==1.14.0",
 ]
 
 [project.scripts]
@@ -24,7 +22,7 @@ kernal = "kernal.cli:main"
 kernal-mcp = "kernal.mcp_server:main"
 
 [tool.setuptools.packages.find]
-where = ["src", "library"]
+where = ["src"]
 namespaces = false
 include = ["kernal*"]
 
@@ -33,19 +31,14 @@ kernal = ["datasets/semantic/*", "datasets/ontology/*"]
 
 [dependency-groups]
 dev = ["ruff>=0.12,<1", "import-linter>=2,<3"]
-lab = [
-    "cadquery==2.8.0",
-    "coolprop==8.1.0",
-    "gmsh==4.15.2",
-]
 
 [tool.ruff]
 target-version = "py312"
 line-length = 100
-extend-exclude = [".workbench-runs", "docs/research"]
+extend-exclude = ["docs/research"]
 
 [tool.importlinter]
-root_packages = ["kernal", "kernal_library"]
+root_packages = ["kernal"]
 
 [[tool.importlinter.contracts]]
 name = "Vocabulary and planning do not invoke the application or execution"

@@ -8,9 +8,10 @@ import json
 
 from pyoxigraph import Dataset, Literal, NamedNode, Quad
 
-from . import material_values, route, scope_evidence, workflow
+from . import knowledge, material_values, ontology, scope_evidence, selected_call, verifiers, workflow
 from .scope_evidence import Facts, iri
-from .graph_workspace import KIND, REGISTRY, fingerprint
+from .graph_workspace import KIND, REGISTRY, fingerprint, published
+from .governance import unavailable_graphs
 from .workflow import BLOB, PROV, TYPE, USED, n
 
 DERIVED = NamedNode(PROV + "wasDerivedFrom")
@@ -45,7 +46,64 @@ def _digest(data):
     return "sha256:" + sha256(data).hexdigest()
 
 
-def _closure(db, case, allowed):
+def _published_ontology_graphs(db):
+    return {iri(name) for name in published(db, "ontology")}
+
+
+def _semantic_scope(db, roots, allowed, extensions, semantic_basis=None):
+    names = set(map(iri, ontology.scope(db, roots, extensions)))
+    present = {name for name in names if db.contains_named_graph(name)}
+    available = _published_ontology_graphs(db) | set(map(iri, extensions))
+    available.update(iri(entry["graph"]) for entry in ontology.modules())
+    semantic = set(present & (available | set(map(iri, allowed))))
+    signals = (
+        set(map(iri, extensions))
+        | (present & _published_ontology_graphs(db))
+        | ({iri(semantic_basis)} if semantic_basis is not None else set())
+    )
+    for graph in present:
+        if next(db.quads_for_pattern(None, ontology.OWL_IMPORTS, None, graph), None) is not None:
+            signals.add(graph)
+        if graph in allowed and next(
+            db.quads_for_pattern(None, TYPE, ontology.OWL_ONTOLOGY, graph), None
+        ) is not None:
+            signals.add(graph)
+    return names, semantic, bool(signals)
+
+
+def _semantic_basis(db, source_graphs, basis):
+    if basis is None:
+        return None, None
+    from .reasoning import classify
+
+    supplied = iri(basis)
+    result = classify(db, sorted(source_graphs))
+    if result["result_ref"] != supplied.value:
+        return {
+            **result,
+            "status": "unknown",
+            "reason": "semantic_basis_scope_mismatch",
+            "provided_basis": supplied.value,
+        }, None
+    reasoning = iri(result["reasoning_graph"]) if result["status"] == "consistent" else None
+    return result, reasoning
+
+
+def _classify_semantics(db, source_graphs, basis):
+    supplied, reasoning = _semantic_basis(db, source_graphs, basis)
+    if supplied is not None:
+        if supplied["status"] != "consistent":
+            return supplied, reasoning
+        if reasoning is None or not db.contains_named_graph(reasoning):
+            return {"status": "unknown", "reason": "missing_reasoning_graph"}, None
+        return supplied, reasoning
+    from .reasoning import classify
+
+    result = classify(db, sorted(source_graphs))
+    return result, iri(result["reasoning_graph"]) if result["status"] == "consistent" else None
+
+
+def _closure(db, case, allowed, extensions, semantic_basis=None):
     owners = {
         q.graph_name
         for q in db.quads_for_pattern(case, TYPE, n("QualificationCase"), None)
@@ -54,20 +112,48 @@ def _closure(db, case, allowed):
     if len(owners) != 1:
         raise ValueError("Select exactly one graph defining the qualification case")
     owner = owners.pop()
-    pending = {owner, *Facts(db, [owner]).values(case, "usesGraph")}
+    declaration = Facts(db, [owner])
+    roots = {
+        owner,
+        *declaration.values(case, "componentGraph"),
+        *declaration.values(case, "implementationGraph"),
+        *declaration.values(case, "usesGraph"),
+    }
+    names, semantic, needs_classification = _semantic_scope(
+        db, roots, allowed, extensions, semantic_basis
+    )
+    base = set(map(iri, ontology.scope(db, ())))
+    available = _published_ontology_graphs(db) | set(map(iri, extensions)) | base
+    inactive = unavailable_graphs(db)
     pins = set()
-    while pending:
-        graph = pending.pop()
-        if graph in pins:
+    index = ontology.ImportIndex(db, set(map(iri, names)) | allowed | extensions)
+    for name in names:
+        graph = iri(name)
+        if name in inactive:
+            raise ValueError(f"Unavailable pinned case dependency {graph}")
+        if graph in base - roots - extensions and not db.contains_named_graph(graph):
+            # A standalone in-memory Store may contain only application graphs.
             continue
-        if graph not in allowed or not db.contains_named_graph(graph):
+        if not db.contains_named_graph(graph) or graph not in allowed | available:
             raise ValueError(f"Missing pinned case dependency {graph}")
+        for quad in db.quads_for_pattern(None, ontology.OWL_IMPORTS, None, graph):
+            owners = index.resolve(quad.object)
+            if len(owners) != 1:
+                # HermiT records unresolved or ambiguous imports as an unknown
+                # semantic result. Keep the case inspectable with no execution.
+                continue
+            if iri(owners[0]) not in names:
+                continue
+            if iri(owners[0]) not in allowed | available:
+                raise ValueError(f"Ontology import is outside the selected scope {owners[0]}")
         pins.add(graph)
-        facts = Facts(db, [graph])
-        pending.update(facts.values(graph, "usesGraph"))
-        for q in db.quads_for_pattern(None, TYPE, n("Component"), graph):
-            pending.update(facts.values(q.subject, "usesGraph"))
-    return pins
+    semantic_result = None
+    reasoning_graph = None
+    if needs_classification:
+        semantic_result, reasoning_graph = _classify_semantics(db, semantic, semantic_basis)
+        if semantic_result["status"] == "consistent" and reasoning_graph is not None:
+            pins.add(reasoning_graph)
+    return owner, pins, semantic_result, reasoning_graph
 
 
 def _read(facts, material, load):
@@ -84,16 +170,15 @@ def _read(facts, material, load):
 
 def _interface(case):
     f = case.f
-    graphs = {g: route._Facts(f.db, g) for g in case.pins}
-    types = route._Types(graphs.values())
+    graphs, types = case.graphs, case.types
 
     def port(node):
         origins = [facts for facts in graphs.values() if facts.values(node, n("concept"))]
         if len(origins) != 1:
             raise ValueError(f"Ambiguous port definition for {node}")
-        return route._read_port(origins[0], node)
+        return knowledge.read_port(origins[0], node)
 
-    required = f.indexed(case.component, "inputPort", "portName")
+    required = case.contract.indexed(case.component, "inputPort", "portName")
     if required.keys() != case.materials.keys():
         return "Fixed inputs and required ports differ"
     bindings = {}
@@ -106,7 +191,7 @@ def _interface(case):
             point = material_values.point_port(actual, target, case.raw[key])
         except (ValueError, IndexError, KeyError, TypeError, ArithmeticError) as exc:
             return f"{key}: {exc}"
-        mismatch = route._match_port(point, target, bindings)
+        mismatch = knowledge.match_port(point, target, bindings)
         if mismatch:
             return f"{key}: {mismatch}"
     for name, req in f.indexed(case.goal, "outputPort", "portName").items():
@@ -114,7 +199,7 @@ def _interface(case):
         actual_type, source = port(case.outputs[name])
         if types.path(actual_type, required_type) is None:
             return f"{name} requires {required_type}"
-        mismatch = route._match_port(route._bound_output(source, bindings), target, bindings)
+        mismatch = knowledge.match_port(knowledge.bound_output(source, bindings), target, bindings)
         if mismatch:
             return f"{name}: {mismatch}"
     return None
@@ -154,20 +239,42 @@ def _traceback(tb):
 
 
 class Case:
-    def __init__(self, db, case, allowed, load):
-        pins = _closure(db, case, allowed)
+    def __init__(self, db, case, allowed, load, extensions, semantic_basis=None):
+        owner, pins, semantic_result, reasoning_graph = _closure(
+            db, case, allowed, extensions, semantic_basis
+        )
         f = self.f = Facts(db, pins)
         self.case, self.pins = case, pins
-        self.component = f.one(case, "component")
-        owners = [
-            q.graph_name
-            for q in db.quads_for_pattern(self.component, TYPE, n("Component"), None)
-            if q.graph_name in pins
-        ]
-        if len(owners) != 1:
-            raise ValueError("Case must select one component revision")
-        self.component_graph = owners[0]
-        self.scope = f.one(case, "scope")
+        self.semantic_result = semantic_result
+        self.semantic_graph = reasoning_graph
+        declaration = Facts(db, [owner])
+        self.graphs = {g: knowledge.Facts(db, g) for g in pins}
+        self.types = knowledge.Types(self.graphs.values())
+        self.component = declaration.one(case, "component")
+        graph = declaration.one(case, "componentGraph", True)
+        if graph is None:
+            owners = [g for g, facts in self.graphs.items()
+                      if knowledge.component_membership(facts, self.component, self.types)]
+            if len(owners) != 1:
+                raise ValueError("Case must select one component revision")
+            graph = owners[0]
+        call = {"component": self.component.value, "graph": graph.value}
+        for prop, key in (("implementation", "implementation"), ("implementationGraph", "implementation_graph")):
+            value = declaration.one(case, prop, True)
+            if value is not None:
+                call[key] = value.value
+        self.call = selected_call.resolve(self.graphs, selected_call.call_spec(call), self.types)
+        self.component_graph = self.call.graph
+        self.contract = Facts(db, [self.component_graph])
+        self.implementation = self.call.implementation or self.component
+        self.implementation_graph = self.call.implementation_graph or self.component_graph
+        self.version = self.contract.one(self.component, "version")
+        self.implementation_version = Literal(self.call.implementation_version or self.version.value)
+        requested_version = declaration.one(case, "implementationVersion", True)
+        if requested_version not in (None, self.implementation_version):
+            raise ValueError("The case selects a different implementation version")
+        self.scope = declaration.one(case, "scope")
+        self.scope_version = f.one(self.scope, "version")
         self.scope_kind = scope_evidence.scope_kind(f, self.scope)
         self.certificate = f.one(case, "certificate", True)
         self.checked_certificate = None
@@ -180,8 +287,8 @@ class Case:
         self.axis = f.one(case, "axis").value
         if self.axis not in ("integration", "verification", "validation", "uncertainty"):
             raise ValueError("Unknown qualification axis")
-        self.version = f.one(self.component, "version")
-        if f.one(case, "version") != self.version or f.one(self.scope, "version") != self.version:
+        if (declaration.one(case, "version") != self.version or
+                declaration.one(case, "scopeVersion", True) not in (None, self.scope_version)):
             raise ValueError("Component, case and scope versions disagree")
         self.expect = f.one(case, "expectedOutcome").value
         self.rejection = tuple(f.one(case, p, True) for p in ("rejectionStage", "rejectionCode"))
@@ -200,7 +307,7 @@ class Case:
             self.materials[key] = m
         self.raw = {k: _read(f, m, load) for k, m in self.materials.items()}
         _read(f, self.oracle, load)
-        self.outputs = f.indexed(self.component, "outputPort", "portName")
+        self.outputs = self.contract.indexed(self.component, "outputPort", "portName")
         requested = f.indexed(self.goal, "outputPort", "portName")
         if not requested.keys() <= self.outputs.keys():
             raise ValueError("Goal requests an undeclared component output")
@@ -209,6 +316,12 @@ class Case:
         if any(type(g) is not int or g < 0 for g in grades):
             raise ValueError("Evidence grades must be nonnegative integers")
         self.min_grade = max(grades)
+        self.verifier = None
+        self.verifier_error = None
+        try:
+            self.verifier = verifiers.selected(declaration, case)
+        except ValueError as exc:
+            self.verifier_error = str(exc)
         self.measurement_basis = set()
         self.comparison = {}
         # Bind executions and judgments to graph contents even in an unpublished in-memory Store.
@@ -219,7 +332,9 @@ class Case:
                 for name in (
                     "assessment.py",
                     "material_values.py",
-                    "route.py",
+                    "knowledge.py",
+                    "selected_call.py",
+                    "verifiers/__init__.py",
                     "workflow.py",
                     "scope_evidence.py",
                 )
@@ -230,21 +345,32 @@ class Case:
                 case.value,
                 sorted((g.value, digest) for g, digest in self.digests.items()),
                 self.rules,
+                self.verifier,
+                self.verifier_error,
+                self.semantic_result,
             ]
         ).encode()
         self.base = "urn:noema:graph:assessment:" + sha256(key).hexdigest()
         self.plan = iri(self.base + "/plan")
         self.execution = iri(self.base + "/execution")
         self.verify = iri(self.base + "/oracle")
-        self.entry = f.one(self.component, "entry")
+        self.entry = self.call.entry
         self.target = f.one(case, "target")
         self.realization = f.one(case, "realization")
         if self.target.value not in {"realization", "package"}:
             raise ValueError("Unknown qualification target")
-        if n("Invoke") not in f.values(self.entry, TYPE):
-            declared = f.one(self.entry, "realization", True)
-            if declared is not None and declared != self.realization:
-                raise ValueError("Qualification names a different realization")
+        realization = Facts(db, self.call.pins)
+        declared = realization.values(self.entry, "realization") | Facts(
+            db, [self.implementation_graph]
+        ).values(self.implementation, "realization")
+        if (
+            not declared
+            and self.target == Literal("realization")
+            and self.realization != self.implementation
+        ):
+            raise ValueError("Qualification realization needs a declaration on its implementation")
+        if declared and declared != {self.realization}:
+            raise ValueError("Qualification names a different realization")
         self.sources = {f.one(self.checker, "source")}
         self.sources.update(f.one(m, "source") for m in f.values(self.checker, "module"))
 
@@ -276,8 +402,7 @@ class Case:
             add(plan, "usesGraph", g)
         invoke = child("invoke")
         add(invoke, TYPE, n("Invoke"))
-        add(invoke, "invokes", self.component)
-        add(invoke, "usesGraph", self.component_graph)
+        selected_call.bind_invoke(self.call, invoke, plan, add)
         chain = []
         for i, (name, m) in enumerate(sorted(self.materials.items())):
             step = child(f"input/{i}")
@@ -287,7 +412,7 @@ class Case:
         chain.append(invoke)
         for i, name in enumerate(sorted(self.outputs)):
             binding(invoke, "output", name, "output/" + name, i)
-        for required in f.values(self.component, "requiresCheck"):
+        for required in self.call.checks:
             add(plan, "requiresCheck", required)
         for i, claim in enumerate(self.claims):
             step = child(f"claim/{i}")
@@ -359,7 +484,7 @@ class Case:
     def source_overlap(self, program):
         for state in program.states.values():
             if state.kind == "Bound":
-                refs = {state.source, *state.modules.values()}
+                refs = {state.source, *state.modules.values(), *state.resources.values()}
                 if any(iri(BLOB + r) in self.sources for r in refs):
                     return True
         return False
@@ -371,17 +496,22 @@ class Case:
             if item not in visited:
                 visited.add(item)
                 pending.extend(self.f.values(item, DERIVED))
+                for activity in self.f.values(item, GENERATED_BY):
+                    pending.extend(self.f.values(activity, USED))
         return visited
 
     def lineage(self, materials, load):
         identities, origins = set(), set()
         for item in self.ancestors(materials):
-            ref = self.f.one(item, "source")
+            ref = item if item.value.startswith(BLOB) else self.f.one(item, "source")
             identities.add(_content_identity(workflow._raw(load, workflow._source(ref))))
             origins.update(self.f.values(item, "acquisitionId"))
         return identities, origins
 
     def observe(self, load, save):
+        if self.semantic_result is not None and self.semantic_result["status"] != "consistent":
+            code = "semantic_inconsistent" if self.semantic_result["status"] == "inconsistent" else "semantic_unknown"
+            return Outcome("unknown", "semantic", code, self.semantic_result.get("reason", ""))
         population_claim = any(
             scope_evidence.claim_predicate(self.f, c) == scope_evidence.SAMPLE for c in self.claims
         )
@@ -391,6 +521,29 @@ class Case:
             return Outcome("unknown", "certificate", "missing_certificate")
         if self.axis == "validation" and self.kinds != {"measurement"}:
             return Outcome("unknown", "validation", "measurement_required")
+        needs_verifier = self.certificate is not None or self.axis == "validation"
+        if self.verifier_error or needs_verifier and self.verifier is None:
+            return Outcome("unknown", "verifier", "unverified_verifier",
+                           self.verifier_error or "The case must pin a verifier, its version and digest")
+        if self.verifier and not needs_verifier:
+            return Outcome("unknown", "verifier", "inapplicable_verifier")
+        if self.verifier and self.axis == "validation" and (
+            self.verifier["verifier"] != "urn:noema:verifier:measurement"
+        ):
+            return Outcome("unknown", "verifier", "inapplicable_verifier")
+        if self.verifier and self.certificate is not None:
+            certificate_kind = self.f.one(self.certificate, TYPE)
+            expected_verifier = {
+                n("IntegerAffineCertificate"): "urn:noema:verifier:integer-affine",
+                n("FinitePopulationCertificate"): "urn:noema:verifier:finite-population",
+            }.get(certificate_kind)
+            if expected_verifier != self.verifier["verifier"]:
+                return Outcome("unknown", "verifier", "inapplicable_verifier")
+        for node, graph in ((self.component, self.component_graph),
+                            (self.implementation, self.implementation_graph)):
+            scopes = self.graphs[graph].values(node, n("scope"))
+            if scopes and not any(self.types.path(self.scope, domain) is not None for domain in scopes):
+                return Outcome("unknown", "plan", "scope_mismatch", f"Scope is outside {node}")
         mismatch = _interface(self)
         if mismatch:
             return Outcome("reject", "plan", "interface_mismatch", mismatch)
@@ -398,8 +551,11 @@ class Case:
         program = workflow.Program(self.f.db, self.plan, self.execution)
         if self.source_overlap(program):
             return Outcome("unknown", "oracle", "same_source")
-        inputs, origins = self.lineage(self.materials.values(), load)
-        reference, ref_origins = self.lineage([self.oracle], load)
+        try:
+            inputs, origins = self.lineage(self.materials.values(), load)
+            reference, ref_origins = self.lineage([self.oracle], load)
+        except (ValueError, KeyError, OSError) as exc:
+            return Outcome("unknown", "oracle", "incomplete_provenance", str(exc))
         for name, state in program.states.items():
             if state.kind == "Data" and not name.startswith(self.base + "/"):
                 inputs.add(_content_identity(workflow._raw(load, state.source)))
@@ -458,11 +614,6 @@ class Case:
             return Outcome("unknown", "run" if target else "oracle", type(exc).__name__, str(exc))
         if mismatch := result.get("material_mismatch"):
             return Outcome("reject", "run", "interface_mismatch", mismatch)
-        measured = None
-        if self.axis == "validation":
-            measured = self.measurement(result["data"], load)
-            if measured.kind != "accept":
-                return measured
         events = self.f.db.quads_for_pattern(None, TYPE, n("CheckEvidence"), self.execution)
         journal = Facts(self.f.db, [self.execution])
         for event in events:
@@ -481,12 +632,18 @@ class Case:
                 )
         if result["status"] != "completed" or result["accepted"] is not True:
             return Outcome("unknown", "run", result["status"])
+        measured = None
+        if self.axis == "validation":
+            decision = verifiers.verify(self.verifier, self, result["data"], load)
+            measured = Outcome(decision.kind, decision.stage, decision.code, decision.detail)
+            if measured.kind != "accept":
+                return measured
         if conditional:
             return Outcome("conditional", "oracle", "independence_premise", conditional)
         if self.certificate is not None:
             try:
-                self.checked_certificate = scope_evidence.verify_certificate(
-                    self, result["data"], load
+                self.checked_certificate = verifiers.verify(
+                    self.verifier, self, result["data"], load
                 )
             except (
                 ValueError,
@@ -502,104 +659,32 @@ class Case:
                 return Outcome("conditional", "certificate", "conditional_on_sampling_design")
         return measured or Outcome("accept", "oracle", "pass")
 
-    def measurement(self, outputs, load):
-        """A measured output, its calibration and absolute uncertainty share one coordinate."""
-        f = self.f
-        try:
-            obs = f.one(self.oracle, "measurement")
-            error = f.one(self.oracle, "uncertainty")
-            cal = f.one(error, "calibration")
-            measured = f.one(obs, "material")
-            for item in self.ancestors([measured, obs]):
-                producers = f.values(item, GENERATED_BY)
-                if Literal("simulation") in f.values(item, "evidenceKind") or any(
-                    n("Simulation") in f.values(p, TYPE) for p in producers
-                ):
-                    raise ValueError("Simulated observations cannot supply physical evidence")
-            name = f.one(obs, "portName").value
-            pointer = f.one(obs, "pointer").value
-            port = self.outputs[name]
-            facet = f.indexed(port, "field", "pointer")[pointer] if pointer else port
-            unit = f.one(obs, "hasUnit")
-            instrument = f.one(obs, "instrument")
-            if (
-                n("Measurement") not in f.values(obs, TYPE)
-                or n("Calibration") not in f.values(cal, TYPE)
-                or n("AbsoluteErrorBound") not in f.values(error, TYPE)
-                or f.one(error, "measurement") != obs
-                or f.one(error, "hasUnit") != unit
-                or f.one(cal, "hasUnit") != unit
-                or f.one(cal, "instrument") != instrument
-                or f.one(obs, "subjectInstance")
-                != (f.one(facet, "subjectInstance", True) or f.one(port, "subjectInstance"))
-                or f.one(facet, "hasUnit") != unit
-            ):
-                raise ValueError("Measurement coordinates do not match")
-            for prop in (
-                "role",
-                "quantityKind",
-                "property",
-                "frame",
-                "positiveDirection",
-                "environment",
-                "geometry",
-                "protocol",
-            ):
-                if f.values(obs, prop) != (f.values(facet, prop) or f.values(port, prop)):
-                    raise ValueError("Measurement coordinates do not match")
-            acquisition = f.one(obs, "acquisitionId")
-            if not acquisition.value.strip() or not f.one(obs, "method").value.strip():
-                raise ValueError("Measurement requires an acquisition and method")
-            basis = f.one(cal, "basis")
-            workflow._raw(load, workflow._source(basis))
-            self.measurement_basis.update(
-                [obs, error, cal, basis, measured, f.one(measured, "source")]
-            )
-            data, origins = self.lineage(self.materials.values(), load)
-            measured_data, measured_origins = self.lineage([measured], load)
-            if data & measured_data or origins & (measured_origins | {acquisition}):
-                raise ValueError("Observation contributed to the prediction")
-            if any(
-                not f.values(m, "acquisitionId") for m in self.ancestors(self.materials.values())
-            ):
-                raise ValueError("Input acquisition independence is unknown")
-            value = material_values.number(
-                material_values.at(_read(f, measured, load), f.one(obs, "observationPointer").value)
-            )
-            residual = abs(
-                value
-                - material_values.number(material_values.at(outputs["output/" + name], pointer))
-            )
-            radius = material_values.number(f.one(error, "bound").value)
-            tolerance = material_values.number(f.one(self.oracle, "absoluteTolerance").value)
-            if min(radius, tolerance) < 0:
-                raise ValueError("Negative absolute bound")
-            self.comparison.update(
-                residual=Literal(str(residual)),
-                uncertaintyBound=Literal(str(radius)),
-                absoluteTolerance=Literal(str(tolerance)),
-                hasUnit=unit,
-                measurement=obs,
-                uncertainty=error,
-                calibration=cal,
-            )
-        except (KeyError, IndexError, TypeError, ValueError, ArithmeticError) as exc:
-            return Outcome("unknown", "validation", "invalid_measurement", str(exc))
-        if residual + radius <= tolerance:
-            return Outcome("accept", "validation", "pass")
-        if residual - radius > tolerance:
-            return Outcome("reject", "validation", "measurement_mismatch")
-        return Outcome("unknown", "validation", "uncertainty_overlap")
 
-
-def assess(dataset, case_iri, graph_iris, *, load_blob, save_blob):
+def assess(
+    dataset,
+    case_iri,
+    graph_iris,
+    *,
+    load_blob,
+    save_blob,
+    ontology_graphs=(),
+    semantic_basis=None,
+):
     """Return a JSON-compatible case outcome and atomically publish its RDF evidence graph.
 
-    graph_iris is the explicit set of available revisions. Scope, claims and all code
+    graph_iris supplies eligible revisions. ontology_graphs adds selected semantic premises.
+    Scope, claims and all code
     are selected from the case's pinned graph closure. A matching rejection passes the
     case with positive=False. Only independent, in-scope passes qualify a component.
     """
-    c = Case(dataset, iri(case_iri), set(map(iri, graph_iris)), load_blob)
+    c = Case(
+        dataset,
+        iri(case_iri),
+        set(map(iri, graph_iris)),
+        load_blob,
+        set(map(iri, ontology_graphs)),
+        semantic_basis,
+    )
     registry = Facts(dataset, [REGISTRY])
     previous = registry.one(iri(c.base), "terminalAssessment", True)
     if previous is not None:
@@ -650,13 +735,17 @@ def assess(dataset, case_iri, graph_iris, *, load_blob, save_blob):
     if c.scope_kind == n("IntegerIntervalScope") and not c.checked_certificate:
         scope = iri(graph.value + "/witness-scope")
         add(scope, TYPE, n("FixedMaterialScope"))
-        add(scope, "version", c.version)
+        add(scope, "version", c.scope_version)
         for material in c.materials.values():
             add(scope, "material", material)
         add(judgment, "requestedScope", c.scope)
     context = {
         "component": c.component,
         "componentGraph": c.component_graph,
+        "implementation": c.implementation,
+        "implementationGraph": c.implementation_graph,
+        "implementationVersion": c.implementation_version,
+        "scopeVersion": c.scope_version,
         "scope": scope,
         "case": c.case,
         "checker": c.checker,
@@ -673,6 +762,18 @@ def assess(dataset, case_iri, graph_iris, *, load_blob, save_blob):
         "expectedOutcome": Literal(c.expect),
     }
 
+    if c.semantic_result is not None:
+        context["semanticBasis"] = iri(c.semantic_result["result_ref"])
+        context["semanticStatus"] = Literal(c.semantic_result["status"])
+        if c.semantic_result.get("reason"):
+            context["semanticReason"] = Literal(c.semantic_result["reason"])
+        if c.semantic_graph is not None:
+            context["reasoningGraph"] = c.semantic_graph
+
+    if c.verifier:
+        context.update(verifier=iri(c.verifier["verifier"]),
+                       verifierVersion=Literal(c.verifier["version"]),
+                       verifierDigest=Literal(c.verifier["digest"]))
     package = c.f.one(c.case, "package", True)
     if package is not None:
         context["package"] = package
@@ -739,7 +840,8 @@ def assess(dataset, case_iri, graph_iris, *, load_blob, save_blob):
         add(graph, USED, item)
     for prop, value in c.comparison.items():
         add(judgment, prop, value)
-    registry_entries = [Quad(graph, KIND, Literal("assessment"), REGISTRY)]
+    registry_entries = [Quad(graph, KIND, Literal("assessment"), REGISTRY),
+                        Quad(graph, n("graphDigest"), Literal(fingerprint(triples)), REGISTRY)]
     if status in {"passed", "failed"}:
         registry_entries.append(Quad(iri(c.base), n("terminalAssessment"), graph, REGISTRY))
     dataset.extend([*triples, *registry_entries])
@@ -768,6 +870,10 @@ def _result(dataset, graph):
         status=facts.one(graph, "status").value,
         assessment_graph=graph.value,
         component_graph=facts.one(judgment, "componentGraph").value,
+        implementation=facts.one(judgment, "implementation").value,
+        implementation_graph=facts.one(judgment, "implementationGraph").value,
+        implementation_version=facts.one(judgment, "implementationVersion").value,
+        scope_version=facts.one(judgment, "scopeVersion").value,
         execution=execution.value if execution else None,
         judgment=judgment.value,
         evidence_kind=sorted(kinds),

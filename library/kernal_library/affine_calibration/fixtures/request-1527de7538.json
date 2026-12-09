@@ -1,1 +1,0 @@
-{"source_port":{"dimension":"K","kind":"temperature","role":"point","unit":{"dimension":"K","kind":"temperature","offset":"273.15","scale":"1"}},"target_port":{"dimension":"K","kind":"temperature","role":"point","unit":{"dimension":"K","kind":"temperature","offset":"0","scale":"1"}}}

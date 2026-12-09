@@ -16,7 +16,17 @@ blank-node renamings.
 | PROV-O | W3C Recommendation of April 30, 2013 | W3C vocabulary RDF/XML, including its version IRI. W3C license and attribution in the upstream recommendation. |
 | QUDT | 3.5.4 | Curated quantity kinds and units. Source file hashes and selected terms are in `../semantic/sources.json`, license in `../semantic/LICENSE`. |
 | UCUM | 2.2, XML revision date June 17, 2024 | Derived RDF for offline lookup. Units retain their case-sensitive codes. Alternate case-insensitive codes use a separate property. Prefix identifiers are separate from units such as meter. License in `ucum-2.2-LICENSE.md`. |
-| Noema core and SHACL | Local releases listed in `noema_modules` | OWL vocabulary and SHACL shapes in separate graphs. |
+| Noema engineering vocabulary | Local release `1.0.0` | Domain vocabulary importing IOF Core. It defines `ResearchMethod` and IOF alignments. |
+| Noema verifier vocabulary | Local release `1.0.0` | Domain vocabulary for verifier, measurement and certificate terms. |
+| Noema core and SHACL | Local releases listed in `noema_modules` | Core is part of the base reasoning scope. SHACL shapes are structural validation input only. |
+
+`ontology.load(dataset)` installs and verifies every packaged source graph. This
+does not mean every installed graph is used in every logical check. The default
+application scope built by `ontology.scope` contains BFO, IAO, PROV-O and Noema
+core. IOF Core, its annotation vocabulary, Noema engineering and verifier
+vocabularies, QUDT and UCUM are domain modules. Add a domain graph explicitly
+or reach it through an OWL import from a selected graph. SHACL is never added to
+the OWL reasoning scope.
 
 IOF Core imports exactly two version IRIs. The first ends in
 `/obo/bfo/2020/bfo.owl` and resolves to the BFO project's pinned
@@ -35,18 +45,25 @@ from kernal.reasoning import classify
 
 dataset = Store()
 ontology.load(dataset)
-graphs = ontology.import_closure("urn:noema:ontology:iof-core:202603")
+graphs = ontology.scope(
+    dataset,
+    ["urn:lab:goal:calibration", "urn:lab:knowledge:components"],
+    extensions=["urn:noema:ontology:iof-core:202603"],
+)
 result = classify(dataset, graphs, timeout_seconds=90)
 ```
 
-Pass additional observation or extension graph IRIs in the same list.
-`import_closure` expands dependencies recorded for the bundled modules.
-`classify` verifies each actual import against ontology or version IRIs declared
-in the selected graphs, including imports in imported documents. Ambiguous or
-missing documents yield `unknown` with the offending IRI. A missing selected
-graph also yields `unknown`. For a native Store, an empty scope checks an empty
-ontology. Passing a workspace wrapper includes its installed semantic modules
-in addition to the named graphs.
+`ontology.scope` always includes the four base graphs, then keeps the requested
+goal, knowledge and model fact graphs. It follows exact `n:usesGraph` and
+`n:componentGraph` pins and resolves OWL imports against packaged and published
+source graphs. `extensions` is for explicitly selected domain vocabularies.
+IOF Core brings its pinned BFO and annotation imports into the selected scope.
+An unrelated installed vocabulary stays out. Missing imports remain unresolved,
+and imports with multiple source owners remain ambiguous, so `classify` returns
+`unknown` with the offending IRI. Derived premise, inference and evidence graphs
+are not import documents. Calling `classify` directly with an empty graph list
+checks an empty ontology. The `ontology.scope` helper is the application entry
+point that adds the base semantics.
 
 The installed Owlready2 distribution supplies the HermiT JAR and patched CLI
 classes. The executable is `java` on PATH. The JVM receives a local N-Triples

@@ -38,7 +38,7 @@ class SemanticAdapterTests(ProtocolCase):
         """,
             )
         )
-        result = self.result("plan", goal=self.goal())
+        result = self.result("propose", goal=self.goal())
         chains = [[s["component"] for s in route["steps"]] for route in result["candidates"]]
         self.assertEqual(chains, [[BASE + "point", BASE + "readout"]], result["status"])
 

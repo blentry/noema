@@ -8,17 +8,17 @@ its original receipt, including after a subsequent change of state.
 impact returns a shortest dependency path to each affected graph and the direct
 edges for reconstructing other paths. Usage counts distinct execution IRIs
 that pinned the revision, including unfinished executions. OWL imports resolve
-by named graph or unambiguous version IRI. A run attached to a
+by unambiguous graph, ontology, or version IRI. A run attached to a
 qualification assessment is counted separately from ordinary project runs.
 """
 
 from collections import Counter, defaultdict, deque
 from hashlib import sha256
 
-from pyoxigraph import Dataset, Literal, NamedNode, Store
+from pyoxigraph import Dataset, Literal, NamedNode, Quad, Store
 
 from .graph_workspace import KIND, REGISTRY
-from .ontology import OWL_IMPORTS, OWL_ONTOLOGY, OWL_VERSION_IRI
+from .ontology import ImportIndex, OWL_IMPORTS
 from .rdf import NOEMA, RDF_TYPE
 
 
@@ -135,56 +135,84 @@ class _GraphUses:
                     self.kinds.setdefault(q.subject, kind)
 
         self.users = defaultdict(set)
+        self.providers = defaultdict(set)
         self.assessed_runs = set()
-        for predicate in (
-            _n("usesGraph"),
-            _n("executesPlan"),
-            _n("goalGraph"),
-            _n("semanticBasis"),
-            _n("componentGraph"),
-            _n("shapesGraph"),
-        ):
-            for q in dataset.quads_for_pattern(None, predicate, None, None):
-                user, dependency = q.graph_name, q.object
-                kind = self.kinds.get(user)
-                if kind is None or not isinstance(dependency, NamedNode) or user == dependency:
-                    continue
-                # The plan header pins the selected route. Candidate descriptions
-                # in the same graph also mention revisions considered during search.
-                if q.subject != user and (
-                    kind in {"plan", "execution", "assessment", "reasoning"}
-                    or predicate not in {_n("usesGraph"), _n("componentGraph"), _n("shapesGraph")}
-                ):
-                    continue
-                self.users[dependency].add(user)
 
+        # Publication declarations can have a stable subject distinct from the
+        # graph IRI. Computed graphs put their authoritative pins on the root.
+        declaration_pins = {_n(p) for p in ("usesGraph", "componentGraph", "shapesGraph")}
+        stage_pins = {_n(p) for p in ("rootGoalGraph", "previousExecution", "previousStagePlan")}
+        root_pins = {_n(p) for p in ("executesPlan", "goalGraph", "semanticBasis")}
+        for predicate in declaration_pins | stage_pins | root_pins:
+            for q in dataset.quads_for_pattern(None, predicate, None, None):
+                kind = self.kinds.get(q.graph_name)
+                if kind is None:
+                    continue
+                if (
+                    q.subject == q.graph_name
+                    or (
+                        kind in {"knowledge", "model", "ontology", "goal"}
+                        and predicate in declaration_pins
+                    )
+                    or (
+                        kind == "goal"
+                        and predicate in stage_pins
+                        and Quad(q.subject, RDF_TYPE, _n("Goal"), q.graph_name) in dataset
+                    )
+                ):
+                    self.add_dependency(q.graph_name, q.object)
+
+        # In a plan, descriptions of candidates and their wires share a graph
+        # with the executable route. Start every path at the plan itself.
         for graph, kind in self.kinds.items():
-            if kind == "assessment":
+            if kind == "plan":
+                self._selected_pins(dataset, graph)
+            elif kind == "assessment":
                 for q in dataset.quads_for_pattern(graph, _USED, None, graph):
                     if self.kinds.get(q.object) == "execution":
                         self.assessed_runs.add(q.object)
-                        self.users[q.object].add(graph)
+                        self.add_dependency(graph, q.object)
 
-        # Resolve an OWL import only when it names one concrete revision.
-        # Copied ontology facts in reasoning evidence are not document owners.
-        documents = defaultdict(set)
-        for q in dataset.quads_for_pattern(None, RDF_TYPE, OWL_ONTOLOGY, None):
-            owner = q.graph_name
-            if not isinstance(owner, NamedNode) or not (
-                self.published.get(owner) == "ontology"
-                or owner.value.startswith("urn:noema:ontology:")
-            ):
-                continue
-            self.kinds.setdefault(owner, "ontology")
-            documents[owner].add(owner)
-            for version in dataset.quads_for_pattern(q.subject, OWL_VERSION_IRI, None, owner):
-                documents[version.object].add(owner)
+        # Include inactive source revisions when resolving aliases. Reactivation
+        # changes the disposition head, never the owners of imported documents.
+        index = ImportIndex(dataset)
         for q in dataset.quads_for_pattern(None, OWL_IMPORTS, None, None):
-            owners = documents.get(q.object, ())
-            if self.kinds.get(q.graph_name) == "ontology" and len(owners) == 1:
-                (imported,) = owners
-                if imported != q.graph_name:
-                    self.users[imported].add(q.graph_name)
+            importer = q.graph_name
+            if not isinstance(importer, NamedNode) or importer.value not in index.resolve(importer):
+                continue
+            owners = index.resolve(q.object)
+            if len(owners) == 1:
+                self.kinds.setdefault(importer, "ontology")
+                self.add_dependency(importer, NamedNode(owners[0]))
+
+    def _selected_pins(self, dataset, plan):
+        # Reachable Invoke states, including those nested in local bindings,
+        # may declare a revision more narrowly than the plan header.
+        rows = dataset.query(f"""
+            PREFIX n: <{NOEMA}>
+            SELECT DISTINCT ?pin WHERE {{
+                GRAPH {plan} {{
+                    {{ {plan} n:evidenceGraph|n:selected/n:usesGraph ?pin }}
+                    UNION {{ {plan} n:evidenceDecision/(n:assessmentGraph|n:requirementGraph) ?pin }}
+                    UNION {{
+                        {plan} n:entry/(n:next|n:then|n:else|n:body|n:branch|n:join|n:invokes/n:entry)* ?call .
+                        ?call a n:Invoke .
+                        {{ ?call n:usesGraph ?pin }}
+                        UNION {{
+                            ?call n:invokes ?binding .
+                            ?binding a n:ImplementationBinding ; n:componentGraph|n:implementationGraph ?pin
+                        }}
+                    }}
+                }}
+            }}
+        """)
+        for row in rows:
+            self.add_dependency(plan, row["pin"])
+
+    def add_dependency(self, user, dependency):
+        if isinstance(dependency, NamedNode) and dependency != user:
+            self.users[dependency].add(user)
+            self.providers[user].add(dependency)
 
 
 def _closure(edges, roots):
@@ -208,13 +236,34 @@ def _path_to_root(parents, node):
     return path
 
 
-def unavailable(dataset: Store) -> set[str]:
-    """IRIs of explicitly inactive publications and publications that depend on them."""
-    roots = [graph for graph, (_, state) in _heads(dataset).items() if state != _n("active")]
+def _inactive_roots(heads):
+    return {source for source, (_, state) in heads.items() if state != _n("active")}
+
+
+def unavailable_graphs(dataset: Store) -> set[str]:
+    """All currently affected graph IRIs, including executions used by later stages."""
+    roots = _inactive_roots(_heads(dataset))
     if not roots:
         return set()
-    uses = _GraphUses(dataset)
-    return {g.value for g in _closure(uses.users, roots) if g in uses.published}
+    return {g.value for g in _closure(_GraphUses(dataset).users, roots)}
+
+
+def unavailable(dataset: Store) -> set[str]:
+    """Published revisions and plans with a current inactive prerequisite."""
+    affected = unavailable_graphs(dataset)
+    return {g.value for g in _published(dataset) if g.value in affected} if affected else set()
+
+
+def revoked_prerequisites(dataset: Store, graph) -> set[str]:
+    """Explicitly inactive roots of this graph's transitive dependencies, including itself."""
+    target = _iri(graph)
+    if not dataset.contains_named_graph(target):
+        raise ValueError(f"Unknown graph {target.value}")
+    roots = _inactive_roots(_heads(dataset))
+    if not roots:
+        return set()
+    providers = _GraphUses(dataset).providers
+    return {g.value for g in roots.intersection(_closure(providers, [target]))}
 
 
 def _object(dataset, graph, subject, predicate):
@@ -236,11 +285,7 @@ def impact(dataset: Store, graph):
     while event is not None:
         _, receipt, event = _event(dataset, event)
         events.append(receipt)
-    providers = defaultdict(set)
-    for dependency, users in uses.users.items():
-        for user in users:
-            providers[user].add(dependency)
-    dependencies = _closure(providers, [target])
+    dependencies = _closure(uses.providers, [target])
     blockers = [
         {
             "graph": g.value,

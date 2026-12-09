@@ -1,6 +1,0 @@
-{
-  "event_start_s": "1/100", "event_end_s": "4501/100",
-  "temperature_c": "8401/1000", "sensor_bias_c": "-1/5",
-  "first_sample_s": 0, "drop_sample_numbers": [1],
-  "tick_seconds": "21/20", "alarm_latency_s": 5
-}

@@ -1,4 +1,4 @@
-"""Run contract tests and the installed-wheel check, or explicitly select engineering replays."""
+"""Run the kernel contract tests and the installed-wheel check."""
 
 import argparse
 from pathlib import Path
@@ -8,26 +8,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# These tests actually fit published measurements, simulate the released plants,
-# or execute distributed engineering cases. Inventory and synthetic checks stay in unit.
-ENGINEERING = {
-    "tests.test_affine_estimation.AffineEstimationTests.test_nist_norris_certified_numerical_reference",
-    "tests.test_graph_library.GraphLibraryTests.test_four_engineering_assets_with_their_independent_cases",
-    "tests.test_graph_library.GraphLibraryTests.test_changed_oracle_rejects_an_otherwise_successful_solver",
-    "tests.test_science.ScientificNumericalControls.test_closed_loop_models_and_reversed_sensor",
-    "tests.test_science.ScientificNumericalControls.test_misra_reference_and_measurement_direction",
-}
 
-
-def cases(suite):
-    for item in suite:
-        if isinstance(item, unittest.TestSuite):
-            yield from cases(item)
-        else:
-            yield item
-
-
-def run_tests(tier):
+def run_tests():
     sys.path.insert(0, str(ROOT))
     # tests/ is a namespace package. Qualified names preserve cross-test fixture imports.
     modules = [
@@ -35,19 +17,14 @@ def run_tests(tier):
         for path in sorted((ROOT / "tests").rglob("test_*.py"))
     ]
     loader = unittest.TestLoader()
-    discovered = list(cases(loader.loadTestsFromNames(modules)))
+    suite = loader.loadTestsFromNames(modules)
     if loader.errors:
         raise SystemExit("\n".join(loader.errors))
-    missing = ENGINEERING - {case.id() for case in discovered}
-    if missing:
-        raise SystemExit("Engineering tests missing from discovery: " + ", ".join(sorted(missing)))
-    selected = [
-        case for case in discovered if (case.id() in ENGINEERING) == (tier == "engineering")
-    ]
-    if not selected:
-        raise SystemExit(f"No tests selected for {tier}")
-    print(f"{tier}: selected {len(selected)} of {len(discovered)} tests.", flush=True)
-    result = unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(selected))
+    count = suite.countTestCases()
+    if not count:
+        raise SystemExit("No kernel tests discovered")
+    print(f"Running {count} kernel tests.", flush=True)
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
     return result.wasSuccessful()
 
 
@@ -57,11 +34,11 @@ def main():
         "tier",
         nargs="?",
         default="all",
-        choices=("all", "unit", "wheel", "engineering"),
+        choices=("all", "unit", "wheel"),
         help="all runs unit then wheel (default)",
     )
     tier = parser.parse_args().tier
-    if tier != "wheel" and not run_tests("unit" if tier == "all" else tier):
+    if tier != "wheel" and not run_tests():
         return 1
     if tier in {"all", "wheel"}:
         subprocess.run(

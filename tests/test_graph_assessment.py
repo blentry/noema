@@ -55,6 +55,7 @@ class CaseFixture:
         self.db.load(
             input=(
                 "@prefix : <urn:test:assessment:> . "
+                "@prefix d: <urn:test:assessment:domain/> . "
                 "@prefix n: <https://w3id.org/noema/> . " + triples
             ),
             format=RdfFormat.TURTLE,
@@ -75,6 +76,14 @@ class CaseFixture:
         ref = self.save(raw)
         self.replace(subject, "source", NamedNode(BLOB + ref))
 
+    def select_verifier(self, name):
+        from kernal.verifiers import descriptor
+
+        pin = descriptor("urn:noema:verifier:" + name)
+        self.replace("case", "verifier", NamedNode(pin["verifier"]))
+        self.replace("case", "verifierVersion", Literal(pin["version"]))
+        self.replace("case", "verifierDigest", Literal(pin["digest"]))
+
     def result(self):
         return assess(
             self.db, ex("case"), [self.graph], load_blob=self.blobs.__getitem__, save_blob=self.save
@@ -82,6 +91,198 @@ class CaseFixture:
 
 
 class AssessmentTests(CaseFixture, unittest.TestCase):
+    def _register(self, graph, kind):
+        from kernal.graph_workspace import DIGEST, KIND, REGISTRY, fingerprint
+
+        self.db.add(Quad(graph, DIGEST, Literal(fingerprint(self.db.quads_for_pattern(
+            None, None, None, graph
+        ))), REGISTRY))
+        self.db.add(Quad(graph, KIND, Literal(kind), REGISTRY))
+
+    def _domain_ontology(self, *, contradictory=False):
+        from kernal.ontology import load
+
+        load(self.db)
+        graph = ex("domain-ontology")
+        extra = (
+            f":thing a <{NamedNode('http://purl.obolibrary.org/obo/BFO_0000040').value}>, "
+            f"<{NamedNode('http://purl.obolibrary.org/obo/BFO_0000015').value}> ."
+            if contradictory
+            else ""
+        )
+        self.db.load(
+            input=(
+                "@prefix : <urn:test:assessment:> . "
+                "@prefix d: <urn:test:assessment:domain/> . "
+                "@prefix n: <https://w3id.org/noema/> . "
+                "@prefix owl: <http://www.w3.org/2002/07/owl#> . "
+                "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> . "
+                "d:domain a owl:Ontology ; owl:versionIRI <urn:test:assessment:domain/version/1> . "
+                ":DomainComponent rdfs:subClassOf n:Component . "
+                ":reading rdfs:subClassOf :number . " + extra
+            ),
+            format=RdfFormat.TURTLE,
+            to_graph=graph,
+        )
+        self._register(graph, "ontology")
+        return graph
+
+    def test_public_assess_follows_published_uses_graph_and_reasoned_membership(self):
+        from tempfile import TemporaryDirectory
+
+        from kernal.api import _handle
+        from kernal.graph_workspace import write_blob
+
+        domain = self._domain_ontology()
+        self.db.remove(Quad(ex("component"), TYPE, n("Component"), self.graph))
+        self.turtle(
+            ":component a :DomainComponent ; n:usesGraph :domain-ontology . "
+            ":goal n:usesGraph :domain-ontology ."
+        )
+        self._register(self.graph, "knowledge")
+        with TemporaryDirectory() as directory:
+            for raw in self.blobs.values():
+                write_blob(directory, raw)
+            result = _handle(
+                self.db,
+                directory,
+                directory,
+                "assess",
+                {"case": ex("case").value, "graphs": [self.graph.value]},
+            )
+        self.assertEqual((result["status"], result["positive"]), ("passed", True), result)
+        assessment = NamedNode(result["assessment_graph"])
+        self.assertIn(Quad(assessment, n("usesGraph"), domain, assessment), self.db)
+        judgment = NamedNode(result["judgment"])
+        self.assertTrue(list(self.db.quads_for_pattern(judgment, n("semanticBasis"), None, assessment)))
+        self.assertTrue(list(self.db.quads_for_pattern(judgment, n("reasoningGraph"), None, assessment)))
+
+    def test_public_assess_resolves_published_owl_import_without_repeating_ontology_graph(self):
+        from tempfile import TemporaryDirectory
+
+        from kernal.api import _handle
+        from kernal.graph_workspace import write_blob
+
+        domain = self._domain_ontology()
+        self.db.remove(Quad(ex("component"), TYPE, n("Component"), self.graph))
+        self.turtle(
+            ":component a :DomainComponent . "
+            ":case <http://www.w3.org/2002/07/owl#imports> "
+            "<urn:test:assessment:domain/domain> ."
+        )
+        self._register(self.graph, "knowledge")
+        with TemporaryDirectory() as directory:
+            for raw in self.blobs.values():
+                write_blob(directory, raw)
+            result = _handle(
+                self.db,
+                directory,
+                directory,
+                "assess",
+                {"case": ex("case").value, "graphs": [self.graph.value]},
+            )
+        self.assertEqual((result["status"], result["positive"]), ("passed", True), result)
+        assessment = NamedNode(result["assessment_graph"])
+        self.assertIn(Quad(assessment, n("usesGraph"), domain, assessment), self.db)
+
+    def test_public_assess_blocks_a_contradictory_published_semantic_scope(self):
+        from tempfile import TemporaryDirectory
+
+        from kernal.api import _handle
+        from kernal.graph_workspace import write_blob
+
+        self._domain_ontology(contradictory=True)
+        self.turtle(":case n:usesGraph :domain-ontology .")
+        self._register(self.graph, "knowledge")
+        with TemporaryDirectory() as directory:
+            for raw in self.blobs.values():
+                write_blob(directory, raw)
+            result = _handle(
+                self.db,
+                directory,
+                directory,
+                "assess",
+                {"case": ex("case").value, "graphs": [self.graph.value]},
+            )
+        self.assertEqual(
+            (result["status"], result["code"], result["positive"]),
+            ("blocked", "semantic_inconsistent", False),
+            result,
+        )
+        self.assertIsNone(result["execution"])
+
+    def test_domain_subclass_and_port_types_share_selected_ontology_scope(self):
+        self.db.remove(Quad(ex("component"), TYPE, n("Component"), self.graph))
+        self.turtle(':component a :Estimator . :goal n:outputPort :out .')
+        self.replace("offered", "concept", ex("reading"))
+        self.replace("out", "concept", ex("reading"))
+        self.replace("goal", "outputPort", ex("required"))
+        self.turtle(':required n:portName "y" ; n:concept :number .')
+        domain = ex("domain")
+        subclass = NamedNode("http://www.w3.org/2000/01/rdf-schema#subClassOf")
+        self.db.extend([Quad(ex("Estimator"), subclass, n("Component"), domain),
+                        Quad(ex("reading"), subclass, ex("number"), domain)])
+        with self.assertRaisesRegex(ValueError, "component revision"):
+            self.result()
+        result = assess(self.db, ex("case"), [self.graph], ontology_graphs=[domain],
+                        load_blob=self.blobs.__getitem__, save_blob=self.save)
+        self.assertTrue(result["positive"], result)
+        graph = NamedNode(result["assessment_graph"])
+        self.assertIn(Quad(graph, n("usesGraph"), domain, graph), self.db)
+
+    def test_detached_revision_binding_evidence_and_scope(self):
+        from kernal.scope_evidence import entails
+
+        self.db.remove(Quad(ex("component"), n("entry"), ex("target"), self.graph))
+        releases = [ex("solver-v1"), ex("solver-v2")]
+        for v, release in enumerate(releases, 1):
+            raw = f'def run(v,p): return {{"y": v["x"] * {v + 1}}}'.encode()
+            self.db.load(input=(
+                '@prefix : <urn:test:assessment:> . @prefix n: <https://w3id.org/noema/> . '
+                f':solver a n:Implementation ; n:implements :component ; n:componentGraph :revision ; '
+                f'n:version "solver-{v}" ; n:scope :bench ; n:entry :step{v} . '
+                f':step{v} a n:Bound ; n:realization "python" ; n:source <{BLOB+self.save(raw)}> ; '
+                f'n:next :done{v} . :done{v} a n:Final .'
+            ), format=RdfFormat.TURTLE, to_graph=release)
+        self.turtle(':case n:componentGraph :revision ; n:implementation :solver ; '
+                    'n:implementationGraph :solver-v1 ; n:scopeVersion "bench-4" . '
+                    ':scope a :bench .')
+        self.replace("scope", "version", Literal("bench-4"))
+        graphs = [self.graph, *releases]
+        def evaluate():
+            return assess(self.db, ex("case"), graphs, load_blob=self.blobs.__getitem__, save_blob=self.save)
+
+        result = evaluate()
+        self.assertTrue(result["positive"], result)
+        assessment = NamedNode(result["assessment_graph"])
+        judgment = NamedNode(result["judgment"])
+        for prop, obj in [("componentGraph", self.graph), ("implementation", ex("solver")),
+                          ("implementationGraph", releases[0]), ("implementationVersion", Literal("solver-1")),
+                          ("version", Literal("1")), ("scopeVersion", Literal("bench-4"))]:
+            self.assertIn(Quad(judgment, n(prop), obj, assessment), self.db)
+        self.assertNotIn(Quad(assessment, n("usesGraph"), releases[1], assessment), self.db)
+        req_graph = ex("requirements")
+        self.db.load(input=(
+            '@prefix : <urn:test:assessment:> . @prefix n: <https://w3id.org/noema/> . '
+            ':need n:component :component ; n:componentGraph :revision ; n:claim :claim ; '
+            'n:target "realization" ; n:realization "python" ; n:scope :scope ; '
+            'n:axis "verification" ; n:evidenceKind "test" ; n:minGrade 2 .'
+        ), format=RdfFormat.TURTLE, to_graph=req_graph)
+        def evidence():
+            return entails(self.db, ex("need"), [*graphs, req_graph, assessment])["status"]
+
+        self.assertEqual(evidence(), "unknown")
+        self.db.add(Quad(ex("need"), n("implementation"), ex("solver"), req_graph))
+        for release, status in zip(releases, ("pass", "unknown")):
+            pin = Quad(ex("need"), n("implementationGraph"), release, req_graph)
+            self.db.add(pin)
+            self.assertEqual(evidence(), status)
+            self.db.remove(pin)
+        self.replace("case", "implementationGraph", releases[1])
+        self.assertEqual(evaluate()["status"], "failed")
+        self.db.remove(Quad(ex("scope"), TYPE, ex("bench"), self.graph))
+        self.assertEqual(evaluate()["code"], "scope_mismatch")
+
     def test_scoped_oracle_through_normal_workflow_and_idempotence(self):
         result = self.result()
         self.assertEqual(
@@ -89,6 +290,7 @@ class AssessmentTests(CaseFixture, unittest.TestCase):
         )
         graph = NamedNode(result["assessment_graph"])
         judgment = NamedNode(result["judgment"])
+        self.assertFalse(list(self.db.quads_for_pattern(judgment, n("semanticBasis"), None, graph)))
         for prop, value in (
             ("scope", ex("scope")),
             ("componentGraph", self.graph),
@@ -129,30 +331,6 @@ class AssessmentTests(CaseFixture, unittest.TestCase):
         self.assertTrue(self.db.contains_named_graph(NamedNode(first["assessment_graph"])))
 
 
-class DistributedCaseContracts(unittest.TestCase):
-    def test_every_distributed_case_binds_to_a_component_scope_reference_and_checkers(self):
-        from pyoxigraph import parse
-        from kernal.assessment import Case
-        from kernal_library.catalog import blobs, documents
-
-        db = Store()
-        for _, document in documents():
-            db.extend(parse(document, format=RdfFormat.JSON_LD))
-        files = dict(blobs())
-        allowed = set(db.named_graphs())
-        cases = list(db.quads_for_pattern(None, TYPE, n("QualificationCase"), None))
-        self.assertGreater(len(cases), 0)
-        for declaration in cases:
-            with self.subTest(case=declaration.subject):
-                case = Case(db, declaration.subject, allowed, lambda ref: files[BLOB + ref])
-                self.assertIn(case.component_graph, case.pins)
-                for source in case.sources:
-                    self.assertIn(source.value, files)
-                for claim in case.claims:
-                    binding = case.f.one(claim, "checker")
-                    self.assertIn(case.f.one(binding, "source").value, files)
-
-
 class RuntimeValueTests(CaseFixture, unittest.TestCase):
     def load_goal(self, triples):
         graph = ex("goal-graph")
@@ -167,9 +345,13 @@ class RuntimeValueTests(CaseFixture, unittest.TestCase):
         return graph
 
     def ready(self, goal):
-        from kernal.route import plan
+        from kernal.route import check_plan, propose
 
-        graph, report = plan(self.db, goal, [self.graph])
+        _, proposal = propose(self.db, goal, [self.graph])
+        candidate = proposal["candidates"][0]["calls"]
+        graph, report = check_plan(
+            self.db, goal, [self.graph], candidate=candidate
+        )
         self.assertEqual(report["status"], "ready", report["near_matches"])
         self.db.extend(graph)
         return report["plan_graph"]

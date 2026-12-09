@@ -6,7 +6,13 @@ import unittest
 
 from pyoxigraph import Literal, NamedNode, Quad, RdfFormat, Store
 
-from kernal.governance import disposition, impact, unavailable
+from kernal.governance import (
+    disposition,
+    impact,
+    revoked_prerequisites,
+    unavailable,
+    unavailable_graphs,
+)
 from kernal.graph_workspace import KIND, REGISTRY, jsonld, publish
 from kernal.rdf import NOEMA
 from kernal.workflow import run
@@ -17,7 +23,7 @@ class GovernanceViewsTests(ProtocolCase):
     def test_new_revision_preserves_old_plan_and_discovery_returns_both_pins(self):
         v1 = self.publish(self.constant_component("meter", 1))
         goal = self.goal()
-        plan = self.result("plan", goal=goal)["plan_graph"]
+        plan = self.checked(goal=goal)["plan_graph"]
         v2 = self.publish(self.constant_component("meter", 2, version="2"))
         self.assertNotEqual(v1["digest"], v2["digest"])
         cards = self.result("discover", output=BASE + "Report")["candidates"]
@@ -25,7 +31,7 @@ class GovernanceViewsTests(ProtocolCase):
             {(c["graph"], tuple(c["version"])) for c in cards},
             {(v1["graph"], ("1",)), (v2["graph"], ("2",))},
         )
-        self.assertEqual(self.result("plan", goal=goal)["status"], "selection_required")
+        self.assertEqual(len(self.result("propose", goal=goal)["candidates"]), 2)
         execution = self.result("run", plan=plan, execution=BASE + "run")
         self.assertEqual(
             (execution["status"], execution["data"][BASE + "Report"]), ("completed", 1)
@@ -54,9 +60,9 @@ class GovernanceViewsTests(ProtocolCase):
             self.ask(BASE + "run", f"?run n:executesPlan <{plan}> ; n:status 'completed' .")
         )
         self.assertIn("error", self.request("run", plan=plan, execution=BASE + "fresh"))
-        replacement = self.result("plan", goal=goal)
+        replacement = self.checked(goal=goal)
         self.assertEqual(replacement["status"], "ready")
-        self.assertEqual(replacement["candidates"][0]["steps"][0]["graph"], v2["graph"])
+        self.assertTrue(self.ask(replacement["plan_graph"], f"?plan n:usesGraph <{v2['graph']}> ."))
         self.result(
             "disposition",
             **{
@@ -89,6 +95,34 @@ class GovernanceViewsTests(ProtocolCase):
         self.assertEqual(card["witnesses"][0]["path"], [])
         self.assertNotIn(preview["graph"], self.result("inspect")["graphs"])
 
+    def test_paused_execution_records_answer_then_requires_active_prerequisites(self):
+        revision = self.publish(
+            component(
+                "meter",
+                states="""
+                    :meter-entry-1 a n:External ; n:resultKey :Report ; n:next :end .
+                    :end a n:Final .
+                """,
+            )
+        )["graph"]
+        plan = self.checked(goal=self.goal())["plan_graph"]
+        job = {"plan": plan, "execution": BASE + "job"}
+        waiting = self.result("run", **job)
+        self.assertEqual(waiting["status"], "waiting")
+        self.result(
+            "disposition", graph=revision, state="withdrawn", reason="recall", request=BASE + "stop"
+        )
+        paused = self.result("resume", **job, answer={"request": waiting["request"], "value": 3})
+        self.assertEqual((paused["status"], paused["reason"]), ("recheck_required",) * 2)
+        self.assertEqual(self.result("resume", **job)["status"], "recheck_required")
+        self.assertTrue(self.ask(job["execution"], "?receipt a n:ActionReceipt ."))
+        self.result(
+            "disposition", graph=revision, state="active", reason="verified", request=BASE + "go"
+        )
+        finished = self.result("resume", **job)
+        self.assertEqual((finished["status"], finished["data"][BASE + "Report"]), ("completed", 3))
+        self.assertEqual(finished["actions_used"], waiting["actions_used"])
+
 
 def release(db, name, pins=()):
     # All revisions deliberately share the stable identity :sensor.
@@ -113,6 +147,118 @@ def load(db, graph, body):
 
 
 class DispositionTests(unittest.TestCase):
+    def test_import_by_unique_ontology_identity_excludes_copied_headers(self):
+        db = Store()
+        source, importer = BASE + "observations-v1", BASE + "derived-units"
+        header = ":observations a owl:Ontology ; owl:versionIRI :edition-one ."
+        publish(db, jsonld(document(source, header)), "ontology")
+        publish(
+            db,
+            jsonld(document(importer, ":units a owl:Ontology ; owl:imports :observations .")),
+            "ontology",
+        )
+        db.extend(jsonld(document(BASE + "premises", header)))
+        model = BASE + "model"
+        publish(db, jsonld(document(model, f":model owl:imports <{importer}> .")), "model")
+        paths = {importer: [source, importer], model: [source, importer, model]}
+        self.assertEqual(impact(db, source)["paths"], paths)
+        disposition(db, source, "withdrawn", "incorrect units", BASE + "recall")
+        self.assertEqual(impact(db, source)["paths"], paths)
+        self.assertEqual(unavailable(db), {source, importer, model})
+        disposition(db, source, "active", "correction verified", BASE + "restore")
+        self.assertEqual(unavailable(db), set())
+        self.assertEqual(impact(db, source)["paths"], paths)
+        publish(
+            db,
+            jsonld(document(BASE + "observations-v2", ":observations a owl:Ontology .")),
+            "ontology",
+        )
+        self.assertEqual(impact(db, source)["paths"], {})
+        self.assertEqual(impact(db, BASE + "observations-v2")["paths"], {})
+
+    def test_selected_evidence_and_call_pins_exclude_unused_candidates_and_states(self):
+        db = Store()
+        plan, assessment, other = [BASE + name for name in ("plan", "assessment", "other")]
+        for graph in (assessment, other):
+            load(db, graph, f"<{graph}> a n:Assessment .")
+            db.add(Quad(NamedNode(graph), KIND, Literal("assessment"), REGISTRY))
+        part, impl, contract, unused = [
+            release(db, name) for name in ("part", "impl", "spec", "unused")
+        ]
+        load(
+            db,
+            plan,
+            """
+            :plan a n:Plan ; n:entry :start ; n:evidenceGraph :assessment ;
+                n:selected :chosen ; n:candidate :chosen, :considered .
+            :chosen n:usesGraph :spec .
+            :considered n:usesGraph :unused ; n:evidenceGraph :other .
+            :start a n:Step ; n:next :call .
+            :call a n:Invoke ; n:usesGraph :part ; n:invokes :binding ; n:next :end .
+            :binding a n:ImplementationBinding ; n:componentGraph :spec ; n:implementationGraph :impl .
+            :end a n:Final .
+            :unused-call a n:Invoke ; n:usesGraph :unused ; n:invokes :unused-callee .
+        """,
+        )
+        db.add(Quad(NamedNode(plan), KIND, Literal("plan"), REGISTRY))
+        for used in (assessment, part, impl, contract):
+            with self.subTest(used=used):
+                self.assertEqual(impact(db, used)["plans"], [plan])
+        for ignored in (other, unused):
+            self.assertEqual(impact(db, ignored)["plans"], [])
+            disposition(db, ignored, "withdrawn", "outdated", ignored + "/recall")
+        self.assertNotIn(plan, unavailable(db))
+        disposition(db, assessment, "unavailable", "checking", BASE + "review")
+        self.assertIn(plan, unavailable(db))
+        disposition(db, assessment, "active", "verified", BASE + "verified")
+        self.assertNotIn(plan, unavailable(db))
+
+    def test_stage_dependencies_cross_prior_execution_and_keep_journals(self):
+        db = Store()
+        root, stage, previous, prior_plan, plan, execution = [
+            BASE + key for key in ("goal", "stage", "previous", "prior-plan", "plan", "execution")
+        ]
+        part = release(db, "part")
+        for graph, kind, body in [
+            (root, "goal", ":root a n:Goal ; n:requires :Report ."),
+            (prior_plan, "plan", ":prior-plan a n:Plan ; n:usesGraph :part ."),
+            (stage, "goal", ":stage-root a n:Goal ; n:requires :Report ."),
+            (
+                plan,
+                "plan",
+                """:plan a n:Plan ; n:goalGraph :stage ; n:rootGoalGraph :goal ;
+                  n:previousExecution :previous ; n:previousStagePlan :prior-plan .""",
+            ),
+        ]:
+            load(db, graph, body)
+            db.add(Quad(NamedNode(graph), KIND, Literal(kind), REGISTRY))
+        for job, source in [(previous, prior_plan), (execution, plan)]:
+            load(
+                db,
+                job,
+                f'<{job}> a n:WorkflowRun ; n:executesPlan <{source}> ; n:status "completed" .',
+            )
+        history = {
+            g: set(db.quads_for_pattern(None, None, None, NamedNode(g)))
+            for g in (previous, execution)
+        }
+        from_part = impact(db, part)
+        self.assertEqual(from_part["paths"][execution], [part, prior_plan, plan, execution])
+        self.assertIn({"dependency": previous, "user": plan}, from_part["edges"])
+        self.assertEqual(impact(db, root)["paths"][execution], [root, plan, execution])
+        disposition(db, part, "unavailable", "service", BASE + "service")
+        disposition(db, root, "withdrawn", "correction", BASE + "correction")
+        self.assertEqual(unavailable(db), {part, root, prior_plan, plan})
+        self.assertEqual(unavailable_graphs(db), unavailable(db) | {previous, execution})
+        self.assertEqual(revoked_prerequisites(db, execution), {part, root})
+        disposition(db, root, "active", "corrected", BASE + "corrected")
+        self.assertEqual(revoked_prerequisites(db, plan), {part})
+        disposition(db, part, "active", "repaired", BASE + "repaired")
+        self.assertEqual(revoked_prerequisites(db, execution), set())
+        self.assertEqual(unavailable(db), set())
+        for job, before in history.items():
+            self.assertEqual(before, set(db.quads_for_pattern(None, None, None, NamedNode(job))))
+
     def test_request_replay_after_reactivation_and_database_reopen(self):
         with TemporaryDirectory() as directory:
             db = Store(directory)

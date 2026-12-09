@@ -71,10 +71,9 @@ def available_graphs(dataset, kind):
 
 
 def semantic_graphs(dataset):
-    names = [entry["graph"] for entry in ontology.modules()]
-    names.extend(available_graphs(dataset, "ontology"))
-    names.extend(available_graphs(dataset, "knowledge"))
-    return set(map(NamedNode, names))
+    roots = available_graphs(dataset, "ontology")
+    roots.extend(available_graphs(dataset, "knowledge"))
+    return set(map(NamedNode, ontology.scope(dataset, roots)))
 
 
 def _blob_path(workspace, ref):
@@ -195,31 +194,7 @@ def open_workspace(directory):
         dataset = Store(directory / "dataset")
         try:
             ontology.load(dataset)
-            initialize_library(dataset, directory)
             yield dataset
         finally:
             dataset.flush()
             del dataset
-
-
-def initialize_library(dataset, directory):
-    from kernal_library import catalog
-
-    publications = list(catalog.documents())
-    release = sha256()
-    for _, raw in publications:
-        release.update(sha256(raw).digest())
-    marker = Quad(
-        REGISTRY, NamedNode(NAMESPACE + "installedLibrary"), Literal(release.hexdigest()), REGISTRY
-    )
-    if marker in dataset:
-        return
-    for iri, raw in catalog.blobs():
-        if "urn:noema:blob:" + write_blob(directory, raw) != iri:
-            raise ValueError(f"Library file pin mismatch: {iri}")
-    for graph, raw in publications:
-        quads = Dataset(parse(raw, format=RdfFormat.JSON_LD, rename_blank_nodes=True))
-        if {q.graph_name for q in quads} != {NamedNode(graph)}:
-            raise ValueError(f"Distribution graph mismatch: {graph}")
-        publish(dataset, quads, "knowledge")
-    dataset.add(marker)

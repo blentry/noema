@@ -9,5 +9,5 @@ their content hashes, the selected UCUM codes, and the hash of this selection
 are recorded in `sources.json`.
 
 The selection preserves source term identifiers and source predicates. It
-contains the quantity kinds and units needed by the bundled scientific and
-engineering examples.
+contains the quantity kinds and units used by the kernel's offline semantic
+vocabulary.

@@ -58,6 +58,13 @@ class ProtocolCase(unittest.TestCase):
         self.assertNotIn("error", reply, reply)
         return reply["result"]
 
+    def checked(self, *, goal, **parameters):
+        proposal = self.result("propose", goal=goal, **parameters)
+        if proposal["status"] != "proposed":
+            return proposal
+        (candidate,) = proposal["candidates"]
+        return self.result("check-plan", goal=goal, candidate=candidate["calls"], **parameters)
+
     def publish(self, doc, kind="knowledge", **options):
         return self.result("publish", document=doc, kind=kind, **options)
 

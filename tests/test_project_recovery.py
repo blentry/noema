@@ -15,7 +15,7 @@ class ProjectRecoveryTests(ProtocolCase):
             :done a n:Final .""",
             )
         )
-        plan = self.result("plan", goal=self.goal("n:requires :Report ; n:requiresCheck :check"))[
+        plan = self.checked(goal=self.goal("n:requires :Report ; n:requiresCheck :check"))[
             "plan_graph"
         ]
         job = {"execution": BASE + "job", "plan": plan}

@@ -1,8 +1,6 @@
 include AGENTS.md CONTEXT.md uv.lock
 include scripts/*.py
-recursive-include docs *.md *.py *.json
-recursive-include examples *.json *.py *.md
-recursive-include tests *.py *.dat *.md
-recursive-include workbench *.py *.json *.md
-graft library
+recursive-include docs *.md *.json
+prune docs/research/2026-12-09-external-ai
+recursive-include tests *.py
 global-exclude *.py[cod]

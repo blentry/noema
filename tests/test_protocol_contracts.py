@@ -25,7 +25,11 @@ VALID = {
     },
     "publish": {"kind": "knowledge", "document": []},
     "discover": {"output": "urn:test:output", "query": "sensor"},
-    "plan": {"goal": "urn:test:g", "choice": "urn:test:choice"},
+    "propose": {"goal": "urn:test:g", "search_budget": 1},
+    "check-plan": {
+        "goal": "urn:test:g",
+        "candidate": [{"component": "urn:test:c", "graph": "urn:test:release"}],
+    },
     "run": {"plan": "urn:test:p", "execution": "urn:test:e", "inputs": {}, "max_steps": 2},
     "resume": {
         "plan": "urn:test:p",
@@ -59,7 +63,9 @@ class ProtocolContracts(unittest.TestCase):
                 ("publish", {"kind": "goal", "file": "a", "document": []}),
                 ("blob", {}),
                 ("blob", {"file": "a", "ref": "b"}),
-                ("plan", {}),
+                ("propose", {}),
+                ("check-plan", {"goal": "urn:test:g"}),
+                ("check-plan", {"goal": "urn:test:g", "candidate": ["urn:test:choice"]}),
                 ("resume", {"plan": "urn:p"}),
                 ("run", dict(VALID["run"], max_steps=True)),
                 ("classify", {"graphs": ["urn:x", "urn:x"]}),

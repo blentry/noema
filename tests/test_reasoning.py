@@ -8,11 +8,96 @@ from unittest.mock import patch
 from pyoxigraph import Literal, NamedNode, Quad, RdfFormat, Store
 
 from kernal import ontology
+from kernal.graph_workspace import KIND, REGISTRY
 from kernal.rdf import NOEMA
 from kernal.reasoning import classify
 
 
 class ReasoningTests(unittest.TestCase):
+    def test_scope_selects_base_closure_and_only_explicit_domain_modules(self):
+        store = Store()
+        ontology.load(store)
+        modules = {module["id"]: module for module in ontology.modules()}
+        extension = NamedNode("urn:test:scope-extension")
+        store.load(
+            input=f"""
+                @prefix owl: <http://www.w3.org/2002/07/owl#> .
+                <urn:test:domain> a owl:Ontology ; owl:imports <{modules['iof-core']['version_iri']}> .
+            """,
+            format=RdfFormat.TURTLE,
+            to_graph=extension,
+        )
+
+        base = set(ontology.scope(store, []))
+        self.assertEqual(
+            base,
+            {modules[name]["graph"] for name in ("bfo", "iao", "prov-o", "noema-core")},
+        )
+        selected = set(ontology.scope(store, [extension]))
+        self.assertTrue(
+            {
+                extension.value,
+                modules["iof-core"]["graph"],
+                modules["iof-annotation-vocabulary"]["graph"],
+                modules["bfo"]["graph"],
+            }
+            <= selected
+        )
+        self.assertNotIn(modules["noema-shapes"]["graph"], selected)
+        self.assertNotIn(modules["qudt-selected"]["graph"], selected)
+        self.assertNotIn(modules["ucum"]["graph"], selected)
+
+    def test_import_index_uses_source_graphs_and_reports_ambiguous_owners(self):
+        store = Store()
+        first = NamedNode("urn:test:ontology-first")
+        second = NamedNode("urn:test:ontology-second")
+        derived = NamedNode("urn:noema:graph:premises:copied")
+        header = NamedNode("urn:test:ontology")
+        store.load(
+            input=f"<urn:test:ontology> a <{ontology.OWL_ONTOLOGY.value}> .",
+            format=RdfFormat.TURTLE,
+            to_graph=first,
+        )
+        store.load(
+            input=f"<urn:test:ontology> a <{ontology.OWL_ONTOLOGY.value}> .",
+            format=RdfFormat.TURTLE,
+            to_graph=second,
+        )
+        store.add(
+            Quad(header, NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"),
+                 ontology.OWL_ONTOLOGY, derived)
+        )
+        for graph in (first, second):
+            store.add(Quad(graph, KIND, Literal("ontology"), REGISTRY))
+
+        index = ontology.ImportIndex(store)
+        self.assertEqual(index.resolve(header), (first.value, second.value))
+        self.assertEqual(index.resolve(derived), ())
+        self.assertEqual(
+            set(ontology.scope(store, [first])),
+            {
+                first.value,
+                second.value,
+                "urn:noema:ontology:bfo:2020",
+                "urn:noema:ontology:iao:2022-11-07",
+                "urn:noema:ontology:prov-o:2013-04-30",
+                "urn:noema:ontology:noema-core:1.1.0",
+            },
+        )
+
+    def test_scope_keeps_missing_import_visible_to_classification(self):
+        store = Store()
+        ontology.load(store)
+        extension = NamedNode("urn:test:missing-import")
+        target = NamedNode("urn:test:not-installed")
+        store.add(Quad(extension, NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"),
+                       ontology.OWL_ONTOLOGY, extension))
+        store.add(Quad(extension, ontology.OWL_IMPORTS, target, extension))
+        selected = ontology.scope(store, [extension])
+        result = classify(store, selected)
+        self.assertEqual((result["status"], result["reason"]), ("unknown", "unresolved_import"))
+        self.assertIn(target.value, result["detail"])
+
     def test_empty_scope_is_independent_of_loaded_graphs(self):
         store = Store()
         baseline = classify(store, [])

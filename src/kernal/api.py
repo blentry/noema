@@ -12,10 +12,115 @@ from .contracts import ACTIONS, validate_request
 from .library_graph import discover, related
 
 
-def _ontology_scope(dataset):
-    return [
-        m["graph"] for m in ws.ontology.modules() if m["id"] != "noema-shapes"
-    ] + ws.available_graphs(dataset, "ontology")
+def _select(requested, available, label):
+    if extra := set(requested) - set(available):
+        raise ValueError(f"Unavailable or unpublished {label}: {sorted(extra)}")
+    return requested
+
+
+def _extensions(dataset, p):
+    modules = [m["graph"] for m in ws.ontology.modules() if m["role"] != "validation"]
+    return _select(
+        p.get("ontology_graphs", ()), modules + ws.available_graphs(dataset, "ontology"), "ontology"
+    )
+
+
+def _knowledge(dataset, p, key, *, include_unavailable=False):
+    published = ws.published(dataset, "knowledge") + ws.published(dataset, "model")
+    available = ws.available_graphs(dataset, "knowledge") + ws.available_graphs(dataset, "model")
+    choices = published if include_unavailable else available
+    return _select(p.get(key, available), choices, "knowledge graph")
+
+
+def _route(dataset, directory, p, action):
+    from . import route, stages
+    from .governance import unavailable_graphs
+    from .planning_scope import checked_semantic_scope
+    from .reasoning import classify
+
+    goal = p["goal"]
+    _select([goal], ws.available_graphs(dataset, "goal"), "goal")
+    inactive = unavailable_graphs(dataset)
+    read = partial(ws.read_blob, directory)
+    stage, handoff = stages.context(
+        dataset, goal, p.get("root_goal"), p.get("previous_execution"), read=read, inactive=inactive
+    )
+    inherited = {concept: item["source_port"] for concept, item in handoff.items()}
+    knowledge = _knowledge(
+        dataset, p, "knowledge_graphs", include_unavailable=action == "check-plan"
+    )
+    port_graphs = {port.graph.value for port in inherited.values() if port is not None}
+    ontology_graphs = _extensions(dataset, p)
+    if action == "propose":
+        roots = {goal, *port_graphs, *knowledge}
+        if stage and "root_goal" in stage:
+            roots.add(stage["root_goal"])
+        semantic_scope = ws.ontology.scope(dataset, roots, ontology_graphs)
+        route_graphs = set(knowledge) | set(semantic_scope)
+    else:
+        scope = checked_semantic_scope(
+            dataset,
+            goal,
+            p["candidate"],
+            knowledge_graph_iris=knowledge,
+            ontology_graph_iris=ontology_graphs,
+            goal_graph_iris=([stage["root_goal"]] if stage and "root_goal" in stage else ()),
+            inherited=inherited,
+            optimality=p.get("optimality", False),
+        )
+        if inactive.intersection(scope.required_graphs):
+            return {
+                "status": "blocked",
+                "goal": goal,
+                "candidates": [],
+                "selected": None,
+                "submitted_calls": p["candidate"],
+                "near_matches": [{"reason": "unavailable_revision"}],
+            }
+        semantic_scope = set(scope.graphs)
+        route_graphs = set(scope.graphs)
+    if inactive.intersection(semantic_scope):
+        raise ValueError("The semantic scope pins an unavailable revision")
+    semantic = classify(dataset, semantic_scope)
+    checking = action == "check-plan"
+    if semantic["status"] != "consistent":
+        result = {
+            "status": semantic["status"],
+            "goal": goal,
+            "candidates": [],
+            "selected": None,
+            "near_matches": [{"reason": "semantic_" + semantic["status"]}],
+            "semantic_check": semantic,
+        }
+        if checking:
+            result.update(submitted_calls=p["candidate"], optimality=p.get("optimality", False))
+        return result
+    graphs = route_graphs | port_graphs | set(ws.available_graphs(dataset, "assessment"))
+    inferred = semantic["reasoning_graph"]
+    if dataset.contains_named_graph(NamedNode(inferred)):
+        graphs.add(inferred)
+    options = {key: p[key] for key in ("candidate", "optimality", "search_budget") if key in p}
+    quads, result = (route.check_plan if checking else route.propose)(
+        dataset,
+        goal,
+        graphs,
+        stage=stage,
+        inherited=inherited,
+        load_blob=read,
+        semantic_basis=semantic["result_ref"],
+        **options,
+    )
+    kind = "plan" if checking else "proposal"
+    node = NamedNode(result[kind + "_graph"])
+    publication = Quad(node, ws.KIND, Literal(kind), ws.REGISTRY)
+    if dataset.contains_named_graph(node):
+        if publication not in dataset or ws.fingerprint(
+            dataset.quads_for_pattern(None, None, None, node)
+        ) != ws.fingerprint(quads):
+            raise ValueError(f"{kind} identity conflicts with existing graph {node}")
+    else:
+        dataset.extend([*quads, publication])
+    return {**result, "semantic_check": semantic}
 
 
 def _handle(dataset, directory, base, action, p):
@@ -60,7 +165,7 @@ def _handle(dataset, directory, base, action, p):
         )
         return {**ws.publish(dataset, quads, "model"), "report": report}
     if action == "discover":
-        return discover(dataset, **p)
+        return discover(dataset, **{**p, "ontology_graphs": _extensions(dataset, p)})
     if action == "publish":
         document = p["document"] if "document" in p else json.loads((base / p["file"]).read_bytes())
         quads = ws.jsonld(document)
@@ -71,99 +176,49 @@ def _handle(dataset, directory, base, action, p):
         from .reasoning import classify
 
         return classify(
-            dataset,
-            ws.ontology.import_closure(p.get("graphs", _ontology_scope(dataset))),
-            p.get("timeout_seconds", 30),
+            dataset, ws.ontology.scope(dataset, p.get("graphs", ())), p.get("timeout_seconds", 30)
         )
-    if action == "plan":
-        from .reasoning import classify
-        from .route import plan
-
-        goal = p["goal"]
-        if goal not in ws.available_graphs(dataset, "goal"):
-            raise ValueError(f"Unknown published goal graph {goal}")
-        installed = [m["graph"] for m in ws.ontology.modules() if m["id"] != "noema-shapes"]
-        registered = ws.available_graphs(dataset, "ontology")
-        selected = p.get("ontology_graphs", registered)
-        if set(selected) - set(registered + installed):
-            raise ValueError("Ontology scope contains an unpublished module")
-        extensions = sorted(set(installed + selected))
-        semantic = classify(dataset, [*extensions, goal])
-        if semantic["status"] != "consistent":
-            return {"status": semantic["status"], "semantic_check": semantic}
-        available = ws.available_graphs(dataset, "knowledge") + ws.available_graphs(
-            dataset, "model"
-        )
-        knowledge = p.get("knowledge_graphs", available)
-        if set(knowledge) - set(available):
-            raise ValueError("Knowledge scope contains an unpublished graph")
-        graphs = [*knowledge, *extensions, *ws.available_graphs(dataset, "assessment")]
-        inferred = semantic["reasoning_graph"]
-        if dataset.contains_named_graph(NamedNode(inferred)):
-            graphs.append(inferred)
-        options = {key: p[key] for key in ("choice", "search_budget") if key in p}
-        route, result = plan(
-            dataset,
-            goal,
-            graphs,
-            semantic_basis=semantic["result_ref"],
-            load_blob=partial(ws.read_blob, directory),
-            **options,
-        )
-        node = NamedNode(result["plan_graph"])
-        route.add(
-            Quad(
-                node,
-                NamedNode(ws.NAMESPACE + "ontologyScope"),
-                Literal(ws.ontology.fingerprint()),
-                node,
-            )
-        )
-        route.add(Quad(node, NamedNode(ws.NAMESPACE + "usesGraph"), NamedNode(goal), node))
-        if dataset.contains_named_graph(node):
-            stored = dataset.quads_for_pattern(None, None, None, node)
-            if ws.fingerprint(stored) != ws.fingerprint(route):
-                raise ValueError("Plan identity conflicts with existing graph")
-        else:
-            dataset.extend([*route, Quad(node, ws.KIND, Literal("plan"), ws.REGISTRY)])
-        return {**result, "semantic_check": semantic}
+    if action in {"propose", "check-plan"}:
+        return _route(dataset, directory, p, action)
     if action == "assess":
         from .assessment import assess
 
         return assess(
             dataset,
             p["case"],
-            p.get("graphs", ws.available_graphs(dataset, "knowledge")),
+            _knowledge(dataset, p, "graphs"),
+            ontology_graphs=_extensions(dataset, p),
             load_blob=partial(ws.read_blob, directory),
             save_blob=partial(ws.write_blob, directory),
         )
+    from . import stages
+    from .governance import unavailable_graphs
     from .workflow import run
 
-    plan = NamedNode(p["plan"])
-    if (
-        Quad(plan, ws.KIND, Literal("plan"), ws.REGISTRY) not in dataset
-        or Quad(plan, ws.TYPE, NamedNode(ws.NAMESPACE + "Plan"), plan) not in dataset
-        or Quad(plan, NamedNode(ws.NAMESPACE + "status"), NamedNode(ws.NAMESPACE + "ready"), plan)
-        not in dataset
-    ):
-        raise ValueError("A ready plan is required")
-    if action == "resume" and not dataset.contains_named_graph(NamedNode(p["execution"])):
+    plan = stages.ready_plan(dataset, NamedNode(p["plan"]))
+    existing = dataset.contains_named_graph(NamedNode(p["execution"]))
+    if action == "resume" and not existing:
         raise ValueError("Unknown execution")
-    if not dataset.contains_named_graph(NamedNode(p["execution"])):
-        from .governance import unavailable
-
-        if plan.value in unavailable(dataset):
-            raise ValueError("The plan pins an unavailable revision")
+    inactive = unavailable_graphs(dataset)
+    revoked = plan.value in inactive
+    if not existing and revoked:
+        raise ValueError("The plan pins an unavailable revision")
+    inputs = p.get("inputs")
+    if not existing or inputs is not None:
+        inputs = stages.inputs(
+            dataset, plan, inputs, read=partial(ws.read_blob, directory), inactive=inactive
+        )
     return run(
         dataset,
         plan,
         p["execution"],
+        revoked=revoked,
+        inputs=inputs,
         load_blob=partial(ws.read_blob, directory),
         save_blob=partial(ws.write_blob, directory),
         **{
             key: p[key]
             for key in (
-                "inputs",
                 "answer",
                 "max_steps",
                 "max_actions",

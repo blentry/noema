@@ -1,13 +1,14 @@
 """Native goals through graph discovery, explanation, selection and execution."""
 
 from hashlib import sha256
+from fractions import Fraction
 import unittest
 
 from pyoxigraph import Literal, NamedNode, Quad, RdfFormat, Store
 
 from kernal.rdf import NOEMA
-from kernal.route import plan
-from kernal.workflow import run
+from kernal.route import check_plan, propose
+from kernal.workflow import completed_outputs, run
 
 
 def iri(local):
@@ -16,6 +17,10 @@ def iri(local):
 
 def n(local):
     return NamedNode(NOEMA + local)
+
+
+def call(component, graph):
+    return {"component": iri(component).value, "graph": iri(graph).value}
 
 
 class RouteTests(unittest.TestCase):
@@ -57,14 +62,14 @@ class RouteTests(unittest.TestCase):
         """,
         )
         self.load("hidden", ":hidden a :reader ; n:provides :report ; n:entry :hiddenEntry .")
-        graph, result = plan(self.db, goal.value, [library, types])
+        graph, result = check_plan(self.db, goal.value, [library, types], candidate=[call("good", "lib")])
         self.assertEqual(result["status"], "ready")
         (candidate,) = result["candidates"]
         self.assertEqual(candidate["steps"][0]["component"], iri("good").value)
         self.assertEqual(candidate["steps"][0]["evidence"], [iri("case").value])
         self.assertEqual([edge[-1] for edge in candidate["outputs"][0]["path"]], [types.value] * 2)
         self.assertEqual(
-            {near["reason"] for near in result["near_matches"]},
+            {near["reason"] for near in propose(self.db, goal, [library, types])[1]["near_matches"]},
             {
                 "scope_mismatch",
                 "component_type_mismatch",
@@ -119,8 +124,8 @@ class RouteTests(unittest.TestCase):
         """,
         )
         terms = self.load("terms", ":reading rdfs:subClassOf :measurement .")
-        graph, result = plan(self.db, goal, [target, terms, source])
-        again, summary = plan(self.db, goal, [source, target, terms, target])
+        graph, result = check_plan(self.db, goal, [target, terms, source], candidate=[call("p", "producer"), call("c", "consumer")])
+        again, summary = check_plan(self.db, goal, [source, target, terms, target], candidate=[call("p", "producer"), call("c", "consumer")])
         self.assertEqual((set(again), summary), (set(graph), result))
         (candidate,) = result["candidates"]
         self.assertEqual(
@@ -155,7 +160,7 @@ class RouteTests(unittest.TestCase):
             :done a n:Final .
         """,
         )
-        graph, result = plan(self.db, goal, [source])
+        graph, result = check_plan(self.db, goal, [source], candidate=[call("p", "producer")])
         self.db.extend(graph)
         out = run(
             self.db,
@@ -181,12 +186,12 @@ class RouteTests(unittest.TestCase):
             """
             :c a n:Component ; n:requires :sample ; n:provides :report ; n:entry :e ;
                 n:inputPort :expects .
-            :expects n:portName "x" ; n:concept :sample ; n:field :expected .
+            :expects n:portName "x" ; n:concept :sample ; n:field :expected . :e a n:Final .
             :expected n:pointer "/value" ; n:hasUnit :K ; n:role "point" ;
                       n:frame :sensor ; n:valueType "number" ; n:min 1 ; n:max 6 .
         """,
         )
-        graph, result = plan(self.db, goal, [library])
+        graph, result = check_plan(self.db, goal, [library], candidate=[call("c", "lib")])
         self.assertEqual(result["status"], "ready")
         self.assertTrue(
             any(q.predicate == n("fromPort") and q.object == iri("wire") for q in graph)
@@ -201,13 +206,13 @@ class RouteTests(unittest.TestCase):
             bad = Quad(iri("expected"), n(prop), after, library)
             self.db.remove(good)
             self.db.add(bad)
-            _, report = plan(self.db, goal, [library])
+            _, report = check_plan(self.db, goal, [library], candidate=[call("c", "lib")])
             self.assertEqual(report["status"], "blocked", prop)
             self.assertIn("interface_mismatch", {x["reason"] for x in report["near_matches"]})
             self.db.remove(bad)
             self.db.add(good)
         self.db.remove(Quad(iri("g"), n("availablePort"), iri("wire"), goal))
-        _, report = plan(self.db, goal, [library])
+        _, report = check_plan(self.db, goal, [library], candidate=[call("c", "lib")])
         self.assertEqual(report["status"], "blocked")
 
     def test_ambiguous_subtype_sources_require_a_more_specific_input(self):
@@ -215,9 +220,9 @@ class RouteTests(unittest.TestCase):
         lib = self.load(
             "lib",
             """:a rdfs:subClassOf :reading . :b rdfs:subClassOf :reading .
-            :c a n:Component ; n:requires :reading ; n:provides :report ; n:entry :e .""",
+            :c a n:Component ; n:requires :reading ; n:provides :report ; n:entry :e . :e a n:Final .""",
         )
-        _, result = plan(self.db, goal, [lib])
+        _, result = check_plan(self.db, goal, [lib], candidate=[call("c", "lib")])
         self.assertEqual(result["status"], "blocked")
         self.assertIn("ambiguous_input", {x["reason"] for x in result["near_matches"]})
 
@@ -227,14 +232,14 @@ class RouteTests(unittest.TestCase):
             "lib",
             """
             :c a n:Component ; n:provides :answer ; n:entry :e ; n:evidence :case ;
-               n:usesGraph :cases .
+               n:usesGraph :cases . :e a n:Final .
         """,
         )
         references = self.load("cases", ":other a n:QualificationCase .")
-        _, missing = plan(self.db, goal, [release, references])
+        _, missing = check_plan(self.db, goal, [release, references], candidate=[call("c", "lib")])
         self.assertIn("missing_evidence", {d["reason"] for d in missing["near_matches"]})
         self.load("cases", ":case a n:QualificationCase .")
-        graph, ok = plan(self.db, goal, [release, references])
+        graph, ok = check_plan(self.db, goal, [release, references], candidate=[call("c", "lib")])
         self.assertEqual(ok["status"], "ready")
         self.assertIn(
             Quad(
@@ -243,18 +248,18 @@ class RouteTests(unittest.TestCase):
             graph,
         )
         self.load("lib", ":case a n:QualificationCase .")
-        _, ambiguous = plan(self.db, goal, [release, references])
+        _, ambiguous = check_plan(self.db, goal, [release, references], candidate=[call("c", "lib")])
         self.assertIn("ambiguous_evidence", {d["reason"] for d in ambiguous["near_matches"]})
 
     def test_existing_input_graph_cannot_be_used_as_plan_destination(self):
         goal = self.goal("n:requires :answer")
-        release = self.load("lib", ":c a n:Component ; n:provides :answer ; n:entry :e .")
-        _, result = plan(self.db, goal, [release])
+        release = self.load("lib", ":c a n:Component ; n:provides :answer ; n:entry :e . :e a n:Final .")
+        _, result = check_plan(self.db, goal, [release], candidate=[call("c", "lib")])
         reserved = NamedNode(result["plan_graph"])
         existing = Quad(iri("authored"), n("version"), Literal("1"), reserved)
         self.db.add(existing)
         with self.assertRaisesRegex(ValueError, "collides"):
-            plan(self.db, goal, [release, reserved])
+            check_plan(self.db, goal, [release, reserved], candidate=[call("c", "lib")])
         self.assertEqual(list(self.db.quads_for_pattern(None, None, None, reserved)), [existing])
 
     def test_missing_inputs_cycles_and_hard_constraints_on_upstream_components(self):
@@ -269,7 +274,7 @@ class RouteTests(unittest.TestCase):
         """,
         )
         self.load("outside", ":supplier a n:Component ; n:provides :missing ; n:satisfies :safe .")
-        graph, result = plan(self.db, goal, [library])
+        graph, result = propose(self.db, goal, [library])
         self.assertEqual(result["status"], "blocked")
         self.assertFalse(any(q.predicate == n("entry") for q in graph))
         self.assertIn("cycle", {d["reason"] for d in result["near_matches"]})
@@ -285,9 +290,9 @@ class RouteTests(unittest.TestCase):
                 for d in result["near_matches"]
             )
         )
-        self.load("lib", ":ok a n:Component ; n:provides :b ; n:satisfies :safe ; n:entry :end .")
-        _, result = plan(self.db, goal, [library])
-        self.assertEqual(result["status"], "ready")
+        self.load("lib", ":ok a n:Component ; n:provides :b ; n:satisfies :safe ; n:entry :end . :end a n:Final . :use1 a n:Final .")
+        _, result = propose(self.db, goal, [library])
+        self.assertEqual(result["status"], "proposed")
 
     def test_only_explicit_supplemental_inference_can_supply_an_input_type(self):
         from kernal.reasoning import classify
@@ -306,10 +311,10 @@ class RouteTests(unittest.TestCase):
         """,
         )
         inferred = classify(self.db, [ontology])["reasoning_graph"]
-        _, without = plan(self.db, goal, [lib, ontology])
+        _, without = propose(self.db, goal, [lib, ontology])
         self.assertEqual(without["status"], "blocked")
-        _, with_inference = plan(self.db, goal, [lib, ontology, inferred])
-        self.assertEqual(with_inference["status"], "ready")
+        _, with_inference = propose(self.db, goal, [lib, ontology, inferred])
+        self.assertEqual(with_inference["status"], "proposed")
         (route,) = with_inference["candidates"]
         self.assertIn(inferred, route["graphs"])
         self.assertEqual(route["steps"][0]["inputs"][0]["path"][0][-1], inferred)
@@ -320,11 +325,11 @@ class RouteTests(unittest.TestCase):
             "lib",
             """
             :p a n:Component ; n:provides :a, :b ; n:entry :p1 .
-            :x1 a n:Component ; n:provides :x ; n:requires :a ; n:entry :x2 .
+            :x1 a n:Component ; n:provides :x ; n:requires :a ; n:entry :x2 . :x2 a n:Final . :p1 a n:Final . :y2 a n:Final .
             :y1 a n:Component ; n:provides :y ; n:requires :b ; n:entry :y2 .
         """,
         )
-        _, result = plan(self.db, goal, [library])
+        _, result = propose(self.db, goal, [library])
         (route,) = result["candidates"]
         self.assertEqual(
             [s["component"] for s in route["steps"]], [iri(c).value for c in ("p", "x1", "y1")]
@@ -342,34 +347,27 @@ class RouteTests(unittest.TestCase):
             :b a n:Component ; n:provides :answer ; n:entry :B ; :cost 5 ; :quality 8 .
             :c a n:Component ; n:provides :answer ; n:entry :C ; :cost 6 ; :quality 7 .
             :d a n:Component ; n:provides :answer ; n:entry :D ; :cost 10 ; :quality 12 .
-            :e a n:Component ; n:provides :answer ; n:entry :E ; :quality 30 .
+            :e a n:Component ; n:provides :answer ; n:entry :E ; :quality 30 . :A a n:Final . :B a n:Final . :C a n:Final . :D a n:Final . :E a n:Final .
         """,
         )
-        graph, report = plan(self.db, goal, [library])
-        self.assertEqual(report["status"], "selection_required")
+        graph, report = propose(self.db, goal, [library])
+        self.assertEqual(report["status"], "proposed")
         self.assertFalse(any(q.predicate == n("entry") for q in graph))
         choices = {c["steps"][0]["component"]: c for c in report["candidates"]}
         self.assertEqual(set(choices), {iri("a").value, iri("b").value})
         self.assertEqual(
             {d["reason"] for d in report["near_matches"]},
-            {"constraint_violation", "missing_or_ambiguous_metric"},
+            {"constraint_violation", "missing_or_ambiguous_metric", "unknown_aggregation"},
         )
-        invalid = Quad(iri("g"), n("select"), iri("d"), goal)
-        self.db.add(invalid)
-        _, bad = plan(self.db, goal, [library])
-        self.assertIsNone(bad["selected"])
-        self.assertIn("invalid_selection", {d["reason"] for d in bad["near_matches"]})
-        self.db.remove(invalid)
-        selected = choices[iri("b").value]["id"]
-        via_graph, via_api = plan(self.db, goal, [library], choice=selected)
-        self.assertEqual(via_api["status"], "ready")
-        self.assertTrue(
-            any(q.predicate == n("invokes") and q.object == iri("b") for q in via_graph)
-        )
-        self.db.add(Quad(iri("g"), n("select"), NamedNode(selected), goal))
-        graph, result = plan(self.db, goal, [library])
+        selected = choices[iri("b").value]
+        graph, result = check_plan(self.db, goal, [library], candidate=selected["calls"], optimality=True)
         self.assertEqual(result["status"], "ready")
-        self.assertEqual(result["selected"], selected)
+        self.assertEqual(result["selected"], selected["id"])
+        self.assertTrue(any(q.predicate == n("invokes") and q.object == iri("b") for q in graph))
+        dominated = [call("c", "lib")]
+        self.assertEqual(check_plan(self.db, goal, [library], candidate=dominated)[1]["status"], "ready")
+        _, rejected = check_plan(self.db, goal, [library], candidate=dominated, optimality=True)
+        self.assertIn("dominated_candidate", {r["reason"] for r in rejected["near_matches"]})
 
     def test_route_bound_counts_shared_step_once_and_fails_closed_without_aggregation(self):
         goal = self.goal(
@@ -379,23 +377,23 @@ class RouteTests(unittest.TestCase):
             "lib",
             """
             :one a n:Component ; n:entry :e ; n:provides :x, :y ; :cost 1.75 .
-            :two a n:Component ; n:entry :f ; n:requires :x, :y ; n:provides :z ; :cost 1.25 .
+            :two a n:Component ; n:entry :f ; n:requires :x, :y ; n:provides :z ; :cost 1.25 . :e a n:Final . :f a n:Final .
         """,
         )
-        _, result = plan(self.db, goal, [library])
+        _, result = propose(self.db, goal, [library])
         self.assertIn("unknown_aggregation", {d["reason"] for d in result["near_matches"]})
         self.load("lib", ":cost n:aggregate n:sum .")
-        _, result = plan(self.db, goal, [library])
-        self.assertEqual(result["status"], "selection_required")
+        _, result = propose(self.db, goal, [library])
+        self.assertEqual(result["status"], "proposed")
         self.assertEqual(result["candidates"][0]["metrics"], {iri("cost").value: "3.00"})
 
     def test_available_output_can_complete_empty_plan_but_cannot_bypass_guarantee(self):
         goal = self.goal("n:requires :x ; n:available :x")
-        graph, result = plan(self.db, goal, [])
+        graph, result = check_plan(self.db, goal, [], candidate=[])
         self.db.extend(graph)
         self.assertEqual(run(self.db, result["plan_graph"], iri("run"))["status"], "completed")
         self.load("goal", ":g n:hardConstraint :verified .")
-        _, report = plan(self.db, goal, [])
+        _, report = check_plan(self.db, goal, [], candidate=[])
         self.assertEqual(report["status"], "blocked")
 
     def test_available_and_unreachable_check_cannot_bypass_runtime_acceptance(self):
@@ -406,11 +404,11 @@ class RouteTests(unittest.TestCase):
             :done a n:Final . :verify a n:Check ; n:guardKey "ok" ; n:equals true ; n:next :done .
         """,
         )
-        _, result = plan(self.db, goal, [library])
+        _, result = propose(self.db, goal, [library])
         self.assertEqual(result["status"], "blocked")
         self.assertIn("unreachable_check", {r["reason"] for r in result["near_matches"]})
         self.load("lib", ":checked a n:Component ; n:entry :verify ; n:provides :x .")
-        graph, result = plan(self.db, goal, [library])
+        graph, result = check_plan(self.db, goal, [library], candidate=[call("checked", "lib")])
         self.db.extend(graph)
         self.assertEqual(
             run(self.db, result["plan_graph"], iri("run"), inputs={"ok": False})["status"],
@@ -437,7 +435,7 @@ class RouteTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 q = Quad(iri("given"), n("resource"), Literal(mode), goal)
                 self.db.add(q)
-                _, report = plan(self.db, goal, [lib])
+                _, report = check_plan(self.db, goal, [lib], candidate=[call("c", "lib")])
                 self.assertEqual(report["status"], expected)
                 if mode == "information":
                     self.assertEqual(
@@ -472,7 +470,7 @@ class RouteTests(unittest.TestCase):
         for mode in ("exclusive", "consumable"):
             for p in ("a", "b"):
                 self.db.add(Quad(iri(p), n("resource"), n(mode), goal))
-            _, report = plan(self.db, goal, [lib])
+            _, report = check_plan(self.db, goal, [lib], candidate=[call("first", "lib"), call("second", "lib")])
             if mode == "exclusive":
                 self.assertEqual(report["status"], "ready")
             else:
@@ -489,7 +487,7 @@ class RouteTests(unittest.TestCase):
             self.db.add(Quad(iri(p), n("resource"), n("consumable"), goal))
         self.db.remove(Quad(iri("b"), n("subjectInstance"), iri("single"), goal))
         self.db.add(Quad(iri("b"), n("subjectInstance"), iri("another"), goal))
-        self.assertEqual(plan(self.db, goal, [lib])[1]["status"], "ready")
+        self.assertEqual(check_plan(self.db, goal, [lib], candidate=[call("first", "lib"), call("second", "lib")])[1]["status"], "ready")
 
     def test_consumed_input_cannot_be_delivered_again_but_can_be_replenished(self):
         goal = self.goal(
@@ -500,14 +498,14 @@ class RouteTests(unittest.TestCase):
             "lib",
             ":test a n:Component ; n:requires :sample ; n:provides :answer ; n:entry :e . :e a n:Final .",
         )
-        self.assertEqual(plan(self.db, goal, [lib])[1]["status"], "blocked")
+        self.assertEqual(propose(self.db, goal, [lib])[1]["status"], "blocked")
         self.load(
             "lib",
             """:supply a n:Component ; n:requires :answer ; n:provides :sample ; n:entry :e ;
                     n:outputPort [n:concept :sample ; n:portName "fresh" ; n:resource "consumable"] .""",
         )
-        _, ready = plan(self.db, goal, [lib])
-        self.assertEqual(ready["status"], "ready")
+        _, ready = propose(self.db, goal, [lib])
+        self.assertEqual(ready["status"], "proposed")
         self.assertEqual(
             [s["component"] for s in ready["candidates"][0]["steps"]],
             [iri("test").value, iri("supply").value],
@@ -519,13 +517,13 @@ class RouteTests(unittest.TestCase):
             "lib",
             """
             :a a n:Component ; n:provides :report ; n:entry :one .
-            :b a n:Component ; n:provides :report ; n:entry :two .
+            :b a n:Component ; n:provides :report ; n:entry :two . :one a n:Final . :two a n:Final .
         """,
         )
-        full, report = plan(self.db, goal, [lib])
+        full, report = propose(self.db, goal, [lib])
         candidate = report["candidates"][0]["id"]
         for budget, count in ((1, 0), (4, 1)):
-            graph, partial = plan(self.db, goal, [lib], choice=candidate, search_budget=budget)
+            graph, partial = propose(self.db, goal, [lib], search_budget=budget)
             self.assertEqual((partial["status"], partial["selected"]), ("unknown", None))
             self.assertEqual(len(partial["candidates"]), count)
             self.assertEqual(partial["explored"], budget)
@@ -534,13 +532,13 @@ class RouteTests(unittest.TestCase):
             self.assertNotIn("unsatisfied_goal", reasons)
             self.assertNotIn("invalid_selection", reasons)
             self.assertFalse(any(q.predicate == n("entry") for q in graph))
-        again, complete = plan(self.db, goal, [lib], search_budget=100)
+        again, complete = propose(self.db, goal, [lib], search_budget=100)
         self.assertEqual((complete, set(again)), (report, set(full)))
-        _, chosen = plan(self.db, goal, [lib], search_budget=100, choice=candidate)
+        _, chosen = check_plan(self.db, goal, [lib], search_budget=100, candidate=report["candidates"][0]["calls"], optimality=True)
         self.assertEqual(chosen["selected"], candidate)
         for invalid in (0, -1, True, 2.5):
             with self.assertRaisesRegex(ValueError, "positive integer"):
-                plan(self.db, goal, [lib], search_budget=invalid)
+                propose(self.db, goal, [lib], search_budget=invalid)
 
     def test_default_budget_bounds_a_wide_pareto_frontier(self):
         from kernal.route import DEFAULT_SEARCH_BUDGET
@@ -549,10 +547,10 @@ class RouteTests(unittest.TestCase):
         lib = self.load(
             "lib",
             " ".join(
-                f":p{i} a n:Component ; n:provides :report ; n:entry :e ." for i in range(150)
+                f":p{i} a n:Component ; n:provides :report ; n:entry :e . :e a n:Final ." for i in range(150)
             ),
         )
-        graph, result = plan(self.db, goal, [lib])
+        graph, result = propose(self.db, goal, [lib])
         self.assertEqual((result["status"], result["explored"]), ("unknown", DEFAULT_SEARCH_BUDGET))
         self.assertGreater(len(result["candidates"]), 1)
         self.assertFalse(any(q.predicate == n("entry") for q in graph))
@@ -597,14 +595,13 @@ class RouteTests(unittest.TestCase):
             self.assertEqual(publish(registry, quads, kind), publication)
         self.assertEqual(published(registry, "knowledge"), sorted(g.value for g in available))
         self.db = registry
-        _, initial = plan(self.db, goal, available)
-        self.assertEqual(initial["status"], "selection_required")
+        _, initial = propose(self.db, goal, available)
+        self.assertEqual(initial["status"], "proposed")
         by_version = {c["steps"][0]["implementation_version"]: c for c in initial["candidates"]}
         self.assertEqual(set(by_version), {"1", "2"})
         for v, release in enumerate(versions, 1):
-            selected = by_version[str(v)]["id"]
-            opts = {"choice": selected, "semantic_basis": iri("basis").value}
-            graph, ready = plan(self.db, goal, available, **opts)
+            opts = {"candidate": by_version[str(v)]["calls"], "semantic_basis": iri("basis").value}
+            graph, ready = check_plan(self.db, goal, available, **opts)
             step = by_version[str(v)]["steps"][0]
             self.assertEqual(
                 (
@@ -627,13 +624,13 @@ class RouteTests(unittest.TestCase):
             self.assertEqual(
                 outcome, run(self.db, root, iri(f"run-{v}"), load_blob=blobs.__getitem__)
             )
-            retry, retried = plan(self.db, goal, list(reversed(available)), **opts)
+            retry, retried = check_plan(self.db, goal, list(reversed(available)), **opts)
             self.assertEqual((set(retry), retried), (set(graph), ready))
         self.db.add(Quad(iri("g"), n("usesGraph"), versions[1], goal))
-        _, pinned = plan(self.db, goal, available)
-        self.assertEqual(pinned["status"], "ready")
-        self.assertEqual(pinned["selected"], by_version["2"]["id"])
-        _, missing = plan(self.db, goal, versions)
+        _, pinned = propose(self.db, goal, available)
+        self.assertEqual(pinned["status"], "proposed")
+        self.assertEqual([c["id"] for c in pinned["candidates"]], [by_version["2"]["id"]])
+        _, missing = propose(self.db, goal, versions)
         self.assertIn("missing_component_revision", {d["reason"] for d in missing["near_matches"]})
 
     def test_external_implementation_preserves_contract_port_and_required_checks(self):
@@ -662,7 +659,7 @@ class RouteTests(unittest.TestCase):
             :done a n:Final .
         """,
         )
-        _, rejected = plan(self.db, goal, [contract, v1, v2])
+        _, rejected = propose(self.db, goal, [contract, v1, v2])
         self.assertEqual(rejected["status"], "blocked")
         self.assertTrue(
             {"unreachable_check", "implementation_scope_mismatch"}
@@ -670,7 +667,7 @@ class RouteTests(unittest.TestCase):
         )
         self.db.remove(Quad(iri("impl"), n("scope"), iri("other"), v1))
         self.db.add(Quad(iri("impl"), n("scope"), iri("bench"), v1))
-        graph, ready = plan(self.db, goal, [contract, v1, v2])
+        graph, ready = check_plan(self.db, goal, [contract, v1, v2], candidate=[call("c", "contract") | {"implementation": iri("impl").value, "implementation_graph": v1.value}])
         self.assertEqual(ready["status"], "ready")
         self.db.extend(graph)
         for value, expected in ((1, "completed"), (2, "rejected")):
@@ -694,13 +691,13 @@ class RouteTests(unittest.TestCase):
         )
         code = self.load("code", ":execute a n:Final .")
         graphs = [contract, impl, code]
-        _, missing = plan(self.db, goal, graphs)
+        _, missing = propose(self.db, goal, graphs)
         self.assertEqual(missing["status"], "blocked")
         self.assertIn(
             "invalid_implementation_entry", {d["reason"] for d in missing["near_matches"]}
         )
         self.load("implementation", ":engine n:usesGraph :code .")
-        _, ready = plan(self.db, goal, graphs)
+        _, ready = check_plan(self.db, goal, graphs, candidate=[call("c", "contract") | {"implementation": iri("engine").value, "implementation_graph": impl.value}])
         self.assertEqual(ready["status"], "ready")
         self.assertEqual(ready["candidates"][0]["steps"][0]["implementation_graph"], impl.value)
 
@@ -735,23 +732,28 @@ class RouteTests(unittest.TestCase):
         assessment = self.load(
             "assessment",
             f"""
-            :assessment n:claimJudgment :observed ; n:usesGraph :release .
+            @prefix prov: <http://www.w3.org/ns/prov#> .
+            :assessment a n:Assessment ; n:status "passed" ; n:claimJudgment :observed ;
+                n:caseJudgment :outcome ; n:judgment :outcome, :observed ;
+                n:execution :trial ; prov:used :trial ; n:usesGraph :release .
             :release n:graphDigest "{digest}" .
-            :observed {context} ; n:version "1" ; n:scope :tested ; n:verdict "pass" ;
-                n:positive true ; n:grade 2 ; n:expectedOutcome "pass" ; n:certificate :certificate .
-            :certificate n:claim :claim ; n:scope :tested .
+            :observed {context} ; n:version "1" ; n:implementation :c ; n:implementationGraph :release ; n:implementationVersion "1" ; n:scopeVersion "1" ; n:scope :tested ; n:verdict "pass" ;
+                n:positive true ; n:grade 2 ; n:expectedOutcome "pass" .
+            :observed a n:Judgment ; prov:wasGeneratedBy :assessment .
         """,
         )
         self.db.add(Quad(assessment, KIND, Literal("assessment"), REGISTRY))
+        self.load("trial", ':trial n:status "completed" ; n:executesPlan :trialPlan ; n:judgment :accepted . :accepted n:accepted true .')
+        self.db.add(Quad(assessment, n("graphDigest"), Literal(fingerprint(self.db.quads_for_pattern(None, None, None, assessment))), REGISTRY))
         load = dict(zip(refs, raw)).__getitem__
         for graphs, reader in [([release], load), ([release, assessment], None)]:
-            graph, report = plan(self.db, goal, graphs, load_blob=reader, search_budget=1)
+            graph, report = propose(self.db, goal, graphs, load_blob=reader, search_budget=1)
             self.assertEqual(report["status"], "unknown")
             self.assertEqual(report["near_matches"][0]["reason"], "evidence_not_entailed")
             self.assertEqual(report["evidence_decisions"][0]["scope"], iri("wanted").value)
             self.assertFalse(any(q.predicate == n("entry") for q in graph))
             self.assertTrue(any(q.predicate == n("limit") for q in graph))
-        graph, report = plan(self.db, goal, [assessment, release], load_blob=load)
+        graph, report = check_plan(self.db, goal, [assessment, release], candidate=[call("c", "release")], load_blob=load)
         (decision,) = report["evidence_decisions"]
         self.assertEqual(
             (report["status"], decision["status"], decision["judgment"]),
@@ -766,33 +768,119 @@ class RouteTests(unittest.TestCase):
             ("requirementGraph", "goal"),
             ("assessmentGraph", "assessment"),
             ("judgment", "observed"),
-            ("witness", "certificate"),
             ("scope", "wanted"),
         ]:
             self.assertIn(Quad(node, n(predicate), iri(value), root), graph)
         self.assertIn(Quad(root, n("evidenceGraph"), assessment, root), graph)
         self.assertFalse(self.db.contains_named_graph(root))
-        retry, result = plan(self.db, goal, [release, assessment], load_blob=load)
+        retry, result = check_plan(self.db, goal, [release, assessment], candidate=[call("c", "release")], load_blob=load)
         self.assertEqual((set(retry), result), (set(graph), report))
         second = Quad(iri("g"), n("requiresEvidence"), iri("unproved"), goal)
         self.db.add(second)
-        _, mixed = plan(self.db, goal, [release, assessment], load_blob=load)
+        _, mixed = propose(self.db, goal, [release, assessment], load_blob=load)
         self.assertEqual(mixed["status"], "unknown")
         self.assertEqual({d["status"] for d in mixed["evidence_decisions"]}, {"pass", "unknown"})
         self.db.remove(second)
         self.db.add(Quad(iri("c"), n("version"), Literal("2"), release))
-        _, changed = plan(self.db, goal, [release, assessment], load_blob=load)
+        _, changed = propose(self.db, goal, [release, assessment], load_blob=load)
         self.assertEqual(changed["status"], "unknown")
 
     def test_evidence_requirements_must_be_named(self):
         goal = self.goal('n:requires :answer ; n:requiresEvidence "not-a-reference"')
         with self.assertRaisesRegex(ValueError, "requiresEvidence"):
-            plan(self.db, goal, [])
+            propose(self.db, goal, [])
+
+    def test_stage_freezes_bound_anonymous_output_and_rechecks_numeric_fields(self):
+        goal = self.goal("n:available :seed ; n:availablePort :given ; n:requires :reading")
+        self.load("goal", ':given n:concept :seed ; n:portName "raw" ; n:subjectInstance :probe .')
+        code = b"def run(inputs, parameters): return {'out': {'v': 1.25}, 'ok': True}"
+        digest = "sha256:" + sha256(code).hexdigest()
+        release = self.load("release", f'''
+            :producer a n:Component ; n:entry :compute ; n:requiresCheck :check ;
+                n:requires :seed ; n:provides :measured ;
+                n:inputPort [ n:concept :seed ; n:portName "seed" ; n:subjectVariable :s ] ;
+                n:outputPort [ n:concept :measured ; n:portName "out" ; n:resource "consumable" ;
+                    n:subjectVariable :s ; n:field [ n:pointer "/v" ; n:min 1.25 ; n:max 1.50 ;
+                        n:valueType "number" ; n:unitCode "K" ] ] .
+            :measured rdfs:subClassOf :reading .
+            :compute a n:Bound ; n:source <urn:noema:blob:{digest}> ; n:next :check .
+            :check a n:Check ; n:guardKey "ok" ; n:equals true ; n:next :end . :end a n:Final .
+        ''')
+        plan, ready = check_plan(self.db, goal, [release], candidate=[call("producer", "release")])
+        self.assertEqual(ready["status"], "ready", ready["near_matches"])
+        previous = NamedNode(ready["plan_graph"])
+        self.db.extend(plan)
+        execution = iri("observed")
+        result = run(self.db, previous, execution, inputs={iri("seed").value: 1},
+                     load_blob={digest: code}.__getitem__)
+        self.assertTrue(result["accepted"], result)
+        (key, delivery), = completed_outputs(self.db, execution, previous).items()
+        port = delivery["source_port"]
+        self.assertEqual((key, port.graph, delivery["material"]), (iri("measured").value, previous, iri("probe").value))
+        self.assertIsInstance(port.node, NamedNode)
+        self.assertEqual(port.facets[""], {"subjectInstance": iri("probe"), "resource": Literal("consumable")})
+        self.assertEqual(port.facets["/v"], {"min": Fraction(5,4), "max": Fraction(3,2), "unitCode": Literal("K"), "valueType": Literal("number")})
+
+        successor = self.load("next-goal", ":nextGoal a n:Goal ; n:requires :measured .")
+        stage = {"root_goal": goal.value, "previous_execution": execution.value}
+        graph, checked = check_plan(self.db, successor, [previous], candidate=[], stage=stage, inherited={key: port})
+        root = NamedNode(checked["plan_graph"])
+        self.assertEqual(checked["status"], "ready", checked["near_matches"])
+        self.assertIn(Quad(root, n("previousExecution"), execution, root), graph)
+        self.assertIn(Quad(root, n("rootGoalGraph"), goal, root), graph)
+        self.assertIn(Quad(root, n("usesGraph"), previous, root), graph)
+        (binding,) = [q.object for q in graph if q.subject == root and q.predicate == n("stageInput")]
+        for predicate, obj in (("dataKey", iri("measured")), ("sourcePort", port.node), ("portGraph", previous),
+                               ("material", Literal(iri("probe").value)), ("resource", Literal("consumable"))):
+            self.assertIn(Quad(binding, n(predicate), obj, root), graph)
+        self.db.extend(graph)
+        ok = run(self.db, root, iri("received"), inputs={key: delivery["value"]})
+        bad = run(self.db, root, iri("outside"), inputs={key: {"v": 2}})
+        self.assertEqual((ok["status"], bad["status"], bad["steps"]), ("completed", "rejected", 0))
+
+    def test_inherited_untyped_value_cannot_bootstrap_an_available_port_facet(self):
+        goal = self.goal('n:available :reading ; n:requires :reading ; n:availablePort [ n:concept :reading ; n:portName "r" ; n:min 1 ]')
+        stage = {"root_goal": goal.value, "previous_execution": iri("prior").value}
+        for handler, args in ((propose, {}), (check_plan, {"candidate": []})):
+            graph, result = handler(self.db, goal, [], inherited={iri("reading"): None}, stage=stage, **args)
+            self.assertEqual(result["status"], "blocked")
+            self.assertIn("inherited_port_mismatch", {x["reason"] for x in result["near_matches"]})
+            self.assertFalse(any(q.predicate == n("entry") for q in graph))
+
+    def test_explicit_candidate_validation_and_feasibility_without_search(self):
+        goal = self.goal('n:requires :result ; n:hardConstraint :safe')
+        release = self.load('lib', ':c a n:Component ; n:entry :e ; n:provides :result . :e a n:Final .')
+        candidate = [call("c", "lib")]
+        for invalid in (None, {}, [candidate[0] | {"entry": iri("fake").value}],
+                        [candidate[0] | {"implementation": iri("other").value}], [call("c", "lib") | {"graph": "relative"}]):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                check_plan(self.db, goal, [release], candidate=invalid)
+        _, blocked = check_plan(self.db, goal, [release], candidate=candidate)
+        self.assertEqual(blocked["near_matches"][0]["reason"], "unproven_constraint")
+        self.load('lib', ':c n:satisfies :safe .')
+        _, ok = check_plan(self.db, goal, [release], candidate=candidate, search_budget=1)
+        self.assertEqual(ok["status"], "ready")
+        _, partial = check_plan(self.db, goal, [release], candidate=candidate, search_budget=1, optimality=True)
+        self.assertEqual(partial["status"], "unknown")
+        _, dup = check_plan(self.db, goal, [release], candidate=candidate*2)
+        self.assertEqual(dup["near_matches"][0]["reason"], "duplicate_call")
+
+    def test_check_in_another_nested_revision_is_unreachable(self):
+        goal = self.goal("n:requires :answer ; n:requiresCheck :gate")
+        outer = self.load("outer", '''
+            :c a n:Component ; n:entry :call ; n:provides :answer ; n:usesGraph :v1, :v2 .
+            :call a n:Invoke ; n:invokes :inner ; n:usesGraph :v1 ; n:next :outerEnd .
+            :outerEnd a n:Final .''')
+        one = self.load("v1", ':inner n:entry :end . :end a n:Final .')
+        two = self.load("v2", ':inner n:entry :gate . :gate a n:Check ; n:next :otherEnd . :otherEnd a n:Final .')
+        _, result = check_plan(self.db, goal, [outer, one, two], candidate=[call("c", "outer")])
+        self.assertEqual(result["status"], "blocked")
+        self.assertIn("unreachable_check", {r["reason"] for r in result["near_matches"]})
 
     def test_unknown_goal_constraint_is_never_silently_ignored(self):
         goal = self.goal("n:requires :x ; n:hardConstraint [ :unimplemented 3 ]")
         with self.assertRaisesRegex(ValueError, "hardConstraint"):
-            plan(self.db, goal, [])
+            propose(self.db, goal, [])
 
     def test_versions_stay_in_their_own_graphs_and_explicit_pins_must_exist(self):
         goal = self.goal("n:requires :x ; n:hardConstraint :safe")
@@ -803,9 +891,9 @@ class RouteTests(unittest.TestCase):
             n:satisfies :safe ; n:usesGraph :support .""",
         )
         support = self.load("support", ":new a n:Final .")
-        _, missing = plan(self.db, goal, [first, second])
+        _, missing = propose(self.db, goal, [first, second])
         self.assertEqual(missing["status"], "blocked")
-        graph, result = plan(self.db, goal, [first, second, support])
+        graph, result = check_plan(self.db, goal, [first, second, support], candidate=[call("c", "v2")])
         (candidate,) = result["candidates"]
         self.assertEqual(set(candidate["graphs"]), {goal.value, second.value, support.value})
         self.db.extend(graph)

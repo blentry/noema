@@ -1,1 +1,0 @@
-"""Sampled voltage measurement chain."""

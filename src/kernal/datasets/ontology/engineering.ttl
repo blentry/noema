@@ -1,0 +1,13 @@
+@prefix n: <https://w3id.org/noema/> .
+@prefix obo: <http://purl.obolibrary.org/obo/> .
+@prefix iof: <https://spec.industrialontologies.org/ontology/construct/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+n:engineering a owl:Ontology ; owl:versionIRI <urn:noema:ontology:engineering:1.0.0> ;
+    owl:imports <https://spec.industrialontologies.org/ontology/202603/core/Core/> .
+
+n:ResearchMethod a owl:Class ; rdfs:subClassOf obo:IAO_0000104 .
+n:Goal rdfs:subClassOf iof:ObjectiveSpecification .
+n:Plan rdfs:subClassOf iof:PlanSpecification .
+n:WorkflowRun rdfs:subClassOf iof:PlannedProcess .

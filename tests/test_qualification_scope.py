@@ -87,6 +87,7 @@ class CoverageCertificateTests(CaseFixture, unittest.TestCase):
         from kernal.scope_evidence import INTERVAL
         from kernal.workflow import TYPE, n
 
+        self.select_verifier("integer-affine")
         self.replace("claim", "predicate", INTERVAL)
         self.source("target", b'def run(v, p): return {"y": -2*v["x"]["reading"] + 23}')
         self.input({"reading": 4})
@@ -105,6 +106,7 @@ class CoverageCertificateTests(CaseFixture, unittest.TestCase):
         from kernal.scope_evidence import SAMPLE, json_digest
 
         self.source("target", b'def run(v, p): return {"y": v["x"]}')
+        self.select_verifier("finite-population")
         self.replace("claim", "predicate", SAMPLE)
         self.replace("case", "axis", Literal("uncertainty"))
         self.turtle(":proof a n:FinitePopulationCertificate .")
@@ -142,13 +144,20 @@ class CoverageCertificateTests(CaseFixture, unittest.TestCase):
             to_graph=self.qgraph,
         )
 
+    def assessment_pins(self, result):
+        from pyoxigraph import NamedNode
+        from kernal.workflow import n
+
+        graph = NamedNode(result["assessment_graph"])
+        return [q.object for q in self.db.quads_for_pattern(graph, n("usesGraph"), None, graph)]
+
     def entails(self, result):
         from kernal.scope_evidence import entails
 
         return entails(
             self.db,
             ex("need"),
-            [self.graph, self.qgraph, result["assessment_graph"]],
+            [self.qgraph, result["assessment_graph"], *self.assessment_pins(result)],
             load_blob=self.blobs.__getitem__,
         )
 
@@ -156,10 +165,16 @@ class CoverageCertificateTests(CaseFixture, unittest.TestCase):
         import tempfile
         from pathlib import Path
         from kernal.api import _handle
-        from kernal.graph_workspace import write_blob
+        from kernal.graph_workspace import publish, write_blob
+        from kernal.ontology import load
         from kernal.scope_evidence import Facts, iri
 
         self.affine()
+        self.turtle(":component n:scope :scope ; n:contract :promise .")
+        release = list(self.db.quads_for_pattern(None, None, None, self.graph))
+        self.db.remove_graph(self.graph)
+        load(self.db)
+        publish(self.db, release, "knowledge")
         with tempfile.TemporaryDirectory() as path:
             for raw in self.blobs.values():
                 write_blob(path, raw)
@@ -364,7 +379,8 @@ class CoverageCertificateTests(CaseFixture, unittest.TestCase):
     def test_exact_hypergeometric_tails_match_exhaustive_small_population(self):
         from fractions import Fraction
         from itertools import combinations
-        from kernal.scope_evidence import json_digest, sample_result
+        from kernal.scope_evidence import json_digest
+        from kernal.verifiers.sampling import sample_result
 
         population = list("abcde")
         ids = population[:3]
@@ -387,7 +403,7 @@ class CoverageCertificateTests(CaseFixture, unittest.TestCase):
             self.assertEqual(Fraction(result["p_value"]), Fraction(tail, len(draws)))
 
     def test_planner_records_only_entailed_certificate_prerequisites(self):
-        from kernal.route import plan
+        from kernal.route import check_plan
         from kernal.workflow import TYPE, n
         from pyoxigraph import Quad, NamedNode
 
@@ -401,8 +417,9 @@ class CoverageCertificateTests(CaseFixture, unittest.TestCase):
                 "n:requiresEvidence :need . :narrow a n:IntegerIntervalScope ; "
                 f'n:version "1" ; n:port :in ; n:pointer "/reading" ; n:min 0 ; n:max {limit} .',
             )
-            quads, report = plan(
-                self.db, self.qgraph, [self.graph, graph], load_blob=self.blobs.__getitem__
+            quads, report = check_plan(
+                self.db, self.qgraph, [self.graph, graph],
+                candidate=[], load_blob=self.blobs.__getitem__,
             )
             self.assertEqual(report["status"], status, report["near_matches"])
             (decision,) = report["evidence_decisions"]

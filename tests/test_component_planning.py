@@ -20,30 +20,35 @@ class ComponentPlanning(ProtocolCase):
             "n:requires :Report ; n:minimize :cost ; n:maximize :accuracy ; "
             "n:hardConstraint [ n:metric :cost ; n:max 4 ]"
         )
-        pending = self.result("plan", goal=goal)
-        self.assertEqual(pending["status"], "selection_required")
-        choices = {c["steps"][0]["component"]: c["id"] for c in pending["candidates"]}
+        pending = self.result("propose", goal=goal)
+        self.assertEqual(pending["status"], "proposed")
+        choices = {c["steps"][0]["component"]: c for c in pending["candidates"]}
         self.assertEqual(set(choices), {BASE + "fast", BASE + "exact"})
         self.assertTrue(
             self.ask(
-                pending["plan_graph"], "?plan n:nearMatch [ n:reason 'constraint_violation' ] ."
+                pending["proposal_graph"], "?plan n:nearMatch [ n:reason 'constraint_violation' ] ."
             )
         )
-        refused = self.request("run", plan=pending["plan_graph"], execution=BASE + "attempt")
+        refused = self.request("run", plan=pending["proposal_graph"], execution=BASE + "attempt")
         self.assertIn("error", refused)
         self.assertNotIn(BASE + "attempt", self.result("inspect")["graphs"])
-        invalid = self.result("plan", goal=goal, choice=BASE + "over")
+        invalid = self.result(
+            "check-plan",
+            goal=goal,
+            candidate=[{"component": BASE + "over", "graph": BASE + "over/v1"}],
+        )
         self.assertNotEqual(invalid["status"], "ready")
         choice = choices[BASE + "exact"]
-        ready = self.result("plan", goal=goal, choice=choice)
-        self.assertEqual((ready["status"], ready["selected"]), ("ready", choice))
+        ready = self.result("check-plan", goal=goal, candidate=choice["calls"])
+        self.assertEqual((ready["status"], ready["selected"]), ("ready", choice["id"]))
         self.assertEqual(
-            self.result("plan", goal=goal, choice=choice)["plan_graph"], ready["plan_graph"]
+            self.result("check-plan", goal=goal, candidate=choice["calls"])["plan_graph"],
+            ready["plan_graph"],
         )
         self.assertTrue(
             self.ask(
                 ready["plan_graph"],
-                f"?plan n:selected <{choice}> ; n:usesGraph <{goal}>, <{BASE}exact/v1> .",
+                f"?plan n:selected <{choice['id']}> ; n:usesGraph <{goal}>, <{BASE}exact/v1> .",
             )
         )
         executed = self.result("run", plan=ready["plan_graph"], execution=BASE + "attempt")
@@ -55,7 +60,7 @@ class ComponentPlanning(ProtocolCase):
             component("reader", properties=":reader n:requires :Sample ; n:satisfies :calibrated .")
         )
         goal = self.goal("n:requires :Report ; n:hardConstraint :calibrated")
-        result = self.result("plan", goal=goal)
+        result = self.result("propose", goal=goal)
         self.assertEqual(result["status"], "blocked")
         self.assertTrue(
             any(
@@ -70,9 +75,9 @@ class ComponentPlanning(ProtocolCase):
                 properties=":calibrated-source n:satisfies :calibrated .",
             )
         )
-        ready = self.result("plan", goal=goal)
+        ready = self.checked(goal=goal)
         (route,) = ready["candidates"]
         self.assertEqual(
             [s["component"] for s in route["steps"]], [BASE + "calibrated-source", BASE + "reader"]
         )
-        self.assertTrue(self.ask(result["plan_graph"], "?plan n:status n:blocked ."))
+        self.assertTrue(self.ask(result["proposal_graph"], "?plan n:status n:blocked ."))

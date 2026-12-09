@@ -27,8 +27,7 @@ class ComponentExecutionTests(ProtocolCase):
             :check a n:Check ; n:source <urn:noema:blob:{check}> ; n:next :done . :done a n:Final .""",
             )
         )["graph"]
-        plan = self.result(
-            "plan",
+        plan = self.checked(
             goal=self.goal("n:requires :Report ; n:available :Capture ; n:requiresCheck :check"),
         )["plan_graph"]
         self.upload("implementation.py", b"raise ValueError('changed implementation')")
@@ -80,7 +79,7 @@ class ComponentExecutionTests(ProtocolCase):
             n:next :done . :done a n:Final .""",
             )
         )
-        plan = self.result("plan", goal=self.goal())["plan_graph"]
+        plan = self.checked(goal=self.goal())["plan_graph"]
         job = {"plan": plan, "execution": BASE + "late-run"}
         missing = self.request("run", **job)
         self.assertIn("error", missing)

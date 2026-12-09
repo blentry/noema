@@ -1,27 +1,37 @@
 @prefix n: <https://w3id.org/noema/> .
 @prefix obo: <http://purl.obolibrary.org/obo/> .
 @prefix prov: <http://www.w3.org/ns/prov#> .
-@prefix iof: <https://spec.industrialontologies.org/ontology/construct/> .
 @prefix owl: <http://www.w3.org/2002/07/owl#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 
-n:ontology a owl:Ontology ; owl:versionInfo "1.0.0" .
+n:ontology a owl:Ontology ; owl:versionInfo "1.1.0" .
 
 n:Component a owl:Class ; rdfs:subClassOf obo:IAO_0000030 ;
     rdfs:comment "A reusable specification identified independently of a particular implementation or release."@en .
-n:Goal a owl:Class ; rdfs:subClassOf obo:IAO_0000005, iof:ObjectiveSpecification .
-n:Plan a owl:Class ; rdfs:subClassOf obo:IAO_0000104, iof:PlanSpecification .
-n:WorkflowRun a owl:Class ; rdfs:subClassOf obo:BFO_0000015, iof:PlannedProcess, prov:Activity .
+n:Goal a owl:Class ; rdfs:subClassOf obo:IAO_0000005 .
+n:Plan a owl:Class ; rdfs:subClassOf obo:IAO_0000104 .
+n:WorkflowRun a owl:Class ; rdfs:subClassOf obo:BFO_0000015, prov:Activity .
 n:Judgment a owl:Class ; rdfs:subClassOf obo:IAO_0000030, prov:Entity .
 n:InformationArtifact a owl:Class ; rdfs:subClassOf obo:IAO_0000030 .
 n:Contract a owl:Class ; rdfs:subClassOf obo:IAO_0000030 .
 n:Scope a owl:Class ; rdfs:subClassOf obo:IAO_0000030 .
 n:Port a owl:Class ; rdfs:subClassOf obo:IAO_0000030 .
-n:Material a owl:Class ; rdfs:subClassOf obo:IAO_0000030 .
+# A fixture or observation is a record. Its content may describe a physical
+# sample, and several records can reference the same content-addressed bytes.
+n:MaterialRecord a owl:Class ; rdfs:subClassOf n:InformationArtifact ;
+    owl:disjointWith n:Blob, obo:BFO_0000040 .
+n:Material a owl:Class ; rdfs:subClassOf n:MaterialRecord ;
+    rdfs:label "material record"@en .
+n:ObjectRecord a owl:Class ; rdfs:subClassOf n:InformationArtifact ;
+    owl:disjointWith n:Blob, obo:BFO_0000040 .
+n:Blob a owl:Class ; rdfs:subClassOf n:InformationArtifact ;
+    rdfs:label "byte sequence"@en ; owl:disjointWith obo:BFO_0000040 .
+n:source a owl:ObjectProperty ; rdfs:range n:Blob .
+n:physicalReferent a owl:ObjectProperty ; rdfs:range obo:BFO_0000040 .
+
 n:QualificationCase a owl:Class ; rdfs:subClassOf obo:IAO_0000104 .
 n:Claim a owl:Class ; rdfs:subClassOf obo:IAO_0000030 .
 n:OntologyAlignment a owl:Class ; rdfs:subClassOf obo:IAO_0000030 .
-n:ResearchMethod a owl:Class ; rdfs:subClassOf obo:IAO_0000104 .
 n:KnowledgePackage a owl:Class ; rdfs:subClassOf obo:IAO_0000030 .
 n:Vocabulary a owl:Class ; rdfs:subClassOf obo:IAO_0000030 .
 n:State a owl:Class ; rdfs:subClassOf obo:IAO_0000030 .

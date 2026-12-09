@@ -1,36 +1,44 @@
-# Noema 本地研发内核
+# Noema
 
-给 Noema 一份结构化目标，说明要得到什么、手头有什么、怎样算通过。Noema 查找有相应输入、输出和适用条件的组件，生成研发路线，并在本机执行。遇到需要人或外部 AI 判断的问题，路线可以暂停，等答复后继续。一个组件既能执行计算，也能调用其他组件，组成可复用的研发流程。
+Noema 是供个人在本机使用的研发工作内核。安装包名为 `kernal`。作者或外部 AI 提供目标、领域知识、材料和具体实现，Noema 按固定版本组织候选路线、核查所选路线、执行并记录依据。
 
-例如，两个模型都需要温度。一个接受摄氏温度点，另一个接受温差。Noema 可以通过共同术语找到两者，再用端口的单位、温标角色、对象和字段决定能否接线。一次仿真得到的结果、执行仿真的过程和对结果的判断各有自己的记录。[组件库](library/README.md) · [术语](CONTEXT.md)
+## 一项工作的主路径
 
-## 从本机试用
+1. 发布目标、可复用组件、实现和所需材料。
+2. 用 `propose` 搜索候选调用路线。
+3. 把选定路线交给 `check-plan`。核查通过后才得到可执行计划。
+4. 用 `run` 执行计划。后续阶段可引用前一阶段已接受的真实输出。
+5. 检查运行结果，并记录它能支持哪些主张及适用范围。
 
-从仓库根目录安装锁定的 Python 3.12 环境。OWL 分类需要本机 Java 17。依赖安装好后，组件、语义模块和检查所需的数据均可从本机读取。以下命令检索组件并生成路线，默认工作区在 `.kernal/`。
+`propose` 根据已发布的结构化目标找候选。`check-plan` 核查提交的精确调用序列。作者或外部 AI 负责把需求整理成目标，并提供领域判据。
+
+## 当前内核能做什么
+
+- 在本地发布和查找版本固定的知识图与原始文件。
+- 用 BFO、IAO、PROV-O、Noema 核心和按需选择的领域本体检查语义范围。
+- 按类型、端口条件、资源、副作用、来源和检查要求组合组件。
+- 执行原生流程或固定版本的 CWL 1.2 工作流，支持检查点、恢复与阶段交接。
+- 用资格用例、检查器和固定验证器保存带范围的判断。
+- 撤回发布版本并追踪受影响的计划和执行。
+
+## 当前范围
+
+检索按标签子串和明确声明的类型关系返回候选。发布检查覆盖已声明的图结构与语义条件。领域方法的科学依据、适用边界和抽象层级需要相应的独立材料与检查支持。
+
+规划入口接收结构化目标。作者或外部 AI 负责将需求转为阶段目标，并提供领域算法、组件实现和判据。
+
+代码、CWL 和检查器在当前用户的本机环境中运行。Noema 记录它们使用的版本、输入和结果。
+
+## 本机开发
+
+项目使用锁定的 Python 3.12 环境。OWL 分类需要 Java 17。
 
 ```bash
 uv sync --locked
-uv run kernal discover <<<'{"output":"urn:noema:type:nonlinear_fit_report"}'
-uv run kernal publish <<<'{"kind":"goal","file":"examples/science/misra1a.goal.json"}'
-goal=$(python3 -c 'import json; print(json.load(open("examples/science/misra1a.goal.json"))["@id"])')
-uv run kernal plan <<<"{\"goal\":\"$goal\"}"
-```
-
-`plan` 的结果给出候选、匹配依据和缺口。可执行的方案返回 `ready` 和 `plan_graph`。如有多个可选方案，使用同一目标和返回的候选 IRI 再次调用 `plan`，将该 IRI 放在 `choice`。调用 `run` 时提供计划 IRI 和本次执行的 IRI；之后可以通过 `inspect` 导出执行图。[从编写目标到得到判断的完整示例](docs/architecture/08-protocol-api.md)
-
-## 数据和本体
-
-工作区的 `dataset/` 保存 Oxigraph RDF 数据集。知识版本、目标、计划、执行与判断可以用稳定的 IRI 关联。JSON-LD 1.1 是知识的交换格式。Noema 对 RDF 做 RDFC-1.0 规范化，再计算 SHA-256。源码、参考文件和仿真产物按原始字节摘要保存在 `objects/`。同一 IRI 的已发表图具有固定内容。
-
-BFO 描述过程、物体和性质等共同概念。IAO 表达模型、规格和信息内容，IOF Core 提供工程术语，PROV-O 串起来源，QUDT 与 UCUM 提供量和单位。SHACL 检查提交的结构。HermiT 对指定图的 OWL 公理作分类和一致性检查，并保留这次判断的范围、来源和证据。[本体锁与许可](src/kernal/datasets/ontology/README.md) · [工程架构](docs/architecture/README.md)
-
-CLI 与本地 MCP 服务共用同一个入口。启动服务可使用 `uv run kernal-mcp --workspace /path/to/workspace`。SysML 2.0 / KerML 1.0 的 JSON 元素记录可以通过 `import-model` 导入，返回逐项的未映射内容与未解析引用。
-
-## 验证
-
-```bash
+uv run kernal inspect <<< '{}'
+uv run kernal discover <<< '{}'
 uv run python scripts/test.py unit
-uv run python scripts/verify_distribution.py
+uv run python scripts/test.py wheel
 ```
 
-工程工作台的材料、独立判据和运行说明见[工作台](workbench/README.md)。
+架构入口在[架构总览](docs/architecture/README.md)，领域术语在[上下文词汇](CONTEXT.md)。

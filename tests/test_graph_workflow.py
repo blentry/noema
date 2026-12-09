@@ -697,3 +697,105 @@ def run(inputs, params, *, action_key):
         self.assertEqual(rejected["status"], "rejected")
         self.assertIn("outside", rejected["material_mismatch"])
         self.assertEqual(rejected["actions_used"], 1)
+
+
+class StageResumeTests(unittest.TestCase):
+    def test_revoked_answer_is_durable_before_the_next_handoff(self):
+        with TemporaryDirectory() as directory:
+            db = chart(
+                """:start a n:External; n:resultKey "x"; n:next :second .
+                :second a n:External; n:resultKey "y"; n:next :end . :end a n:Final .""",
+                db=Store(directory),
+            )
+            waiting = run(db, PLAN, EXEC)
+            answer = {"request": waiting["request"], "value": 3}
+            paused = run(db, PLAN, EXEC, answer=answer, revoked=lambda: True)
+            self.assertEqual(
+                (paused["status"], paused["reason"], paused["actions_used"]),
+                ("recheck_required", "recheck_required", 1),
+            )
+            self.assertEqual(paused["data"], {"x": 3})
+            self.assertNotIn("request", paused)
+            db.flush()
+            del db
+            db = Store(directory)
+            size = len(db)
+            self.assertEqual(run(db, PLAN, EXEC, answer=answer), paused)
+            self.assertEqual(len(db), size)
+            with self.assertRaisesRegex(WorkflowError, "Conflicting"):
+                run(db, PLAN, EXEC, answer=answer | {"value": 2}, revoked=True)
+            second = run(db, PLAN, EXEC, revoked=lambda: False)
+            self.assertEqual((second["status"], second["actions_used"]), ("waiting", 2))
+            self.assertNotEqual(second["request"], waiting["request"])
+
+    def test_overlap_checks_both_ports_with_one_actual_key(self):
+        key = "urn:test:temperature"
+        states = """
+            :start a n:Check; n:guardKey :temperature; n:equals 2; n:next :end . :end a n:Final .
+            :goal n:availablePort [n:concept :temperature; n:portName "requested";
+                n:valueType "number"; n:min 0] ."""
+        header = f"""
+            :plan n:goal :goal; n:goalGraph <{KNOWLEDGE}>; n:stageInput :fromStage .
+            :fromStage n:dataKey :temperature; n:portGraph :plan;
+                n:sourcePort [n:concept :temperature; n:portName "delivered";
+                    n:valueType "integer"; n:min 1] ."""
+        db = chart(states, header=header)
+        with patch.object(
+            workflow.material_values, "point_port", wraps=workflow.material_values.point_port
+        ) as checked:
+            result = run(db, PLAN, EXEC, inputs={key: 2})
+            self.assertTrue(result["accepted"])
+            self.assertCountEqual(
+                [call.args[0].name for call in checked.call_args_list], ["delivered", "requested"]
+            )
+        bad = run(db, PLAN, EXEC + "/bad", inputs={key: 0})
+        self.assertEqual((bad["status"], bad["steps"]), ("rejected", 0))
+        cases = [
+            (header.replace("n:min 1", "n:min -1"), "Inherited port mismatch"),
+            (header.replace("n:portGraph :plan", "n:portGraph :stray"), "unpinned"),
+            (
+                header
+                + ':plan n:stageInput [n:dataKey :temperature; n:sourcePort :copy; n:portGraph :plan] . :copy n:concept :temperature; n:portName "copy"; n:valueType "integer"; n:min 1 .',
+                "Duplicate",
+            ),
+        ]
+        for changed, error in cases:
+            with self.subTest(error=error), self.assertRaisesRegex(WorkflowError, error):
+                run(chart(states, header=changed), PLAN, EXEC, inputs={key: 2})
+
+    def test_completed_outputs_keep_binary_subtype_and_anonymous_port(self):
+        key = "urn:test:specific"
+        binary = b"\x00\xff"
+        ref = {"@id": BLOB + digest(binary)}
+        db = chart(
+            """:start a n:Check; n:guardKey "ok"; n:equals true; n:next :end .
+                         :end a n:Final .""",
+            header="""
+            :plan n:resultBinding [n:concept :general; n:dataKey :specific;
+                n:resource "exclusive"; n:material :specimen; n:portGraph :plan;
+                n:sourcePort [n:portName "measured"; n:concept :specific; n:encoding "bytes"]] .""",
+        )
+        run(db, PLAN, EXEC, inputs={key: ref, "ok": True})
+        outputs = workflow.completed_outputs(db, EXEC, PLAN, load_blob=lambda _: binary)
+        self.assertEqual(set(outputs), {key})
+        delivery = outputs[key]
+        self.assertEqual(
+            (delivery["value"], delivery["data_key"], delivery["required_concept"]),
+            (ref, key, "urn:test:general"),
+        )
+        self.assertEqual(
+            (delivery["resource"], delivery["material"]), ("exclusive", "urn:test:specimen")
+        )
+        self.assertIsInstance(delivery["source_port"], workflow.knowledge.Port)
+        self.assertEqual(delivery["source_port"].name, "measured")
+        with self.assertRaisesRegex(WorkflowError, "bytes do not match"):
+            workflow.completed_outputs(db, EXEC, PLAN, load_blob=lambda _: b"incorrect")
+        with self.assertRaisesRegex(WorkflowError, "different plan"):
+            workflow.completed_outputs(db, EXEC, "urn:test:another-plan")
+        run(db, PLAN, EXEC + "/rejected", inputs={key: ref, "ok": False})
+        with self.assertRaisesRegex(WorkflowError, "completed"):
+            workflow.completed_outputs(db, EXEC + "/rejected", PLAN)
+        unchecked = chart(":start a n:Final .")
+        run(unchecked, PLAN, EXEC)
+        with self.assertRaisesRegex(WorkflowError, "accepted judgment"):
+            workflow.completed_outputs(unchecked, EXEC, PLAN)

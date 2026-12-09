@@ -1,14 +1,15 @@
 {
-  "noema_core_version": "1.0.0",
+  "noema_core_version": "1.1.0",
   "noema_modules": [
     {
       "id": "noema-core",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "file": "noema-core.ttl",
       "format": "turtle",
-      "graph": "urn:noema:ontology:noema-core:1.0.0",
-      "sha256": "a9a6bf624c05ff768d15dbdae23500eecccdb1a67bd64c1700ba9ebabea97206",
-      "source": "Noema project ontology"
+      "graph": "urn:noema:ontology:noema-core:1.1.0",
+      "sha256": "20ef2657a0a6fc4092dbfe49e593f5849f201bedbce1ab82da3d3e8541efd2ab",
+      "source": "Noema project ontology",
+      "role": "base"
     },
     {
       "id": "noema-shapes",
@@ -17,7 +18,36 @@
       "format": "turtle",
       "graph": "urn:noema:shapes:1.0.0",
       "sha256": "db89efc75e5002d20523b401bbf900830581ac5baa28580a38f62539d68b436e",
-      "source": "Noema project shapes"
+      "source": "Noema project shapes",
+      "role": "validation"
+    },
+    {
+      "id": "noema-engineering",
+      "version": "1.0.0",
+      "file": "engineering.ttl",
+      "format": "turtle",
+      "graph": "urn:noema:ontology:engineering:1.0.0",
+      "source": "Noema project ontology",
+      "role": "domain",
+      "ontology_iri": "https://w3id.org/noema/engineering",
+      "version_iri": "urn:noema:ontology:engineering:1.0.0",
+      "imports": [
+        "https://spec.industrialontologies.org/ontology/202603/core/Core/"
+      ],
+      "sha256": "8dea99a4916e5ab43ac05d6e1683d432da9f64655805525f58d6ed0123cb6014"
+    },
+    {
+      "id": "noema-verifiers",
+      "version": "1.0.0",
+      "file": "verifiers.ttl",
+      "format": "turtle",
+      "graph": "urn:noema:ontology:verifiers:1.0.0",
+      "source": "Noema project ontology",
+      "role": "domain",
+      "ontology_iri": "https://w3id.org/noema/verifiers",
+      "version_iri": "urn:noema:ontology:verifiers:1.0.0",
+      "imports": [],
+      "sha256": "c5b69df620c3b12ee132575614b4c181e4bc7c7b949093b6886fd92592e5a933"
     }
   ],
   "modules": [
@@ -32,7 +62,8 @@
       "license": "CC-BY-4.0",
       "ontology_iri": "http://purl.obolibrary.org/obo/bfo.owl",
       "version_iri": "http://purl.obolibrary.org/obo/bfo/2020/bfo.owl",
-      "imports": []
+      "imports": [],
+      "role": "base"
     },
     {
       "id": "iao",
@@ -45,7 +76,8 @@
       "license": "CC-BY-4.0",
       "ontology_iri": "http://purl.obolibrary.org/obo/iao.owl",
       "version_iri": "http://purl.obolibrary.org/obo/iao/2022-11-07/iao.owl",
-      "imports": []
+      "imports": [],
+      "role": "base"
     },
     {
       "id": "iof-core",
@@ -61,7 +93,8 @@
       "imports": [
         "http://purl.obolibrary.org/obo/bfo/2020/bfo.owl",
         "https://spec.industrialontologies.org/ontology/202603/core/meta/AnnotationVocabulary/"
-      ]
+      ],
+      "role": "domain"
     },
     {
       "id": "iof-annotation-vocabulary",
@@ -74,7 +107,8 @@
       "license": "MIT",
       "ontology_iri": "https://spec.industrialontologies.org/ontology/core/meta/AnnotationVocabulary/",
       "version_iri": "https://spec.industrialontologies.org/ontology/202603/core/meta/AnnotationVocabulary/",
-      "imports": []
+      "imports": [],
+      "role": "domain"
     },
     {
       "id": "prov-o",
@@ -87,7 +121,8 @@
       "license": "W3C-Software-and-Document-License",
       "ontology_iri": "http://www.w3.org/ns/prov-o#",
       "version_iri": "http://www.w3.org/ns/prov-o-20130430",
-      "imports": []
+      "imports": [],
+      "role": "base"
     },
     {
       "id": "qudt-selected",
@@ -97,7 +132,8 @@
       "graph": "urn:noema:ontology:qudt:3.5.4",
       "sha256": "961b476727fe7b0a7c9ecefd4226b74b8cbb5f931cf4fd859b92f14889c73344",
       "source": "https://github.com/qudt/qudt-public-repo/tree/91870e1e281e5ce048e019eb5871832f2ee69f1d",
-      "license": "CC-BY-4.0"
+      "license": "CC-BY-4.0",
+      "role": "domain"
     },
     {
       "id": "ucum",
@@ -107,7 +143,8 @@
       "graph": "urn:noema:ontology:ucum:2.2",
       "sha256": "dfccea1b5dc284245ebae97edd1dc03c45864da4e87df55bc9851797b4fd0b61",
       "source": "https://github.com/ucum-org/ucum/tree/d060c6d3dfe3b0deb196c190b8024d95385e0b92",
-      "license": "UCUM-2.2-license"
+      "license": "UCUM-2.2-license",
+      "role": "domain"
     }
   ],
   "adapter_standards": [

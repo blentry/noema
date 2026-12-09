@@ -25,10 +25,11 @@ an idempotent binding declaration and a callable accepting the action key.
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from functools import cache
+from functools import cache, partial
 from graphlib import CycleError, TopologicalSorter
 from hashlib import file_digest, sha256
 from importlib import import_module, metadata
@@ -55,7 +56,7 @@ from pyoxigraph import (
     Store,
 )
 
-from . import material_values, route
+from . import cwl, knowledge, material_values
 from .rdf import NOEMA
 
 RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
@@ -166,7 +167,7 @@ class State:
     guard: tuple | None = None
     iterations: int = 0
     question: str | None = None
-    answer_port: route._Port | None = None
+    answer_port: knowledge.Port | None = None
     answer_concept: str | None = None
     result_key: str | None = None
     source: str | None = None
@@ -189,6 +190,8 @@ class State:
     output_ports: dict = field(default_factory=dict)
     external: bool | None = None
     idempotent: bool = False
+    runtime: str | None = None
+    resources: dict = field(default_factory=dict)
 
 
 class Program:
@@ -234,7 +237,44 @@ class Program:
                 if concept not in bindings:
                     raise WorkflowError(f"Missing result binding for {concept}")
                 self.result_ports.append((bindings[concept], port))
+        declared_inputs = self.available_ports.copy()
+        stage_keys = set()
+        subject_bindings = {}
+        for binding in self.values(plan, n("stageInput"), self.header):
+            key = _iri(self.one(binding, "dataKey", graph=self.header)).value
+            if key in stage_keys:
+                raise WorkflowError(f"Duplicate stage input for {key}")
+            stage_keys.add(key)
+            port = self.bound_port(binding, key, required=True)
+            declared = declared_inputs.get(key)
+            if declared is not None:
+                mismatch = knowledge.match_port(port, declared, subject_bindings)
+                if mismatch:
+                    raise WorkflowError(f"Inherited port mismatch for {key}: {mismatch}")
+            self.available_ports[key] = port
+        # A witnessed overlap still carries the goal's independent value constraints.
+        self.initial_ports = list(self.available_ports.items())
+        self.initial_ports.extend(
+            (key, declared_inputs[key]) for key in sorted(stage_keys & declared_inputs.keys())
+        )
         self.validate()
+
+    def read_port(self, graph, node):
+        if graph not in self.port_facts:
+            self.port_facts[graph] = knowledge.Facts(self.db, graph)
+        return knowledge.read_port(self.port_facts[graph], node)
+
+    def bound_port(self, binding, key, *, required=False):
+        node = self.one(binding, "sourcePort", required, graph=self.header)
+        graph = self.one(binding, "portGraph", required or node is not None, graph=self.header)
+        if node is None and graph is None:
+            return None
+        if node is None or graph not in self.graphs:
+            raise WorkflowError(f"Missing source port or unpinned port graph on {binding}")
+        concept, port = self.read_port(graph, node)
+        if concept.value != key:
+            raise WorkflowError(f"Port {node} does not describe {key}")
+        return port
 
     def ports(self, subject, prop, graph, *, imports=None):
         """Use the exact declaration revision. Goal ports may cite a directly imported graph."""
@@ -244,9 +284,7 @@ class Program:
             if imports is not None:
                 owners = {g for g in {graph, *imports} if self.values(node, n("concept"), g)}
                 owner = _one(owners, node, "pinned port description")
-            if owner not in self.port_facts:
-                self.port_facts[owner] = route._Facts(self.db, owner)
-            concept, port = route._read_port(self.port_facts[owner], node)
+            concept, port = self.read_port(owner, node)
             key = concept.value if imports is not None else port.name
             if key in result:
                 raise WorkflowError(f"Duplicate {prop} for {key}")
@@ -355,9 +393,21 @@ class Program:
                 raise WorkflowError(f"{node} maps multiple outputs to the same data key")
         if kind in {"Bound", "Check"}:
             binding = s.checker or node
+            runtime = self.one(binding, "runtime", False)
+            s.runtime = _key(runtime).removeprefix(NOEMA) if runtime else None
+            if s.runtime not in {None, "CWL12"}:
+                raise WorkflowError(f"Unsupported runtime {s.runtime!r} on {binding}")
+            if s.runtime == "CWL12" and kind != "Bound":
+                raise WorkflowError("CWL12 is supported on Bound states")
             source = self.one(binding, "source", kind == "Bound" or s.claim is not None)
             if source is not None:
                 s.source = _source(source)
+                if s.runtime == "CWL12":
+                    if self.values(binding, n("module")) or self.values(binding, n("function")):
+                        raise WorkflowError(f"{binding} mixes CWL and Python binding declarations")
+                    s.resources = self.mapping(binding, "resource", "name", "source", _source)
+                    if "main.cwl" in s.resources:
+                        raise WorkflowError("CWL resource name main.cwl is reserved for the entry")
                 replay = self.one(binding, "replay", False)
                 s.idempotent = (
                     replay is not None and _key(replay).removeprefix(NOEMA) == "idempotent"
@@ -411,9 +461,7 @@ class Program:
                     port,
                     "answer port graph",
                 )
-                if owner not in self.port_facts:
-                    self.port_facts[owner] = route._Facts(self.db, owner)
-                concept, s.answer_port = route._read_port(self.port_facts[owner], port)
+                concept, s.answer_port = self.read_port(owner, port)
                 s.answer_concept = concept.value
         if kind in {"Bound", "External", "Data"}:
             key = self.one(node, "resultKey", kind != "Bound")
@@ -484,7 +532,13 @@ def _blob_value(value):
 
 def _runtime(s, journal, event):
     journal.add(event, "pythonVersion", Literal(platform.python_version()))
-    for dist, expected in s.packages.items():
+    packages = s.packages.copy()
+    if s.runtime == "CWL12":
+        if packages.get("cwltool") not in (None, cwl.VERSION):
+            raise WorkflowError(f"CWL12 requires cwltool {cwl.VERSION}")
+        packages["cwltool"] = cwl.VERSION
+        journal.add(event, "runtime", n("CWL12"))
+    for dist, expected in packages.items():
         try:
             version = metadata.version(dist)
         except metadata.PackageNotFoundError as exc:
@@ -838,11 +892,15 @@ class Actions:
     def receipt(self, action):
         return self.j.one(action, "receipt", False)
 
-    def record(self, action, result, *, observed):
+    def record(self, action, result, *, observed, native_status=None):
         j = self.j
         receipt = _node(action.value, "receipt")
+        facts = []
+        if native_status is not None:
+            facts.append(Quad(receipt, n("nativeStatus"), Literal(native_status), j.root))
         j.db.extend(
             [
+                *facts,
                 Quad(action, n("receipt"), receipt, j.root),
                 Quad(receipt, TYPE, n("ActionReceipt"), j.root),
                 Quad(receipt, n("value"), _literal(result), j.root),
@@ -853,12 +911,13 @@ class Actions:
 
 
 class Machine:
-    def __init__(self, journal, program, load_blob, save_blob, actions):
+    def __init__(self, journal, program, load_blob, save_blob, actions, revoked):
         self.j = journal
         self.p = program
         self.load_blob = load_blob
         self.save_blob = save_blob
         self.actions = actions
+        self.revoked = revoked
 
     def event(self, state, key, occurrence):
         j = self.j
@@ -909,10 +968,16 @@ class Machine:
                 value = self.persist_value(value)
             outputs = _outputs(state, value)
             if observed:
+                if state.runtime == "CWL12":
+                    for iri in cwl.file_locations(value):
+                        _raw(self.load_blob, _source(_iri(iri)))
                 for v in outputs.values():
                     if (ref := _blob_value(v)) is not None:
                         _raw(self.load_blob, ref)
         return value
+
+    def write_file(self, raw):
+        return self.persist_value(raw)["@id"]
 
     def dispatch(self, s, values, event, tokens, key, step):
         """Commit intent plus budget before executing even the source's module body."""
@@ -922,39 +987,56 @@ class Machine:
         if pending:
             receipt = self.actions.receipt(event)
             if receipt:
+                native = j.one(receipt, "nativeStatus", False)
                 t.action = None
-                return _value(j.one(receipt, "value"))
+                return _value(j.one(receipt, "value")), native.value if native else None
             if not j.values(event, "keyedReplay"):
                 raise _Pause("outcome_unknown", event.value)
         self.actions.check_budget(t.action)
         _runtime(s, j, event)
-        self.actions.charge(event, t.action)
-        t.action = event.value
-        j.commit(tokens, step, "running")
-        j.db.flush()
 
         def allow_replay():
             j.db.add(Quad(event, n("keyedReplay"), Literal(True), j.root))
             j.db.flush()
 
-        try:
-            if s.idempotent:
-                value = _call(
-                    s,
-                    values,
-                    self.load_blob,
-                    event.value,
-                    on_keyed=allow_replay,
-                    require_key=pending,
+        with ExitStack() as stack:
+            native = None
+            if s.runtime == "CWL12":
+                native = stack.enter_context(
+                    cwl.prepare(
+                        s.source,
+                        s.resources,
+                        {**s.parameters, **values},
+                        partial(_raw, self.load_blob),
+                        self.write_file,
+                    )
                 )
-            else:
-                value = _call(s, values, self.load_blob, event.value)
-            value = self.action_result(s, value)
-            self.actions.record(event, value, observed=False)
-        except Exception as exc:
-            raise _Pause("outcome_unknown", event.value) from exc
+            if self.revoked():
+                raise _Pause("recheck_required", t.action)
+            self.actions.charge(event, t.action)
+            t.action = event.value
+            j.commit(tokens, step, "running")
+            j.db.flush()
+            try:
+                native_status = None
+                if native is not None:
+                    value, native_status = native()
+                else:
+                    value = _call(
+                        s,
+                        values,
+                        self.load_blob,
+                        event.value,
+                        on_keyed=allow_replay if s.idempotent else None,
+                        require_key=pending,
+                    )
+                if native_status in (None, "success"):
+                    value = self.action_result(s, value)
+                self.actions.record(event, value, observed=False, native_status=native_status)
+            except Exception as exc:
+                raise _Pause("outcome_unknown", event.value) from exc
         t.action = None
-        return value
+        return value, native_status
 
     def observe(self, tokens, observation):
         if not isinstance(observation, dict) or set(observation) != {"action_key", "outputs"}:
@@ -994,8 +1076,7 @@ class Machine:
                 return "rejected"
             local = _inputs(s, t.data).copy()
             t.stack.append(Frame(t.state, t.data, t.loops, t.passed, t.external))
-            if s.external is not None:
-                t.external = s.external
+            t.external = t.external or bool(s.external)
             t.data, t.loops, t.passed, target = local, {}, set(), s.edges["entry"]
         elif s.kind == "Final":
             if not t.stack:
@@ -1053,10 +1134,19 @@ class Machine:
             values = _inputs(s, t.data)
             j.artifacts(event, USED, values)
             if s.source:
-                for ref in [s.source, *s.modules.values()]:
+                if s.runtime == "CWL12":
+                    for iri in cwl.file_locations({**s.parameters, **values}):
+                        j.add(event, USED, NamedNode(iri))
+                for ref in [s.source, *s.modules.values(), *s.resources.values()]:
                     j.add(event, USED, NamedNode(BLOB + ref))
-                if s.external or (s.kind == "Bound" and t.external):
-                    result = self.dispatch(s, values, event, tokens, key, step)
+                if s.runtime == "CWL12" or s.external or (s.kind == "Bound" and t.external):
+                    result, native_status = self.dispatch(s, values, event, tokens, key, step)
+                    if native_status not in (None, "success"):
+                        j.add(j.root, "nativeStatus", Literal(native_status))
+                        return "rejected"
+                    if s.runtime == "CWL12":
+                        for iri in cwl.file_locations(result):
+                            j.add(event, GENERATED, NamedNode(iri))
                 else:
                     _runtime(s, j, event)
                     result = _call(s, values, self.load_blob, event.value)
@@ -1167,6 +1257,7 @@ def run(
     max_actions=None,
     deadline=None,
     observed_action=None,
+    revoked=None,
 ):
     """Run/resume an immutable plan in a PyOxigraph Store, returning a JSON-compatible dict.
 
@@ -1179,7 +1270,10 @@ def run(
     These bounds persist across resumes. An interrupted action with no receipt
     can be reconciled with observed_action={'action_key': iri, 'outputs': result}.
     The result includes execution, plan, steps, data, status and accepted. Status
-    is waiting (with request and requests), limit, completed or rejected.
+    is waiting (with request and requests), limit, recheck_required, completed or rejected.
+    revoked accepts a bool or a zero-argument bool callback. A recheck_required
+    checkpoint stays paused until an explicit check clears it. Answers and already
+    received action results are durable even while the execution is paused.
     accepted is null until the workflow has a judgment based on checks.
     """
     plan, execution = _iri(plan_iri), _iri(execution_iri)
@@ -1192,7 +1286,19 @@ def run(
         fingerprint = p.fingerprint()
         j = Journal(dataset, execution)
         actions = Actions(j, max_actions, deadline)
-        machine = Machine(j, p, load_blob, save_blob, actions)
+        if revoked is not None and type(revoked) is not bool and not callable(revoked):
+            raise WorkflowError("revoked must be a boolean or callable")
+        sticky = j.head is not None and j.one(j.head, "status") == Literal("recheck_required")
+
+        def is_revoked():
+            if revoked is None:
+                return sticky
+            result = revoked() if callable(revoked) else revoked
+            if type(result) is not bool:
+                raise WorkflowError("revoked must return a boolean")
+            return result
+
+        machine = Machine(j, p, load_blob, save_blob, actions, is_revoked)
         if j.head:
             if (
                 j.one(execution, "executesPlan") != plan
@@ -1217,9 +1323,7 @@ def run(
                 j.add(execution, "usesGraph", graph)
             tokens = {"root": Token(p.entry, json.loads(_json(inputs or {})), external=p.external)}
             steps, status = 0, "running"
-            if not machine.materials_match(
-                p.available_ports.items(), tokens["root"].data, execution
-            ):
+            if not machine.materials_match(p.initial_ports, tokens["root"].data, execution):
                 status = machine.finish("rejected")
             j.commit(tokens, steps, status)
 
@@ -1228,13 +1332,22 @@ def run(
                 raise WorkflowError("Supply one handoff answer or one observed action")
             machine.observe(tokens, observed_action)
         if answer is not None and machine.answer(tokens, answer, status):
-            status = "running"
-            j.commit(tokens, steps, status)
+            status = "recheck_required" if is_revoked() else "running"
+            j.commit(tokens, steps, status, status if status == "recheck_required" else None)
         reason = None
         unresolved = None
         while status not in {"completed", "rejected"}:
             key = _runnable(tokens)
-            if key is None or steps >= max_steps:
+            paused = is_revoked()
+            pending = tokens[key].action if key is not None else None
+            received = pending is not None and actions.receipt(NamedNode(pending)) is not None
+            if paused and not received:
+                reason = "recheck_required"
+                if status != reason:
+                    j.commit(tokens, steps, reason, reason)
+                status, unresolved = reason, pending
+                break
+            if key is None or (steps >= max_steps and not (paused and received)):
                 stop = "waiting" if key is None else "limit"
                 if status != stop or j.values(j.head, "reason"):
                     j.commit(tokens, steps, stop)
@@ -1248,7 +1361,9 @@ def run(
                 status = machine.advance(tokens, key, steps) or "running"
             except _Pause as pause:
                 reason, unresolved = pause.reason, pause.action
-                status = "waiting" if reason == "outcome_unknown" else "limit"
+                status = {"outcome_unknown": "waiting", "recheck_required": "recheck_required"}.get(
+                    reason, "limit"
+                )
                 j.facts.clear()
                 if j.one(j.head, "reason", False) != Literal(reason):
                     j.commit(tokens, steps, status, reason)
@@ -1256,7 +1371,11 @@ def run(
             steps += 1
             if status in {"completed", "rejected"}:
                 status = machine.finish(status)
-            j.commit(tokens, steps, status)
+            if paused and status == "running":
+                status = "recheck_required"
+                j.commit(tokens, steps, status, status)
+            else:
+                j.commit(tokens, steps, status)
 
         result = {
             "execution": execution.value,
@@ -1273,6 +1392,9 @@ def run(
             accepted = j.one(judgment, "accepted", False)
             if accepted is not None:
                 result["accepted"] = _value(accepted)
+        native = j.one(execution, "nativeStatus", False)
+        if native is not None:
+            result["native_status"] = native.value
         mismatch = j.one(execution, "materialMismatch", False)
         if mismatch is not None:
             result["material_mismatch"] = mismatch.value
@@ -1297,6 +1419,57 @@ def run(
         if unresolved:
             result["action_key"] = unresolved
             requests.insert(0, unresolved)
-        if requests and status in {"waiting", "limit"}:
+        if requests and status in {"waiting", "limit", "recheck_required"}:
             result.update(request=requests[0], requests=requests)
         return result
+
+
+def completed_outputs(dataset: Store, execution_iri, plan_iri, *, load_blob=None):
+    """Read accepted, completed plan outputs without replacing blob IRIs in the snapshot."""
+    execution, plan = _iri(execution_iri), _iri(plan_iri)
+    journal = Journal(dataset, execution)
+    if journal.head is None:
+        raise WorkflowError("Execution has no checkpoint")
+    if journal.one(journal.head, "status") != Literal("completed"):
+        raise WorkflowError("Execution is not completed")
+    if journal.one(execution, "executesPlan") != plan:
+        raise WorkflowError("Execution belongs to a different plan")
+    if journal.one(execution, "status") != Literal("completed"):
+        raise WorkflowError("Execution is not terminal and completed")
+    judgment = journal.one(execution, "judgment", False)
+    if judgment is None or journal.one(judgment, "accepted", False) != Literal(True):
+        raise WorkflowError("Execution has no accepted judgment")
+    program = Program(dataset, plan, execution)
+    fingerprint = Literal(program.fingerprint())
+    if journal.one(execution, "revision") != fingerprint:
+        raise WorkflowError("Execution is pinned to a different plan revision")
+    data = journal.tokens()["root"].data
+    result = {}
+    for binding in sorted(program.values(plan, n("resultBinding"), program.header), key=str):
+        required = _iri(program.one(binding, "concept", graph=program.header)).value
+        key = _iri(program.one(binding, "dataKey", graph=program.header)).value
+        if key not in data:
+            raise WorkflowError(f"Completed execution is missing output {key!r}")
+        value = data[key]
+        port = program.bound_port(binding, key)
+        if port is not None:
+            ref = _blob_value(value)
+            decoded = _raw(load_blob, ref) if ref else value
+            material_values.point_port(port, port, decoded)
+        resource = program.one(binding, "resource", False, graph=program.header)
+        material = program.one(binding, "material", False, graph=program.header)
+        item = {
+            "value": value,
+            "data_key": key,
+            "actual_concept": key,
+            "required_concept": required,
+            "source_port": port,
+            "resource": resource.value if resource is not None else None,
+            "material": material.value if material is not None else None,
+        }
+        if key in result and any(
+            result[key][k] != item[k] for k in ("source_port", "resource", "material")
+        ):
+            raise WorkflowError(f"Conflicting result bindings for {key}")
+        result.setdefault(key, item)
+    return result

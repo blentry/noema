@@ -5,6 +5,7 @@ from pyshacl import validate
 from pyshacl.graph_abstraction import OxigraphDataGraph
 
 from .rdf import NOEMA, RDFS, RDF_TYPE
+from .knowledge import Facts, Types
 
 SHAPES_GRAPH = NamedNode("urn:noema:shapes:1.0.0")
 SUBCLASS = NamedNode(RDFS + "subClassOf")
@@ -12,32 +13,36 @@ EQUIVALENT = NamedNode("http://www.w3.org/2002/07/owl#equivalentClass")
 
 
 def component_classes(dataset, graphs, component, proposal=()):
-    """Named subclasses and equivalences visible in this publication scope."""
-    from collections import defaultdict
-
-    children = defaultdict(set)
-
-    def register(q):
-        if not isinstance(q.subject, NamedNode) or not isinstance(q.object, NamedNode):
-            return
-        if q.predicate in {SUBCLASS, EQUIVALENT}:
-            children[q.object].add(q.subject)
-            if q.predicate == EQUIVALENT:
-                children[q.subject].add(q.object)
-
-    for predicate in (SUBCLASS, EQUIVALENT):
-        for q in dataset.quads_for_pattern(None, predicate, None, None):
-            if q.graph_name in graphs:
-                register(q)
-    for q in proposal:
-        register(q)
-    pending = [component]
-    classes = {component}
-    while pending:
-        for cls in children[pending.pop()] - classes:
-            classes.add(cls)
-            pending.append(cls)
-    return classes
+    """Named classes that reach the requested class in the selected graphs."""
+    facts = [
+        Facts(dataset, graph)
+        for graph in sorted(graphs, key=str)
+        if dataset.contains_named_graph(graph)
+    ]
+    by_graph = {}
+    for quad in proposal:
+        by_graph.setdefault(quad.graph_name, []).append(quad)
+    facts.extend(Facts.from_quads(graph, quads) for graph, quads in by_graph.items())
+    types = Types(facts)
+    candidates = {component}
+    for graph_facts in facts:
+        candidates.update(
+            obj
+            for props in graph_facts.rows.values()
+            for obj in props.get(RDF_TYPE, ())
+            if isinstance(obj, NamedNode)
+        )
+        candidates.update(
+            subject
+            for subject, props in graph_facts.rows.items()
+            if any(relation in props for relation in (SUBCLASS, EQUIVALENT))
+        )
+    return {
+        candidate
+        for candidate in candidates
+        if isinstance(candidate, NamedNode) and types.path(candidate, component, class_only=True)
+        is not None
+    }
 
 
 def validate_graph(dataset, graph, quads, component, component_roots):

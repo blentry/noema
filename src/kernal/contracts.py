@@ -14,6 +14,26 @@ BOUNDS = {
     "max_actions": {"type": "integer", "minimum": 0},
     "deadline": STRING,
 }
+ROUTE_SCOPE = {
+    "goal": STRING,
+    "knowledge_graphs": STRINGS,
+    "ontology_graphs": STRINGS,
+    "search_budget": POSITIVE,
+    "root_goal": STRING,
+    "previous_execution": STRING,
+}
+CALL = {
+    "type": "object",
+    "properties": {
+        key: STRING for key in ("component", "graph", "implementation", "implementation_graph")
+    },
+    "required": ["component", "graph"],
+    "dependentRequired": {
+        "implementation": ["implementation_graph"],
+        "implementation_graph": ["implementation"],
+    },
+    "additionalProperties": False,
+}
 ACTIONS = {
     "disposition": (
         "Record the availability of a fixed publication revision.",
@@ -37,19 +57,22 @@ ACTIONS = {
     ),
     "discover": (
         "Find components by an output concept or label and inspect the matching evidence.",
-        {"output": STRING, "query": STRING},
+        {"output": STRING, "query": STRING, "ontology_graphs": STRINGS},
         [],
     ),
-    "plan": (
-        "Construct a route from a published structured goal.",
-        {
-            "goal": STRING,
-            "choice": STRING,
-            "ontology_graphs": STRINGS,
-            "knowledge_graphs": STRINGS,
-            "search_budget": POSITIVE,
-        },
+    "propose": (
+        "Search for candidate call sequences for a published goal.",
+        ROUTE_SCOPE,
         ["goal"],
+    ),
+    "check-plan": (
+        "Check an ordered sequence of exact revisions and issue a plan on success.",
+        {
+            **ROUTE_SCOPE,
+            "candidate": {"type": "array", "items": CALL},
+            "optimality": {"type": "boolean"},
+        },
+        ["goal", "candidate"],
     ),
     "run": (
         "Execute a ready plan and save its progress.",
@@ -89,7 +112,7 @@ ACTIONS = {
     ),
     "assess": (
         "Evaluate a fixed evidence case in its published scope.",
-        {"case": STRING, "graphs": STRINGS},
+        {"case": STRING, "graphs": STRINGS, "ontology_graphs": STRINGS},
         ["case"],
     ),
 }

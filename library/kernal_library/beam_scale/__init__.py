@@ -1,1 +1,0 @@
-"""Cantilever weighing components."""

@@ -1,1 +1,0 @@
-{"grammar":{"integer_constants":[],"operators":[]},"spec":{"name":"identity","parameters":["x"],"postcondition":{"args":[{"name":"result","op":"var"},{"name":"x","op":"var"}],"op":"eq"},"precondition":{"op":"bool","value":true}}}

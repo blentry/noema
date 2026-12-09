@@ -19,10 +19,12 @@ class VocabularyTests(ProtocolCase):
         )
         self.publish(component("sensor", provides=":Narrow"))
         self.publish(component("other", provides=":Other"))
-        cards = self.result("discover", query="reading")["candidates"]
+        cards = self.result("discover", query="reading", ontology_graphs=[ontology])["candidates"]
         ids = {c["component"] for c in cards}
         self.assertLessEqual({BASE + "sensor", BASE + "other"}, ids)
-        alias = self.result("discover", output=BASE + "Report", query="读数")["candidates"]
+        alias = self.result(
+            "discover", output=BASE + "Report", query="读数", ontology_graphs=[ontology]
+        )["candidates"]
         (card,) = alias
         self.assertEqual(card["component"], BASE + "sensor")
         (proof,) = card["witnesses"]
@@ -43,7 +45,9 @@ class VocabularyTests(ProtocolCase):
         self.assertTrue(
             self.ask(ontology, ":Narrow skos:altLabel '读数'@zh ; skos:prefLabel 'Reading'@en .")
         )
-        (candidate,) = self.result("plan", goal=self.goal())["candidates"]
+        (candidate,) = self.result("propose", goal=self.goal(), ontology_graphs=[ontology])[
+            "candidates"
+        ]
         self.assertIn(ontology, candidate["graphs"])
         self.assertEqual(candidate["steps"][0]["component"], card["component"])
 
@@ -93,15 +97,31 @@ class VocabularyTests(ProtocolCase):
         """,
             )
         )
+        graph = BASE + "alignment"
+        self.publish(
+            document(
+                graph,
+                """
+                :terms a owl:Ontology .
+                :Report a owl:Class ; rdfs:subClassOf <http://purl.obolibrary.org/obo/IAO_0000030> ;
+                    n:alignment :mapping .
+                :mapping a n:OntologyAlignment ;
+                    n:alignmentTarget <http://purl.obolibrary.org/obo/IAO_0000030> ;
+                    n:alignmentRelation 'subclass_of' ;
+                    n:alignmentBasis 'A report is information about the recorded result.' .
+                """,
+            ),
+            "ontology",
+        )
         self.assertTrue(
             self.ask(
-                "urn:noema:vocabulary:scientific-engineering:version:1.0.0",
+                graph,
                 """
-            <urn:noema:type:qualification_reference> rdfs:subClassOf ?type ; n:alignment [
-                a n:OntologyAlignment ; n:alignmentTarget ?type ;
-                n:alignmentRelation 'subclass_of' ; n:alignmentBasis ?basis ] .
-            FILTER (?type = <http://purl.obolibrary.org/obo/IAO_0000030> && STRLEN(?basis) > 0)
-        """,
+                :Report rdfs:subClassOf ?type ; n:alignment [
+                    n:alignmentTarget ?type ; n:alignmentRelation 'subclass_of' ;
+                    n:alignmentBasis ?basis ] .
+                FILTER (?type = <http://purl.obolibrary.org/obo/IAO_0000030> && STRLEN(?basis) > 0)
+                """,
             )
         )
 
@@ -118,9 +138,11 @@ class VocabularyTests(ProtocolCase):
             "ontology",
         )
         self.publish(component("meter", provides=":Measurement"))
-        (card,) = self.result("discover", output=BASE + "Reading")["candidates"]
+        (card,) = self.result("discover", output=BASE + "Reading", ontology_graphs=[ontology])[
+            "candidates"
+        ]
         self.assertEqual(card["witnesses"][0]["path"][0][-1], ontology)
-        result = self.result("plan", goal=self.goal("n:requires :Reading"))
+        result = self.checked(goal=self.goal("n:requires :Reading"), ontology_graphs=[ontology])
         self.assertEqual(result["status"], "ready", result["near_matches"])
         (route,) = result["candidates"]
         self.assertEqual(route["steps"][0]["component"], card["component"])

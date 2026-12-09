@@ -10,6 +10,7 @@ from tests.test_graph_assessment import CaseFixture
 class MeasurementEvidenceTests(CaseFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
+        self.select_verifier("measurement")
         self.replace("case", "axis", Literal("validation"))
         self.replace("claim", "evidenceKind", Literal("measurement"))
         self.replace("criterion", "evidenceKind", Literal("measurement"))

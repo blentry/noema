@@ -1,51 +1,12 @@
-"""Plan from native RDF in explicitly supplied Oxigraph named graphs.
+"""Propose ordered component calls or check a supplied sequence against a pinned RDF scope.
 
-plan(store, goal_graph_iri, knowledge_graph_iris, *, choice=None, semantic_basis=None,
-     search_budget=10000, load_blob=None) returns (Dataset, dict).
-The Dataset holds a single named graph identified by result["plan_graph"].
-A ready n:Plan has one n:entry and n:usesGraph pins. Only a ready plan can run.
-All component invocations map between public concept IRI keys and local n:portName values.
-A goal can pin typed n:availablePort and n:requiredPort descriptors in its own graph
-or an explicitly imported graph. Each mapped port retains its graph as evidence.
-
-A goal's n:requires and n:available are concept IRIs. A component's stable IRI
-has type n:Component (or a subclass), n:requires and n:provides. It may declare
-n:entry locally and use n:usesGraph to pin an external graph containing the state.
-An independently published n:Implementation has its own IRI and n:version,
-n:implements the component, pins its n:componentGraph and supplies its own n:entry.
-Its n:scope can further restrict the contract. Its n:requiresCheck obligations
-apply together with the contract's checks. Goal n:usesGraph can pin an implementation
-release. Otherwise competing releases are identified in the candidate explanations.
-Concepts match by identity, rdf:type and transitive rdfs:subClassOf. n:scope
-on a component must cover each requested goal scope. n:componentType restricts
-the producers of the final outputs. Supply ontology graph IRIs explicitly.
-
-Every participating component must explicitly n:satisfies each named
-n:hardConstraint. A numeric hard constraint instead names n:metric and an
-inclusive n:min and/or n:max. Use n:minimize or n:maximize on the goal to
-request Pareto comparison by metric predicate IRI. Values must be finite RDF
-numbers in the unit of that predicate. For a multi-step route declare the
-metric's n:aggregate as n:sum, n:min or n:max in a knowledge graph.
-All hard bounds apply to the complete route. A Pareto goal requires selection of a
-returned candidate IRI, even when only one candidate is nondominated. Pass choice=
-to select a candidate while keeping the published goal immutable.
-Without objectives we prefer fewer steps and ask for selection on ties.
-
-An n:resource is information (shareable), exclusive (one use per invocation),
-or consumable (one use per route). A concrete subjectInstance or subjectResource
-identifies physical aliases. Otherwise a supply is identified by producer and output.
-Goal deliveries are checked together. Generated Invoke steps run sequentially.
-
-The search budget counts visited search states, examined producer alternatives
-and Pareto-frontier comparisons. An unfinished search returns unknown, including
-any provisional candidates. A goal's n:requiresEvidence IRIs are checked against
-registered assessment graphs in the supplied graph set before enumerating routes.
-Pass load_blob(digest) when a scope comparison needs the original material bytes.
+Proposals carry non-executable candidates. Only a successful check produces a workflow.
+Feasibility replays the submitted calls without enumerating alternatives. Optional optimality
+compares the feasible candidate against the bounded search of distinct component revisions.
 """
-
 from __future__ import annotations
 
-from collections import defaultdict, deque
+from collections import defaultdict
 from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation, localcontext
 from fractions import Fraction
@@ -56,12 +17,20 @@ import json
 
 from pyoxigraph import Dataset, Literal, NamedNode, Quad, Store
 
-from .rdf import NOEMA
+from .knowledge import (
+    Facts,
+    Port,
+    Types,
+    bound_output,
+    component_membership,
+    match_port,
+    n,
+    read_port,
+)
+from . import selected_call
+from .rdf import NOEMA, RDF_TYPE as TYPE
 
 
-TYPE = NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#type")
-EQUIVALENT = NamedNode("http://www.w3.org/2002/07/owl#equivalentClass")
-SUBCLASS = NamedNode("http://www.w3.org/2000/01/rdf-schema#subClassOf")
 XSD = "http://www.w3.org/2001/XMLSchema#"
 DEFAULT_SEARCH_BUDGET = 10_000
 NUMBERS = {
@@ -87,16 +56,14 @@ NUMBERS = {
 }
 
 
-def n(local):
-    return NamedNode(NOEMA + local)
-
-
 def _iri(value):
+    if not isinstance(value, (NamedNode, str)):
+        raise ValueError("Expected an absolute IRI")
     return value if isinstance(value, NamedNode) else NamedNode(value)
 
 
 def _id(kind, parts):
-    digest = sha256(json.dumps(parts, separators=(",", ":")).encode()).hexdigest()
+    digest = sha256(json.dumps(parts, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     return NamedNode(NOEMA + kind + "/" + digest)
 
 
@@ -117,202 +84,6 @@ def _number(value):
     raise ValueError(f"Expected a finite typed RDF number, got {value}")
 
 
-class _Facts:
-    def __init__(self, store, graph):
-        if not store.contains_named_graph(graph):
-            raise ValueError(f"Unknown graph {graph}")
-        self.graph = graph
-        self.rows = defaultdict(lambda: defaultdict(set))
-        for q in store.quads_for_pattern(None, None, None, graph):
-            self.rows[q.subject][q.predicate].add(q.object)
-
-    def values(self, subject, predicate):
-        return self.rows.get(subject, {}).get(predicate, set())
-
-    def iris(self, subject, predicate):
-        return _iris(self.values(subject, predicate), predicate)
-
-
-class _Types:
-    """Return one deterministic witness path, keeping the graph of every edge."""
-
-    def __init__(self, graphs):
-        self.edges = defaultdict(list)
-        for facts in graphs:
-            for subject, props in facts.rows.items():
-                for relation in (TYPE, SUBCLASS, EQUIVALENT):
-                    for obj in props.get(relation, ()):
-                        if isinstance(obj, NamedNode):
-                            self.edges[subject].append((relation, obj, facts.graph))
-                            if relation == EQUIVALENT and isinstance(subject, NamedNode):
-                                self.edges[obj].append((relation, subject, facts.graph))
-        for edges in self.edges.values():
-            edges.sort(key=lambda edge: tuple(map(str, edge)))
-        self.path = lru_cache(maxsize=None)(self._path)
-
-    def _path(self, actual, required, class_only=False):
-        queue = deque([(actual, ())])
-        seen = {actual}
-        while queue:
-            node, path = queue.popleft()
-            if node == required:
-                return path
-            for relation, parent, graph in self.edges.get(node, ()):
-                if parent in seen or ((path or class_only) and relation == TYPE):
-                    continue
-                seen.add(parent)
-                queue.append((parent, (*path, (node, relation, parent, graph))))
-        return None
-
-    def witness(self, sources, target, *, class_only=False):
-        for source in sorted(sources, key=lambda s: (s != target, str(s))):
-            path = self.path(source, target, class_only)
-            if path is not None:
-                return {
-                    "actual": source.value,
-                    "required": target.value,
-                    "path": [[v.value for v in edge] for edge in path],
-                }
-        return None
-
-
-# A port describes a value and, optionally, named fields inside that value.
-# Keep the declaring graph with the descriptor even when a goal imports a port.
-@dataclass(frozen=True)
-class _Port:
-    node: object
-    graph: NamedNode
-    name: str
-    facets: dict
-
-    def witness(self):
-        result = {"graph": self.graph.value, "name": self.name}
-        if isinstance(self.node, NamedNode):
-            result["port"] = self.node.value
-        return result
-
-
-_FACETS = frozenset(
-    """
-    hasUnit unitCode quantityKind role subjectType subjectVariable subjectInstance subjectResource
-    frame positiveDirection valueType encoding property environment geometry protocol tolerance
-    samplingPeriod resource min max
-""".split()
-)
-
-
-def _port_facets(facts, node):
-    rows = facts.rows.get(node, {})
-    result = {}
-    supported = _FACETS | {"portName", "concept", "direction", "field", "pointer"}
-    unknown = sorted(
-        p.value
-        for p in rows
-        if p.value.startswith(NOEMA) and p.value[len(NOEMA) :] not in supported
-    )
-    if unknown:
-        raise ValueError(f"Unsupported port facet on {node}: {unknown}")
-    for name in sorted(_FACETS):
-        values = rows.get(n(name), ())
-        if len(values) > 1:
-            raise ValueError(f"Ambiguous {name} on port {node}")
-        if values:
-            (value,) = values
-            if name == "resource":
-                modes = ("information", "consumable", "exclusive")
-                if value in {n(mode) for mode in modes}:
-                    value = Literal(value.value.removeprefix(NOEMA))
-                if value not in {Literal(mode) for mode in modes}:
-                    raise ValueError(f"Invalid resource mode on {node}: {value}")
-            if name in {"min", "max"}:
-                if not isinstance(value, Literal):
-                    raise ValueError(f"{name} must be a finite numeric literal on {node}")
-                try:
-                    value = Fraction(value.value)
-                except (ValueError, ZeroDivisionError) as error:
-                    raise ValueError(f"Invalid {name} bound on {node}: {value}") from error
-            result[name] = value
-    if "min" in result and "max" in result and result["min"] > result["max"]:
-        raise ValueError(f"Reversed range on port {node}")
-    if "subjectInstance" in result and "subjectResource" in result:
-        raise ValueError(f"Conflicting subject identities on port {node}")
-    return result
-
-
-def _read_port(facts, node):
-    concepts = facts.iris(node, n("concept"))
-    names = facts.values(node, n("portName"))
-    if len(concepts) != 1 or len(names) != 1:
-        raise ValueError(f"Expected one concept and portName for {node}")
-    (name,) = names
-    if not isinstance(name, Literal) or not name.value:
-        raise ValueError(f"Expected a nonempty portName for {node}")
-    facets = {"": _port_facets(facts, node)}
-    for field in facts.values(node, n("field")):
-        pointers = facts.values(field, n("pointer"))
-        if len(pointers) != 1:
-            raise ValueError(f"Expected one JSON pointer for {field}")
-        (pointer,) = pointers
-        if (
-            not isinstance(pointer, Literal)
-            or not pointer.value.startswith("/")
-            or pointer.value in facets
-        ):
-            raise ValueError(f"Invalid or repeated field pointer {pointer} on {node}")
-        facets[pointer.value] = _port_facets(facts, field)
-    return concepts[0], _Port(node, facts.graph, name.value, facets)
-
-
-def _match_port(source, target, bindings):
-    """Require every field and constraint requested by the consumer; bind subjects per call."""
-    if target is None:
-        return None
-    offered = source.facets if source else {"": {}}
-    for path, expected in target.facets.items():
-        if path not in offered:
-            return f"missing field {path}"
-        actual = offered[path]
-        for key, value in expected.items():
-            if key == "subjectVariable":
-                subjects = tuple(
-                    (k, actual[k]) for k in ("subjectInstance", "subjectResource") if k in actual
-                )
-                if len(subjects) == 1 and bindings.setdefault(value, subjects[0]) == subjects[0]:
-                    continue
-            elif key == "min":
-                if key in actual and actual[key] >= value:
-                    continue
-            elif key == "max":
-                if key in actual and actual[key] <= value:
-                    continue
-            elif key == "resource" and value == actual.get(key, Literal("information")):
-                continue
-            elif (
-                key == "valueType"
-                and actual.get(key) == Literal("integer")
-                and value == Literal("number")
-            ):
-                continue
-            elif actual.get(key) == value:
-                continue
-            return f"{path or '/'} {key} requires {value}, supplied {actual.get(key)}"
-    return None
-
-
-def _bound_output(port, bindings):
-    if port is None:
-        return None
-    facets = {}
-    for path, fields in port.facets.items():
-        resolved = dict(fields)
-        variable = resolved.pop("subjectVariable", None)
-        if variable in bindings:
-            key, value = bindings[variable]
-            resolved[key] = value
-        facets[path] = resolved
-    return _Port(port.node, port.graph, port.name, facets)
-
-
 def _resource_mode(port):
     return port.facets[""].get("resource", Literal("information")).value if port else "information"
 
@@ -329,13 +100,54 @@ def _resource(port, concept, origin):
             return mode, ("subject", facets[prop].value)
     # An unnamed physical output belongs to this producer. A subtype match or
     # a second consumer port must not turn it into a fresh unit of material.
-    return mode, ("supply", origin["graph"], origin.get("component"), concept.value)
+    material = _id("material", [origin, concept.value]).value
+    return mode, ("subject", material)
+
+
+def _bind_port(add, root, binding, key, port, facts_by_graph, *, material=None):
+    """Pin a reusable descriptor, freezing anonymous ports and resolved variables."""
+    if port is not None:
+        source = facts_by_graph[port.graph]
+        original_key, original = read_port(source, port.node)
+        if original_key != key:
+            raise ValueError(f"Source port {port.node} describes {original_key}, expected {key}")
+        facets = port.facets
+        if material and not {"subjectInstance", "subjectResource"}.intersection(facets[""]):
+            facets = {**facets, "": {**facets[""], "subjectResource": _iri(material)}}
+        if isinstance(port.node, NamedNode) and original.facets == facets:
+            add(binding, n("sourcePort"), port.node)
+            add(binding, n("portGraph"), port.graph)
+            return
+    else:
+        facets = {"": {}}
+    node = _iri(binding.value + "/port")
+    add(binding, n("sourcePort"), node)
+    add(binding, n("portGraph"), root)
+    add(node, n("concept"), key)
+    add(node, n("portName"), Literal(port.name if port is not None else key.value))
+    # Preserve the author's exact numeric RDF terms. Binding a variable only
+    # changes subject identity, never the field bounds.
+    fields = {}
+    if port is not None:
+        fields = {next(iter(source.values(field, n("pointer")))).value: field
+                  for field in source.values(port.node, n("field"))}
+        fields[""] = port.node
+    for index, (pointer, terms) in enumerate(sorted(facets.items())):
+        field = node
+        if pointer:
+            field = _iri(f"{node.value}/field/{index}")
+            add(node, n("field"), field)
+            add(field, n("pointer"), Literal(pointer))
+        for prop, term in terms.items():
+            if isinstance(term, Fraction):
+                (term,) = source.values(fields[pointer], n(prop))
+            add(field, n(prop), term)
 
 
 @dataclass(frozen=True)
 class _Implementation:
     root: NamedNode
-    facts: _Facts
+    facts: Facts
     version: str
 
     def ref(self):
@@ -349,7 +161,7 @@ class _Implementation:
 @dataclass(frozen=True)
 class _Component:
     root: NamedNode
-    facts: _Facts
+    facts: Facts
     needs: tuple
     outputs: tuple
     entries: tuple
@@ -360,6 +172,11 @@ class _Component:
         ref = {"component": self.root.value, "graph": self.facts.graph.value}
         if self.implementation:
             ref.update(self.implementation.ref())
+        return ref
+
+    def call(self):
+        ref = self.ref()
+        ref.pop("implementation_version", None)
         return ref
 
     def values(self, predicate):
@@ -405,7 +222,6 @@ class _Request:
             "requiresCheck",
             "requiresEvidence",
             "usesGraph",
-            "select",
             "minimize",
             "maximize",
             "hardConstraint",
@@ -416,9 +232,6 @@ class _Request:
         for predicate in facts.rows[self.root]:
             if predicate.value.startswith(NOEMA) and predicate.value[len(NOEMA) :] not in controls:
                 raise ValueError(f"Unsupported n:Goal property {predicate}")
-        self.selected = iris("select")
-        if len(self.selected) > 1:
-            raise ValueError("Goal permits only one n:select")
         self.minimize = iris("minimize")
         self.maximize = iris("maximize")
         if set(self.minimize) & set(self.maximize):
@@ -460,7 +273,7 @@ class _BudgetExhausted(Exception):
 
 
 class _Search:
-    def __init__(self, request, graphs, types, budget):
+    def __init__(self, request, graphs, types, budget, inherited):
         self.goal = request
         self.types = types
         self.budget = budget
@@ -471,6 +284,20 @@ class _Search:
         self.ports = lru_cache(maxsize=None)(self.ports)
         self.available_ports = self.goal_ports("availablePort", request.available)
         self.required_ports = self.goal_ports("requiredPort", request.needs)
+        self.inherited = inherited or {}
+        self.deliveries = {}
+        self.invalid_inheritance = False
+        if inherited:
+            bindings = {}
+            for concept, port in inherited.items():
+                declared = self.available_ports.get(concept)
+                mismatch = match_port(port, declared, bindings)
+                if mismatch:
+                    self.reject("inherited_port_mismatch", required=concept.value, detail=mismatch)
+                    self.invalid_inheritance = True
+                self.available_ports[concept] = port
+            request.available = tuple(sorted(set(request.available) | inherited.keys(), key=str))
+        self.resolved = lru_cache(maxsize=None)(self.resolved)
         self.aggregation = defaultdict(set)
         declarations = {}
         implementations = []
@@ -483,14 +310,8 @@ class _Search:
                 ) not in properties.get(TYPE, ()):
                     implementations.append((facts, root))
                     continue
-                if TYPE not in properties:
-                    continue
-                for cls in sorted(properties[TYPE], key=str):
-                    parent_path = types.path(cls, n("Component"), class_only=True)
-                    if parent_path is not None:
-                        membership = ((root, TYPE, cls, facts.graph), *parent_path)
-                        break
-                else:
+                membership = component_membership(facts, root, types)
+                if membership is None:
                     continue
                 if not isinstance(root, NamedNode):
                     raise ValueError("n:Component needs a stable IRI")
@@ -549,6 +370,20 @@ class _Search:
             if component.entries or not alternatives[key]:
                 self.components.append(component)
             self.components.extend(alternatives[key])
+
+    def resolved(self, c):
+        return selected_call.resolve(self.facts_by_graph, c.call(), self.types)
+
+    def supplied(self, calls):
+        available = {tuple(sorted(c.call().items())): c for c in self.components}
+        steps = []
+        for call in calls:
+            c = available.get(tuple(sorted(call.items())))
+            if c is None:
+                self.reject("unavailable_call", **call)
+                return None
+            steps.append(c)
+        return self.assess(steps, deliveries=self.deliveries)
 
     def spend(self):
         if self.explored == self.budget:
@@ -704,7 +539,7 @@ class _Search:
             owners = [f for f in [facts, *imports] if f.values(node, n("concept"))]
             if len(owners) != 1:
                 raise ValueError(f"{prop} must cite one pinned port description for {node}")
-            concept, port = _read_port(owners[0], node)
+            concept, port = read_port(owners[0], node)
             if concept not in concepts or concept in ports:
                 raise ValueError(f"Unbound or ambiguous {prop} for {concept}")
             ports[concept] = port
@@ -715,7 +550,7 @@ class _Search:
         declared = set()
         concepts = c.needs if direction == "input" else c.outputs
         for node in c.values(n(direction + "Port")):
-            concept, port = _read_port(c.facts, node)
+            concept, port = read_port(c.facts, node)
             if (
                 concept not in concepts
                 or port.name in ports
@@ -741,7 +576,7 @@ class _Search:
             if witness is None:
                 continue
             trial = dict(bindings)
-            reason = _match_port(port, target, trial)
+            reason = match_port(port, target, trial)
             if reason:
                 mismatches.append({"source": origin, "detail": reason})
                 continue
@@ -803,7 +638,7 @@ class _Search:
         return visited
 
     def reachable_checks(self, steps, pins):
-        facts = [self.facts_by_graph[_iri(pin)] for pin in pins]
+        sources = {g: self.facts_by_graph[g] for g in map(_iri, pins)}
         pending = [step.entries[0] for step in steps]
         visited, checks = set(), set()
         while pending:
@@ -811,14 +646,24 @@ class _Search:
             if state in visited:
                 continue
             visited.add(state)
-            for graph in facts:
-                if n("Check") in graph.values(state, TYPE):
-                    checks.add(state.value)
-                for edge in ("next", "then", "else", "body", "branch", "join"):
-                    pending.extend(graph.values(state, n(edge)))
-                for callee in graph.values(state, n("invokes")):
-                    for source in facts:
-                        pending.extend(source.values(callee, n("entry")))
+            owners = [f for f in sources.values() if f.values(state, TYPE)]
+            if len(owners) != 1:
+                continue
+            (graph,) = owners
+            kinds = graph.values(state, TYPE)
+            if n("Final") in kinds:
+                continue
+            if n("Check") in kinds:
+                checks.add(state.value)
+            for edge in ("next", "then", "else", "body", "branch", "join"):
+                pending.extend(graph.iris(state, n(edge)))
+            if n("Invoke") in kinds:
+                revisions = graph.iris(state, n("usesGraph"))
+                for callee in graph.iris(state, n("invokes")):
+                    entries = [f.iris(callee, n("entry")) for g, f in sources.items()
+                               if (not revisions or g in revisions) and f.values(callee, n("entry"))]
+                    if len(entries) == 1 and len(entries[0]) == 1 and len(revisions) <= 1:
+                        pending.extend(entries[0])
         return checks
 
     def score(self, steps, route, pins):
@@ -884,7 +729,7 @@ class _Search:
             return None
         return scores
 
-    def assess(self, steps):
+    def assess(self, steps, *, deliveries=None):
         pins = {self.goal.graph.value}
         proofs = []
         supplies = {
@@ -893,16 +738,41 @@ class _Search:
         }
         checks_required = {check.value for check in self.goal.checks}
         dependencies = set(self.goal.dependencies)
+        pins.update(port.graph.value for port in self.inherited.values() if port is not None)
         consumed = {}
+        seen = {}
         for c in steps:
+            if c.root in seen:
+                reason = "duplicate_call" if c == seen[c.root] else "component_version_conflict"
+                self.reject(reason, **c.ref())
+                return None
+            seen[c.root] = c
             checks_required.update(check.value for check in c.requirements("requiresCheck"))
             dependencies.update(c.requirements("usesGraph"))
             pins.add(c.facts.graph.value)
             if c.implementation:
                 dependencies.update((c.facts.graph, c.implementation.facts.graph))
             pins.update(edge[3].value for edge in c.membership)
-            final = any(self.types.witness(c.outputs, need) for need in self.goal.needs)
-            _, checks = self.checks(c, final)
+            reasons, checks = self.checks(c, final=False)
+            if reasons:
+                for reason, detail in reasons:
+                    self.reject(reason, **c.ref(), **detail)
+                return None
+            try:
+                selected = self.resolved(c)
+            except selected_call.SelectionError as exc:
+                self.reject(exc.reason, **exc.detail)
+                return None
+            pins.update(g.value for g in selected.pins)
+            dependencies.update(selected.pins)
+            for record in self.evidence:
+                if record.get("component") == c.root.value and (
+                    record["component_graph"] != c.facts.graph.value
+                    or record.get("implementation") != (c.implementation.root.value if c.implementation else None)
+                    or record.get("implementation_graph") != (c.implementation.facts.graph.value if c.implementation else None)
+                ):
+                    self.reject("evidence_revision_mismatch", **c.ref(), requirement=record["requirement"])
+                    return None
             local_inputs, local_outputs = self.ports(c, "input"), self.ports(c, "output")
             bindings = {}
             in_use = {}
@@ -936,7 +806,7 @@ class _Search:
             )
             issued = set()
             for concept, port in local_outputs.values():
-                output = _bound_output(port, bindings)
+                output = bound_output(port, bindings)
                 _, identity = _resource(output, concept, c.ref())
                 if identity is not None:
                     if identity in issued or identity in consumed:
@@ -989,6 +859,20 @@ class _Search:
             )
             if not match:
                 return None
+            producer = match.get("component")
+            if producer is None:
+                if self.goal.guarantees or self.goal.scopes or self.goal.types:
+                    self.reject("unqualified_available_output", required=need.value)
+                    return None
+            else:
+                c = seen[_iri(producer)]
+                reasons, witnesses = self.checks(c, final=True)
+                if reasons:
+                    for reason, detail in reasons:
+                        self.reject(reason, **c.ref(), **detail)
+                    return None
+                proof = next(p for p in proofs if p["component"] == producer)
+                proof["checks"].extend(w for w in witnesses if w not in proof["checks"])
             goals.append(match)
         for proof in chain(goals, *(p["inputs"] + p["checks"] for p in proofs)):
             pins.update(edge[3] for edge in proof["path"])
@@ -1009,40 +893,21 @@ class _Search:
             scores[m.value].copy_negate() for m in self.goal.maximize
         )
         for c in steps:
-            if c.implementation:
-                allowed = self.dependency_closure(
-                    [c.facts.graph, c.implementation.facts.graph, *c.requirements("usesGraph")]
-                )
-                owners = [
-                    g for g in pins if self.facts_by_graph[_iri(g)].values(c.entries[0], TYPE)
-                ]
-                if len(owners) != 1 or _iri(owners[0]) not in allowed:
-                    self.reject(
-                        "invalid_implementation_entry",
-                        **c.ref(),
-                        entry=c.entries[0].value,
-                        owners=sorted(owners),
-                    )
-                    return None
-                required = {v.value for v in c.requirements("requiresCheck")}
-                if required:
-                    missing = required - self.reachable_checks([c], allowed)
-                    if missing:
-                        self.reject("unreachable_check", **c.ref(), checks=sorted(missing))
-                        return None
-                continue
-            # An Invoke looks up the stable IRI across all pins. Two entries
-            # for the same component would turn this choice into a runtime ambiguity.
-            entries = set().union(
-                *(
-                    self.facts_by_graph[_iri(pin)].values(c.root, n("entry"))
-                    for pin in pins
-                    if _iri(pin) in self.facts_by_graph
-                )
-            )
-            if entries != set(c.entries):
-                self.reject("component_version_conflict", **c.ref(), steps=route)
+            call = self.resolved(c)
+            owners = [g for g in pins if self.facts_by_graph[_iri(g)].values(call.entry, TYPE)]
+            if len(owners) != 1:
+                self.reject("ambiguous_entry", **c.ref(), entry=call.entry.value, owners=sorted(owners))
                 return None
+            other_revisions = [g for g in pins if _iri(g) != c.facts.graph
+                               and component_membership(self.facts_by_graph[_iri(g)], c.root, self.types) is not None]
+            if other_revisions:
+                self.reject("component_version_conflict", **c.ref(), revisions=sorted(other_revisions))
+                return None
+            if call.checks:
+                missing = {check.value for check in call.checks} - self.reachable_checks([c], call.pins)
+                if missing:
+                    self.reject("unreachable_check", **c.ref(), checks=sorted(missing))
+                    return None
         metrics = {m: str(v) for m, v in scores.items()}
         identifier = _id(
             "candidate",
@@ -1056,8 +921,13 @@ class _Search:
                 [p["entry"] for p in proofs],
             ],
         )
+        if deliveries is not None:
+            for output in goals:
+                key = _iri(output["actual"])
+                deliveries[key] = supplies[key][0]
         return rank or (len(steps),), {
             "id": identifier.value,
+            "calls": [c.call() for c in steps],
             "steps": proofs,
             "outputs": goals,
             "graphs": sorted(pins),
@@ -1066,54 +936,22 @@ class _Search:
         }
 
 
-def _bind_implementation(state, step, facts_by_graph, add):
-    """Give this Invoke the contract's port checks and the selected revision's entry."""
-    binding = NamedNode(state.value + "/binding")
-    component, impl = _iri(step["component"]), _iri(step["implementation"])
-    contract = facts_by_graph[_iri(step["graph"])]
-    implementation = facts_by_graph[_iri(step["implementation_graph"])]
-    add(binding, TYPE, n("ImplementationBinding"))
-    add(binding, n("implements"), component)
-    add(binding, n("componentGraph"), contract.graph)
-    add(binding, n("usesImplementation"), impl)
-    add(binding, n("implementationGraph"), implementation.graph)
-    add(binding, n("version"), Literal(step["implementation_version"]))
-    add(binding, n("entry"), _iri(step["entry"]))
-    for owner, definition in ((contract, component), (implementation, impl)):
-        for check in owner.iris(definition, n("requiresCheck")):
-            add(binding, n("requiresCheck"), check)
-
-    # Runtime checks ports in the callee's named graph. Copy its declared facets
-    # and mint stable node names for anonymous author ports and fields.
-    def copy_facets(source, target):
-        for predicate, values in contract.rows[source].items():
-            if predicate.value.startswith(NOEMA) and predicate != n("field"):
-                for value in values:
-                    add(target, predicate, value)
-
-    for direction in ("inputPort", "outputPort"):
-        for port in contract.values(component, n(direction)):
-            concept, descriptor = _read_port(contract, port)
-            local = _id("port", [binding.value, direction, concept.value, descriptor.name])
-            add(binding, n(direction), local)
-            copy_facets(port, local)
-            for field in contract.values(port, n("field")):
-                (pointer,) = contract.values(field, n("pointer"))
-                local_field = _id("field", [local.value, pointer.value])
-                add(local, n("field"), local_field)
-                copy_facets(field, local_field)
-    return binding
-
-
-def _emit(goal, result, chosen, semantic_basis, facts_by_graph):
+def _emit(goal, result, chosen, semantic_basis, stage, kind, search):
     # Include the decision in the identity, so different choices can coexist.
-    root = _id("plan", [goal.graph.value, goal.root.value, semantic_basis, result])
+    root = _id(kind, [goal.graph.value, goal.root.value, semantic_basis, stage, result])
     graph = Dataset()
 
     def add(s, p, o):
         graph.add(Quad(s, p, o, root))
 
-    add(root, TYPE, n("Plan"))
+    add(root, TYPE, n("Plan" if kind == "plan" else "Proposal"))
+    add(root, n("usesGraph"), goal.graph)
+    if stage:
+        add(root, n("rootGoalGraph"), _iri(stage["root_goal"]))
+        if "previous_execution" in stage:
+            add(root, n("previousExecution"), _iri(stage["previous_execution"]))
+        if "previous_stage_plan" in stage:
+            add(root, n("previousStagePlan"), _iri(stage["previous_stage_plan"]))
     if semantic_basis:
         add(root, n("semanticBasis"), _iri(semantic_basis))
     add(root, n("goal"), goal.root)
@@ -1154,9 +992,11 @@ def _emit(goal, result, chosen, semantic_basis, facts_by_graph):
                 add(choice, n("connection"), wire)
                 add(wire, n("requires"), _iri(proof["required"]))
                 add(wire, n("provides"), _iri(proof["actual"]))
+                for edge in proof["path"]:
+                    add(wire, n("usesGraph"), _iri(edge[-1]))
                 if "resource" in proof:
                     add(wire, n("resource"), Literal(proof["resource"]))
-                    add(wire, n("material"), _iri(proof["material"]))
+                    add(wire, n("material"), Literal(proof["material"]))
                 for side, prop in (("source_port", "fromPort"), ("target_port", "toPort")):
                     if desc := proof.get(side):
                         add(wire, n("usesGraph"), _iri(desc["graph"]))
@@ -1200,11 +1040,27 @@ def _emit(goal, result, chosen, semantic_basis, facts_by_graph):
             for item in [value] if isinstance(value, str) else value:
                 add(rejection, n(field), _iri(item))
     if chosen:
+        for index, (key, port) in enumerate(sorted(search.inherited.items(), key=lambda item: item[0].value)):
+            binding = _iri(f"{root.value}/input/{index}")
+            add(root, n("stageInput"), binding)
+            add(binding, n("dataKey"), key)
+            _bind_port(add, root, binding, key, port, search.facts_by_graph)
+            mode, identity = _resource(port, key, {"graph": goal.graph.value})
+            if identity is not None:
+                add(binding, n("resource"), Literal(mode))
+                add(binding, n("material"), Literal(identity[-1]))
         for index, output in enumerate(chosen["outputs"]):
             binding = NamedNode(f"{root.value}/output/{index}")
             add(root, n("resultBinding"), binding)
             add(binding, n("concept"), _iri(output["required"]))
             add(binding, n("dataKey"), _iri(output["actual"]))
+            key = _iri(output["actual"])
+            port = search.deliveries[key]
+            if port is not None:
+                _bind_port(add, root, binding, key, port, search.facts_by_graph, material=output.get("material"))
+            if "resource" in output:
+                add(binding, n("resource"), Literal(output["resource"]))
+                add(binding, n("material"), Literal(output["material"]))
         add(root, n("selected"), NamedNode(chosen["id"]))
         for graph_iri in chosen["graphs"]:
             add(root, n("usesGraph"), NamedNode(graph_iri))
@@ -1213,13 +1069,10 @@ def _emit(goal, result, chosen, semantic_basis, facts_by_graph):
         steps = chosen["steps"]
         states = [NamedNode(root.value + "/step/" + str(i)) for i in range(len(steps) + 1)]
         entry = states[0]
-        for state, step, successor in zip(states, steps, states[1:]):
+        for state, step, call, successor in zip(states, steps, chosen["calls"], states[1:]):
             add(state, TYPE, n("Invoke"))
-            callee = _iri(step["component"])
-            if "implementation" in step:
-                callee = _bind_implementation(state, step, facts_by_graph, add)
-                add(state, n("usesGraph"), root)
-            add(state, n("invokes"), callee)
+            selected = selected_call.resolve(search.facts_by_graph, call, search.types)
+            selected_call.bind_invoke(selected, state, root, add)
             add(state, n("next"), successor)
             for direction in ("input", "output"):
                 for i, (local, key) in enumerate(step[direction + "_keys"].items()):
@@ -1230,141 +1083,199 @@ def _emit(goal, result, chosen, semantic_basis, facts_by_graph):
         add(states[-1], TYPE, n("Final"))
         add(root, n("entry"), entry)
         result["entry"] = entry.value
-    result["plan_graph"] = root.value
+    result[kind + "_graph"] = root.value
     return graph, result
 
 
-def _choose(search, goal):
+def _ordered_routes(search):
+    """Enumerate the finite scope of ordered, distinct calls for optimality checks.
+
+    Concept availability prunes impossible prefixes. Every remaining sequence still
+    goes through assess, including calls which contribute solely a required check.
+    """
+    stack = [iter([((), frozenset(search.goal.available))])]
+    while stack:
+        item = next(stack[-1], None)
+        if item is None:
+            stack.pop()
+            continue
+        search.spend()
+        steps, supplies = item
+        if all(search.types.witness(supplies, need) for need in search.goal.needs):
+            yield steps
+
+        def successors(steps, supplies):
+            used = {c.root for c in steps}
+            for c in search.components:
+                search.spend()
+                if c.root in used or any(not search.types.witness(supplies, need) for need in c.needs):
+                    continue
+                yield (*steps, c), supplies.union(c.outputs)
+
+        stack.append(successors(steps, supplies))
+
+
+def _dominates(left, right):
+    return left != right and all(x <= y for x, y in zip(left, right, strict=True))
+
+
+def _frontier(search, *, exhaustive):
     ranked = []
     seen = set()
-    exhausted = False
     try:
-        for steps in search.routes():
+        for steps in _ordered_routes(search) if exhaustive else search.routes():
             if steps in seen:
                 continue
             seen.add(steps)
-            candidate = search.assess(steps)
-            if candidate is None:
+            assessed = search.assess(steps)
+            if assessed is None:
                 continue
-            rank, _ = candidate
+            rank, _ = assessed
             kept = []
             for other in ranked:
                 search.spend()
-                previous = other[0]
-                if previous != rank and all(x <= y for x, y in zip(previous, rank)):
+                if _dominates(other[0], rank):
                     break
-                if previous == rank or any(x > y for x, y in zip(rank, previous)):
+                if not _dominates(rank, other[0]):
                     kept.append(other)
             else:
-                ranked = [*kept, candidate]
+                ranked = [*kept, assessed]
     except _BudgetExhausted:
-        exhausted = True
-        search.reject(
-            "search_budget_exhausted", search_budget=search.budget, explored=search.explored
-        )
-    frontier = [candidate for _, candidate in ranked]
-    frontier.sort(key=lambda candidate: candidate["id"])
-    chosen = None
-    if exhausted:
-        status = "unknown"
-    elif goal.selected:
-        chosen = next((c for c in frontier if c["id"] == goal.selected[0].value), None)
-        if chosen is None:
-            search.reject("invalid_selection", selected=goal.selected[0].value)
-    elif len(frontier) == 1 and not (goal.minimize or goal.maximize):
-        chosen = frontier[0]
-    if not frontier and not exhausted:
-        search.reject("unsatisfied_goal", required=[need.value for need in goal.needs])
-    if not exhausted:
-        status = "ready" if chosen else "selection_required" if frontier else "blocked"
-    result = {
-        "status": status,
-        "goal": goal.root.value,
-        "candidates": frontier,
-        "selected": chosen["id"] if chosen else None,
-        "near_matches": [search.near[key] for key in sorted(search.near)],
-    }
-    if exhausted:
-        result.update(search_budget=search.budget, explored=search.explored)
-    return chosen, result
+        search.reject("search_budget_exhausted", search_budget=search.budget, explored=search.explored)
+        return ranked, False
+    if not ranked:
+        search.reject("unsatisfied_goal", required=[v.value for v in search.goal.needs])
+    return ranked, True
 
 
-def plan(
-    dataset: Store,
-    goal_graph_iri,
-    knowledge_graph_iris,
-    *,
-    choice=None,
-    semantic_basis=None,
-    search_budget=DEFAULT_SEARCH_BUDGET,
-    load_blob=None,
-):
-    """Plan within a positive work budget. Incomplete searches have status unknown."""
-    if type(search_budget) is not int or search_budget <= 0:
-        raise ValueError("search_budget must be a positive integer")
-    goal_facts = _Facts(dataset, _iri(goal_graph_iri))
-    goal = _Request(goal_facts)
-    if choice is not None:
-        selected = (_iri(choice),)
-        if goal.selected and goal.selected != selected:
-            raise ValueError("choice conflicts with the goal's n:select")
-        goal.selected = selected
+def _evidence(dataset, goal, facts, selected, load_blob):
+    from .scope_evidence import entails
+
+    records, dependencies = [], set()
+    for requirement in goal.evidence:
+        decision = entails(dataset, requirement, selected, load_blob=load_blob)
+        record = {"requirement": requirement.value, **decision}
+        owners = [f for f in facts if f.values(requirement, n("claim"))]
+        if len(owners) == 1:
+            (owner,) = owners
+            record["requirement_graph"] = owner.graph.value
+            for prop, key in (("scope", "scope"), ("component", "component"),
+                              ("componentGraph", "component_graph"), ("implementation", "implementation"),
+                              ("implementationGraph", "implementation_graph")):
+                terms = owner.values(requirement, n(prop))
+                if len(terms) == 1 and isinstance(term := next(iter(terms)), NamedNode):
+                    record[key] = term.value
+        records.append(record)
+        if record["status"] == "pass":
+            assessment = _iri(record["assessment_graph"])
+            dependencies.add(assessment.value)
+            dependencies.add(record["requirement_graph"])
+            dependencies.update(q.object.value for q in dataset.quads_for_pattern(assessment, n("usesGraph"), None, assessment))
+    return records, dependencies
+
+
+def _planning(dataset, goal_graph_iri, knowledge_graph_iris, *, candidate, optimality,
+              semantic_basis, search_budget, load_blob, stage, inherited):
     from .graph_workspace import KIND, REGISTRY
 
-    selected_graphs = set(map(_iri, knowledge_graph_iris)) | {goal.graph}
-    assessments = {
-        g for g in selected_graphs if Quad(g, KIND, Literal("assessment"), REGISTRY) in dataset
-    }
-    graphs = [
-        _Facts(dataset, name)
-        for name in sorted(selected_graphs - assessments - {goal.graph}, key=str)
-    ]
-    facts_by_graph = {f.graph: f for f in [goal_facts, *graphs]}
-    decisions = []
-    if goal.evidence:
-        from .scope_evidence import entails
-
-        for requirement in goal.evidence:
-            decision = entails(dataset, requirement, selected_graphs, load_blob=load_blob)
-            record = {"requirement": requirement.value, **decision}
-            owners = [f for f in facts_by_graph.values() if f.values(requirement, n("claim"))]
-            if len(owners) == 1:
-                (owner,) = owners
-                record["requirement_graph"] = owner.graph.value
-                scopes = owner.values(requirement, n("scope"))
-                if len(scopes) == 1:
-                    (scope,) = scopes
-                    if isinstance(scope, NamedNode):
-                        record["scope"] = scope.value
-            decisions.append(record)
-    gaps = [
-        {
-            "reason": "evidence_not_entailed",
-            "requirement": d["requirement"],
-            "limits": d.get("limits", []),
-        }
-        for d in decisions
-        if d["status"] != "pass"
-    ]
+    if type(search_budget) is not int or search_budget <= 0:
+        raise ValueError("search_budget must be a positive integer")
+    if type(optimality) is not bool:
+        raise ValueError("optimality must be boolean")
+    if semantic_basis is not None:
+        semantic_basis = _iri(semantic_basis).value
+    if stage is not None:
+        if not isinstance(stage, dict) or set(stage) not in (
+            {"root_goal"},
+            {"root_goal", "previous_execution"},
+            {"root_goal", "previous_execution", "previous_stage_plan"},
+        ):
+            raise ValueError("stage requires root_goal and optionally previous_execution")
+        stage = {k: _iri(v).value for k, v in stage.items()}
+    if inherited is not None:
+        if not isinstance(inherited, dict) or any(not isinstance(p, (Port, type(None))) for p in inherited.values()):
+            raise ValueError("inherited must map concept IRIs to Port or None")
+        if inherited and (stage is None or "previous_execution" not in stage):
+            raise ValueError("Inherited data requires a previous_execution")
+        normalized = {_iri(k): v for k, v in inherited.items()}
+        if len(normalized) != len(inherited):
+            raise ValueError("Repeated inherited concept")
+        inherited = normalized
+    if isinstance(knowledge_graph_iris, (str, bytes, dict)):
+        raise ValueError("knowledge_graph_iris must be a collection of graph IRIs")
+    goal_facts = Facts(dataset, _iri(goal_graph_iri))
+    goal = _Request(goal_facts)
+    selected = set(map(_iri, knowledge_graph_iris)) | {goal.graph}
+    assessments = {g for g in selected if Quad(g, KIND, Literal("assessment"), REGISTRY) in dataset}
+    graphs = [Facts(dataset, g) for g in sorted(selected - assessments - {goal.graph}, key=str)]
+    decisions, evidence_pins = _evidence(dataset, goal, [goal_facts, *graphs], selected, load_blob)
+    search = _Search(goal, graphs, Types([*graphs, goal_facts]), search_budget, inherited)
+    search.facts_by_graph[goal.graph] = goal_facts
+    search.evidence = decisions
+    kind = "proposal" if candidate is None else "plan"
+    result = {"goal": goal.root.value, "candidates": [], "selected": None}
+    if candidate is not None:
+        result.update(submitted_calls=candidate, optimality=optimality)
+    if stage:
+        result.update(stage)
     chosen = None
-    if gaps:
-        result = {
-            "status": "unknown",
-            "goal": goal.root.value,
-            "selected": None,
-            "candidates": [],
-            "near_matches": gaps,
-        }
+    if any(d["status"] != "pass" for d in decisions):
+        result["status"] = "unknown"
+        for d in decisions:
+            if d["status"] != "pass":
+                search.reject("evidence_not_entailed", requirement=d["requirement"], limits=d["limits"])
+    elif search.invalid_inheritance:
+        result["status"] = "blocked"
+    elif candidate is None:
+        ranked, complete = _frontier(search, exhaustive=bool(goal.minimize or goal.maximize))
+        result["candidates"] = sorted((c for _, c in ranked), key=lambda c: c["id"])
+        result["status"] = "unknown" if not complete else "proposed" if ranked else "blocked"
     else:
-        types = _Types([goal_facts, *graphs])
-        search = _Search(goal, graphs, types, search_budget)
-        search.facts_by_graph[goal.graph] = goal_facts
-        chosen, result = _choose(search, goal)
+        assessed = search.supplied(candidate)
+        result["status"] = "blocked"
+        if assessed is not None:
+            rank, chosen = assessed
+            if optimality:
+                ranked, complete = _frontier(search, exhaustive=True)
+                result["frontier"] = sorted(c["id"] for _, c in ranked)
+                if not complete:
+                    result["status"] = "unknown"
+                    chosen = None
+                elif any(_dominates(other, rank) for other, _ in ranked):
+                    search.reject("dominated_candidate", candidate=chosen["id"],
+                                  dominating=sorted(c["id"] for other, c in ranked if _dominates(other, rank)))
+                    chosen = None
+            if chosen is not None:
+                result.update(status="ready", selected=chosen["id"], candidates=[chosen])
     if decisions:
         result["evidence_decisions"] = decisions
-        result["evidence_graphs"] = sorted(g.value for g in selected_graphs)
-    graph, result = _emit(goal, result, chosen, semantic_basis, facts_by_graph)
-    name = _iri(result["plan_graph"])
-    if name in selected_graphs:
-        raise ValueError(f"Plan graph collides with a supplied graph: {name}")
+        result["evidence_graphs"] = sorted({d["assessment_graph"] for d in decisions if d["status"] == "pass"})
+    for item in result["candidates"]:
+        item["graphs"] = sorted(set(item["graphs"]) | evidence_pins)
+    if any(d["reason"] == "search_budget_exhausted" for d in search.near.values()):
+        result.update(search_budget=search_budget, explored=search.explored)
+    result["near_matches"] = [search.near[key] for key in sorted(search.near)]
+    graph, result = _emit(goal, result, chosen, semantic_basis, stage, kind, search)
+    if _iri(result[kind + "_graph"]) in selected:
+        raise ValueError(f"{kind} graph collides with a supplied graph")
     return graph, result
+
+
+def propose(dataset: Store, goal_graph_iri, knowledge_graph_iris, *, semantic_basis=None,
+            search_budget=DEFAULT_SEARCH_BUDGET, load_blob=None, stage=None, inherited=None):
+    """Return a non-executable proposal and ordered candidate calls."""
+    return _planning(dataset, goal_graph_iri, knowledge_graph_iris, candidate=None, optimality=False,
+                     semantic_basis=semantic_basis, search_budget=search_budget,
+                     load_blob=load_blob, stage=stage, inherited=inherited)
+
+
+def check_plan(dataset: Store, goal_graph_iri, knowledge_graph_iris, *, candidate, optimality=False,
+               semantic_basis=None, search_budget=DEFAULT_SEARCH_BUDGET, load_blob=None,
+               stage=None, inherited=None):
+    """Validate the supplied sequence. Only a ready result has an executable entry."""
+    if not isinstance(candidate, list):
+        raise ValueError("candidate must be an explicit ordered array of calls")
+    calls = [selected_call.call_spec(c) for c in candidate]
+    return _planning(dataset, goal_graph_iri, knowledge_graph_iris, candidate=calls, optimality=optimality,
+                     semantic_basis=semantic_basis, search_budget=search_budget,
+                     load_blob=load_blob, stage=stage, inherited=inherited)

@@ -132,7 +132,7 @@ class DatasetTests(unittest.TestCase):
         thing = {"@id": "urn:test:thing", "@type": [BFO + "0000015", BFO + "0000019"]}
         self.document["@graph"].append(thing)
         proposal = publish(self.store, jsonld(self.document), "goal")
-        response = _handle(self.store, None, None, "plan", {"goal": proposal["graph"]})
+        response = _handle(self.store, None, None, "propose", {"goal": proposal["graph"]})
         self.assertEqual(response["status"], "inconsistent")
         self.assertIn(proposal["graph"], response["semantic_check"]["source_graphs"])
         self.assertNotIn("plan_graph", response)

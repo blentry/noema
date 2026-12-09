@@ -1,0 +1,185 @@
+{
+  "ontourl-direct": {
+    "U2": {
+      "items": 2,
+      "unknown": 0,
+      "empty_array": 0,
+      "exact": 2,
+      "partial": 0,
+      "accuracy": 1.0
+    },
+    "L3": {
+      "items": 2,
+      "unknown": 0,
+      "empty_array": 0,
+      "exact": 2,
+      "partial": 0,
+      "tp": 25,
+      "extra": 0,
+      "missing": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "L4": {
+      "items": 2,
+      "unknown": 0,
+      "empty_array": 0,
+      "exact": 2,
+      "partial": 0,
+      "tp": 24,
+      "extra": 0,
+      "missing": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "L5": {
+      "items": 2,
+      "unknown": 0,
+      "empty_array": 0,
+      "exact": 2,
+      "partial": 0,
+      "tp": 35,
+      "extra": 0,
+      "missing": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    }
+  },
+  "ontourl-tool": {
+    "U2": {
+      "items": 2,
+      "unknown": 0,
+      "empty_array": 0,
+      "exact": 2,
+      "partial": 0,
+      "accuracy": 1.0
+    },
+    "L3": {
+      "items": 2,
+      "unknown": 0,
+      "empty_array": 0,
+      "exact": 2,
+      "partial": 0,
+      "tp": 25,
+      "extra": 0,
+      "missing": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "L4": {
+      "items": 2,
+      "unknown": 0,
+      "empty_array": 0,
+      "exact": 2,
+      "partial": 0,
+      "tp": 24,
+      "extra": 0,
+      "missing": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "L5": {
+      "items": 2,
+      "unknown": 0,
+      "empty_array": 0,
+      "exact": 2,
+      "partial": 0,
+      "tp": 35,
+      "extra": 0,
+      "missing": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    }
+  },
+  "bfo-direct": {
+    "rdf_parse": true,
+    "rows": 9,
+    "covered": 9,
+    "absent": [],
+    "unplaced": [],
+    "parents": {
+      "tp": 10,
+      "extra": 0,
+      "missing": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "extra_parents": [],
+    "missing_parents": [],
+    "source_links": 9,
+    "exact_definitions": 9,
+    "traceable": 9,
+    "reused": [
+      "data item",
+      "document",
+      "publication"
+    ],
+    "bfo_anchors_correct": 9,
+    "journal_article_parents": [
+      "publication",
+      "report"
+    ],
+    "cc_by_4": true,
+    "edge_edits": 0
+  },
+  "bfo-method": {
+    "rdf_parse": true,
+    "rows": 9,
+    "covered": 9,
+    "absent": [],
+    "unplaced": [],
+    "parents": {
+      "tp": 7,
+      "extra": 2,
+      "missing": 3,
+      "precision": 0.7777777777777778,
+      "recall": 0.7,
+      "f1": 0.7368421052631579
+    },
+    "extra_parents": [
+      [
+        "document",
+        "http://purl.obolibrary.org/obo/BFO_0000031"
+      ],
+      [
+        "measurement datum",
+        "information content entity"
+      ]
+    ],
+    "missing_parents": [
+      [
+        "document",
+        "information content entity"
+      ],
+      [
+        "journal article",
+        "publication"
+      ],
+      [
+        "measurement datum",
+        "data item"
+      ]
+    ],
+    "source_links": 9,
+    "exact_definitions": 9,
+    "traceable": 9,
+    "reused": [
+      "data item",
+      "document",
+      "publication"
+    ],
+    "bfo_anchors_correct": 9,
+    "journal_article_parents": [
+      "report"
+    ],
+    "cc_by_4": true,
+    "edge_edits": 5
+  }
+}

@@ -1,0 +1,18 @@
+@prefix n: <https://w3id.org/noema/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+n:verifiers a owl:Ontology ; owl:versionIRI <urn:noema:ontology:verifiers:1.0.0> .
+
+n:Verifier a owl:Class ; rdfs:subClassOf n:InformationArtifact .
+n:verifier a owl:ObjectProperty ; rdfs:range n:Verifier .
+n:verifierVersion a owl:DatatypeProperty .
+n:verifierDigest a owl:DatatypeProperty .
+n:IntegerIntervalScope a owl:Class ; rdfs:subClassOf n:Scope .
+n:IntegerAffineCertificate a owl:Class ; rdfs:subClassOf n:InformationArtifact .
+n:FinitePopulationCertificate a owl:Class ; rdfs:subClassOf n:InformationArtifact .
+n:Measurement a owl:Class ; rdfs:subClassOf n:InformationArtifact .
+
+<urn:noema:verifier:integer-affine> a n:Verifier .
+<urn:noema:verifier:finite-population> a n:Verifier .
+<urn:noema:verifier:measurement> a n:Verifier .
