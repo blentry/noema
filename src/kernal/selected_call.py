@@ -1,12 +1,10 @@
 """Resolve an explicitly selected component revision and bind it for workflow execution."""
 
 from dataclasses import dataclass
-from hashlib import sha256
-import json
 
 from pyoxigraph import Literal, NamedNode
 
-from .knowledge import Facts, Types, component_membership, n, read_port
+from .knowledge import Facts, Types, component_membership, match_port, n, read_port
 from .rdf import RDF_TYPE as TYPE
 
 
@@ -14,10 +12,15 @@ def call_spec(value):
     """Validate a caller-supplied reference. All executable details come from pinned RDF."""
     required = {"component", "graph"}
     detached = {"implementation", "implementation_graph"}
-    if not isinstance(value, dict) or set(value) not in (required, required | detached):
+    if not isinstance(value, dict) or (set(value) - {"inputs", "outputs"}) not in (required, required | detached):
         raise ValueError("Each call requires component, graph and optionally implementation plus implementation_graph")
     result = {}
     for name in sorted(value):
+        if name in {"inputs", "outputs"}:
+            if not isinstance(value[name], dict) or not all(isinstance(k, str) and k and isinstance(v, str) for k, v in value[name].items()):
+                raise ValueError(f"Call {name} must map local port names to data-key IRIs")
+            result[name] = {k: NamedNode(v).value for k, v in sorted(value[name].items())}
+            continue
         if not isinstance(value[name], str):
             raise ValueError(f"Call {name} must be an absolute IRI string")
         result[name] = NamedNode(value[name]).value
@@ -42,7 +45,7 @@ class SelectedCall:
     checks: frozenset
     effects: frozenset
     pins: frozenset
-    contract: Facts
+    coverage: tuple
 
 
 def _version(facts, root, *, required):
@@ -59,11 +62,11 @@ def _version(facts, root, *, required):
 def resolve(facts_by_graph, call, types):
     """Resolve a validated call against an indexed graph scope."""
     component, graph = NamedNode(call["component"]), NamedNode(call["graph"])
-    contract = facts_by_graph.get(graph)
-    if contract is None or component_membership(contract, component, types) is None:
+    declaration = facts_by_graph.get(graph)
+    if declaration is None or component_membership(declaration, component, types) is None:
         raise SelectionError("missing_component_revision", **call)
-    version = _version(contract, component, required=False)
-    owner, root = contract, component
+    version = _version(declaration, component, required=False)
+    owner, root = declaration, component
     impl = impl_graph = impl_version = None
     if "implementation" in call:
         impl = NamedNode(call["implementation"])
@@ -78,8 +81,39 @@ def resolve(facts_by_graph, call, types):
     if len(entries) != 1:
         raise SelectionError("invalid_entry", **call)
     (entry,) = entries
+    coverage = set()
+    member_pins = set()
+    checks = set(declaration.iris(component, n("requiresCheck"))) | set(owner.iris(root, n("requiresCheck")))
+    effects = declaration.values(component, n("effect")) | owner.values(root, n("effect"))
+    for mapping in owner.values(root, n("coverage")):
+        targets = owner.iris(mapping, n("component"))
+        revisions = owner.iris(mapping, n("componentGraph"))
+        claims = owner.iris(mapping, n("claim"))
+        if len(targets) != 1 or len(revisions) != 1 or not claims:
+            raise SelectionError("invalid_coverage_mapping", **call)
+        part, revision = targets[0], revisions[0]
+        facts = facts_by_graph.get(revision)
+        if (facts is None or component_membership(facts, part, types) is None
+                or not set(claims) <= facts.values(part, n("claim"))):
+            raise SelectionError("unmapped_claim", component=part.value, graph=revision.value)
+        # The public call boundary must account for every external obligation.
+        for prop in ("requires", "provides"):
+            if not facts.values(part, n(prop)) <= declaration.values(component, n(prop)):
+                raise SelectionError("incomplete_call_boundary", component=part.value, field=prop)
+        for direction in ("inputPort", "outputPort"):
+            boundary = [read_port(declaration, node) for node in declaration.values(component, n(direction))]
+            for node in facts.values(part, n(direction)):
+                concept, port = read_port(facts, node)
+                if not any(c == concept and knowledge_port.name == port.name
+                           and match_port(knowledge_port, port, {}) is None for c, knowledge_port in boundary):
+                    raise SelectionError("unmapped_interface", component=part.value, port=port.name)
+        checks.update(facts.iris(part, n("requiresCheck")))
+        effects.update(facts.values(part, n("effect")))
+        coverage.add((part, revision, claims))
+        member_pins.update(facts.iris(part, n("usesGraph")))
+    coverage = tuple(sorted(coverage, key=str))
     pins = set()
-    pending = {graph, owner.graph, *contract.iris(component, n("usesGraph")), *owner.iris(root, n("usesGraph"))}
+    pending = {graph, owner.graph, *member_pins, *(rev for _, rev, _ in coverage), *declaration.iris(component, n("usesGraph")), *owner.iris(root, n("usesGraph"))}
     while pending:
         pin = pending.pop()
         if pin in pins:
@@ -94,9 +128,7 @@ def resolve(facts_by_graph, call, types):
         raise SelectionError("invalid_implementation_entry" if impl else "invalid_entry",
                              **call, entry=entry.value, owners=sorted(p.value for p in owners))
     return SelectedCall(component, graph, impl, impl_graph, version, impl_version, entry,
-                        frozenset(contract.iris(component, n("requiresCheck")) + owner.iris(root, n("requiresCheck"))),
-                        frozenset(contract.values(component, n("effect")) | owner.values(root, n("effect"))),
-                        frozenset(pins), contract)
+                        frozenset(checks), frozenset(effects), frozenset(pins), coverage)
 
 
 def resolve_call(store, call, graph_iris):
@@ -111,7 +143,19 @@ def resolve_call(store, call, graph_iris):
 
 def bind_invoke(selected, invoke, plan_graph, add):
     """Write the Invoke target and exact revision; detached calls get a local binding."""
+    for i, (component, revision, claims) in enumerate(selected.coverage):
+        mapping = NamedNode(f"{invoke.value}/coverage/{i}")
+        add(invoke, n("coverage"), mapping)
+        add(mapping, n("component"), component)
+        add(mapping, n("componentGraph"), revision)
+        for claim in claims:
+            add(mapping, n("claim"), claim)
     if selected.implementation is None:
+        if selected.coverage:
+            for check in selected.checks:
+                add(invoke, n("requiresCheck"), check)
+            for effect in selected.effects:
+                add(invoke, n("effect"), effect)
         add(invoke, n("invokes"), selected.component)
         add(invoke, n("usesGraph"), selected.graph)
         return selected.component
@@ -130,27 +174,4 @@ def bind_invoke(selected, invoke, plan_graph, add):
     for check in selected.checks:
         add(binding, n("requiresCheck"), check)
 
-    contract = selected.contract
-
-    def copy_facets(source, target):
-        for predicate, values in contract.rows[source].items():
-            if predicate != n("field"):
-                for value in values:
-                    add(target, predicate, value)
-
-    def child(parent, kind, key):
-        digest = sha256(json.dumps(key, ensure_ascii=True).encode()).hexdigest()
-        return NamedNode(f"{parent.value}/{kind}/{digest}")
-
-    for direction in ("inputPort", "outputPort"):
-        for port in contract.values(selected.component, n(direction)):
-            concept, descriptor = read_port(contract, port)
-            local = child(binding, direction, [concept.value, descriptor.name])
-            add(binding, n(direction), local)
-            copy_facets(port, local)
-            for field in contract.values(port, n("field")):
-                (pointer,) = contract.values(field, n("pointer"))
-                local_field = child(local, "field", pointer.value)
-                add(local, n("field"), local_field)
-                copy_facets(field, local_field)
     return binding

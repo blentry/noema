@@ -1,5 +1,6 @@
 """Each published revision and the plans that use it remain independently inspectable."""
 
+from tests.vocabulary_fixtures import reviewed_publish
 from concurrent.futures import ThreadPoolExecutor
 from tempfile import TemporaryDirectory
 import unittest
@@ -40,7 +41,7 @@ class GovernanceViewsTests(ProtocolCase):
         self.assertFalse(self.ask(BASE + "run", f"?run n:usesGraph <{v2['graph']}> ."))
         duplicate = document(
             BASE + "duplicate",
-            ":meter a n:Component ; n:scope :bench ; n:contract :contract ; n:version '1' .",
+            ":meter a n:Component ; n:scope :bench ; n:claim :claim ; n:version '1' .",
         )
         self.assertIn("error", self.request("publish", kind="knowledge", document=duplicate))
         self.assertNotIn(BASE + "duplicate", self.result("inspect")["graphs"])
@@ -131,11 +132,12 @@ def release(db, name, pins=()):
     graph = document(
         iri,
         f"""
-        :sensor a n:Component ; n:scope :lab ; n:contract :spec ; n:version "{name}" .
+        :spec n:scope :lab ; n:statement "Sensor" ; n:verificationMethod "Compare readings" .
+        :sensor a n:Component ; n:scope :lab ; n:claim :spec ; n:version "{name}" .
         {declarations}
     """,
     )
-    return publish(db, jsonld(graph), "knowledge")["graph"]
+    return reviewed_publish(db, jsonld(graph), "knowledge")["graph"]
 
 
 def load(db, graph, body):
@@ -182,7 +184,7 @@ class DispositionTests(unittest.TestCase):
         for graph in (assessment, other):
             load(db, graph, f"<{graph}> a n:Assessment .")
             db.add(Quad(NamedNode(graph), KIND, Literal("assessment"), REGISTRY))
-        part, impl, contract, unused = [
+        part, impl, declaration, unused = [
             release(db, name) for name in ("part", "impl", "spec", "unused")
         ]
         load(
@@ -201,7 +203,7 @@ class DispositionTests(unittest.TestCase):
         """,
         )
         db.add(Quad(NamedNode(plan), KIND, Literal("plan"), REGISTRY))
-        for used in (assessment, part, impl, contract):
+        for used in (assessment, part, impl, declaration):
             with self.subTest(used=used):
                 self.assertEqual(impact(db, used)["plans"], [plan])
         for ignored in (other, unused):

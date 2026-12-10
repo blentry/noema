@@ -206,8 +206,9 @@ class PlanningScopeTests(ProtocolCase):
             document(
                 BASE + "typed-solver",
                 """
+                :claim n:scope :bench ; n:statement "Supply a typed value" ; n:verificationMethod "Check the typed fixture" .
                 :solver a n:Component ; n:version "1" ; n:scope :bench ;
-                    n:contract :contract ; n:provides :Specific ; n:entry :entry ;
+                    n:claim :claim ; n:provides :Specific ; n:entry :entry ;
                     n:outputPort [ a n:Port ; n:portName "value" ; n:concept :Specific ] .
                 :entry a n:Final .
                 """,

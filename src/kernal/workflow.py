@@ -186,6 +186,7 @@ class State:
     min_grade: int = 0
     evidence: tuple = ()
     required: set = field(default_factory=set)
+    coverage: dict = field(default_factory=dict)
     input_ports: dict = field(default_factory=dict)
     output_ports: dict = field(default_factory=dict)
     external: bool | None = None
@@ -245,7 +246,8 @@ class Program:
             if key in stage_keys:
                 raise WorkflowError(f"Duplicate stage input for {key}")
             stage_keys.add(key)
-            port = self.bound_port(binding, key, required=True)
+            concept = self.one(binding, "actualConcept", False, graph=self.header)
+            port = self.bound_port(binding, _iri(concept).value if concept else key, required=True)
             declared = declared_inputs.get(key)
             if declared is not None:
                 mismatch = knowledge.match_port(port, declared, subject_bindings)
@@ -348,8 +350,14 @@ class Program:
                     if q.predicate == n("entry")
                 }
                 revision = _one(owners, callee, "component revision")
-            s.input_ports = self.ports(callee, "inputPort", revision)
-            s.output_ports = self.ports(callee, "outputPort", revision)
+            interface, declaration = callee, revision
+            if n("ImplementationBinding") in self.values(callee, TYPE, revision):
+                interface = self.one(callee, "implements", graph=revision)
+                declaration = self.one(callee, "componentGraph", graph=revision)
+                if declaration not in self.graphs:
+                    raise WorkflowError("Unpinned component interface")
+            s.input_ports = self.ports(interface, "inputPort", declaration)
+            s.output_ports = self.ports(interface, "outputPort", declaration)
             inherited = self.external_effect(callee, revision)
             if inherited is not None:
                 s.external = inherited or bool(s.external)
@@ -357,6 +365,11 @@ class Program:
             s.edges["entry"] = _iri(_one(entries, callee, "entry")).value
             s.required = {
                 _iri(obj).value for obj in self.values(callee, n("requiresCheck"), revision)
+            }
+            s.required.update(_iri(obj).value for obj in self.values(node, n("requiresCheck")))
+            s.coverage = {
+                _iri(mapping): {_iri(c) for c in self.values(mapping, n("claim"))}
+                for mapping in self.values(node, n("coverage"))
             }
         if kind == "Fork":
             s.branches = tuple(sorted(_iri(v).value for v in self.values(node, n("branch"))))
@@ -1072,6 +1085,8 @@ class Machine:
             else:
                 t.loops.pop(t.state, None)
         elif s.kind == "Invoke":
+            for mapping in s.coverage:
+                j.add(event, "coverage", mapping)
             if not self.materials_match(s.input_ports.items(), t.data, event, s.inputs):
                 return "rejected"
             local = _inputs(s, t.data).copy()
@@ -1092,6 +1107,12 @@ class Machine:
                 for name in missing:
                     j.add(event, "missingCheck", NamedNode(name))
                 return "rejected"
+            if invoke.coverage:
+                witnessed = {self.p.states[check].claim for check in t.passed}
+                for mapping, claims in invoke.coverage.items():
+                    j.add(event, "coverage", mapping)
+                    for claim in claims - witnessed:
+                        j.add(event, "unverified", claim)
             t.stack.pop()
             caller.data.update(_outputs(invoke, t.data))
             t.passed.update(caller.passed)
@@ -1165,6 +1186,14 @@ class Machine:
                 if s.claim is not None:
                     j.add(event, "claim", s.claim)
                     j.add(event, USED, s.checker)
+                    # A fork leaves its caller frames on the suspended parent token.
+                    branch = key
+                    while branch in tokens:
+                        for frame in tokens[branch].stack:
+                            for mapping, claims in self.p.states[frame.state].coverage.items():
+                                if s.claim in claims:
+                                    j.add(event, "coverage", mapping)
+                        branch = branch.rpartition("/")[0]
                 for basis in s.evidence:
                     j.add(event, USED, basis)
                 j.add(
@@ -1239,7 +1268,12 @@ class Machine:
             j.add(judgment, "evidence", e)
         for m in missing:
             j.add(judgment, "missingCheck", NamedNode(m))
-        if status == "rejected" or evidence:
+        gaps = self.p.values(self.p.header, n("unverified"), self.p.header)
+        gaps.update(q.object for q in j.db.quads_for_pattern(None, n("unverified"), None, j.root))
+        gaps.update(o for _, pred, o in j.facts if pred == n("unverified"))
+        for gap in gaps:
+            j.add(judgment, "unverified", gap)
+        if status == "rejected" or (evidence and not gaps):
             j.add(judgment, "accepted", Literal(status == "completed"))
         return status
 
@@ -1389,6 +1423,8 @@ def run(
         judgment = j.one(execution, "judgment", False)
         if judgment is not None:
             result["judgment"] = judgment.value
+            if gaps := j.values(judgment, "unverified"):
+                result["unverified"] = sorted(item.value for item in gaps)
             accepted = j.one(judgment, "accepted", False)
             if accepted is not None:
                 result["accepted"] = _value(accepted)
@@ -1451,7 +1487,9 @@ def completed_outputs(dataset: Store, execution_iri, plan_iri, *, load_blob=None
         if key not in data:
             raise WorkflowError(f"Completed execution is missing output {key!r}")
         value = data[key]
-        port = program.bound_port(binding, key)
+        concept = program.one(binding, "actualConcept", False, graph=program.header)
+        actual = concept.value if concept else key
+        port = program.bound_port(binding, actual)
         if port is not None:
             ref = _blob_value(value)
             decoded = _raw(load_blob, ref) if ref else value
@@ -1461,7 +1499,7 @@ def completed_outputs(dataset: Store, execution_iri, plan_iri, *, load_blob=None
         item = {
             "value": value,
             "data_key": key,
-            "actual_concept": key,
+            "actual_concept": actual,
             "required_concept": required,
             "source_port": port,
             "resource": resource.value if resource is not None else None,

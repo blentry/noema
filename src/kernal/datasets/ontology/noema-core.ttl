@@ -4,7 +4,7 @@
 @prefix owl: <http://www.w3.org/2002/07/owl#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 
-n:ontology a owl:Ontology ; owl:versionInfo "1.1.0" .
+n:ontology a owl:Ontology ; owl:versionInfo "2.0.0" .
 
 n:Component a owl:Class ; rdfs:subClassOf obo:IAO_0000030 ;
     rdfs:comment "A reusable specification identified independently of a particular implementation or release."@en .
@@ -13,7 +13,7 @@ n:Plan a owl:Class ; rdfs:subClassOf obo:IAO_0000104 .
 n:WorkflowRun a owl:Class ; rdfs:subClassOf obo:BFO_0000015, prov:Activity .
 n:Judgment a owl:Class ; rdfs:subClassOf obo:IAO_0000030, prov:Entity .
 n:InformationArtifact a owl:Class ; rdfs:subClassOf obo:IAO_0000030 .
-n:Contract a owl:Class ; rdfs:subClassOf obo:IAO_0000030 .
+n:AuthorDecision a owl:Class ; rdfs:subClassOf obo:IAO_0000030, prov:Entity .
 n:Scope a owl:Class ; rdfs:subClassOf obo:IAO_0000030 .
 n:Port a owl:Class ; rdfs:subClassOf obo:IAO_0000030 .
 # A fixture or observation is a record. Its content may describe a physical
@@ -50,7 +50,15 @@ n:Step a owl:Class ; rdfs:subClassOf n:State .
 n:executesPlan a owl:ObjectProperty ; rdfs:subPropertyOf prov:used .
 n:entry a owl:ObjectProperty ; rdfs:range n:State .
 n:invokes a owl:ObjectProperty ; rdfs:range n:Component .
-n:contract a owl:ObjectProperty .
+n:claim a owl:ObjectProperty ; rdfs:range n:Claim .
+n:authorDecision a owl:ObjectProperty ; rdfs:range n:AuthorDecision .
+n:comparedRevision a owl:ObjectProperty .
+n:member a owl:ObjectProperty ; rdfs:range n:Component .
+n:refines a owl:ObjectProperty ; rdfs:range n:Component .
+n:replaces a owl:ObjectProperty ; rdfs:range n:Component .
+n:complements a owl:ObjectProperty ; rdfs:range n:Component .
+n:relatedComponent a owl:ObjectProperty ; rdfs:range n:Component .
+n:coverage a owl:ObjectProperty .
 n:scope a owl:ObjectProperty .
 n:evidence a owl:ObjectProperty .
 n:requires a owl:ObjectProperty .

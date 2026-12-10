@@ -11,9 +11,9 @@ class LibraryLayoutTests(ProtocolCase):
         source_dir.mkdir()
         path = source_dir / "component.jsonld"
         path.write_text(json.dumps(component("measure")), encoding="utf-8")
-        first = self.result("publish", file="first/component.jsonld", kind="knowledge")
+        first = self.publish_input(file="first/component.jsonld", kind="knowledge")
         move(source_dir, self.base / "second")
-        moved = self.result("publish", file="second/component.jsonld", kind="knowledge")
+        moved = self.publish_input(file="second/component.jsonld", kind="knowledge")
         self.assertEqual((first["graph"], first["digest"]), (moved["graph"], moved["digest"]))
         refs = []
         for version, value in [(1, b'{"expected":1}'), (2, b'{"expected":2}')]:
@@ -31,6 +31,6 @@ class LibraryLayoutTests(ProtocolCase):
         cards = self.result("discover", output=BASE + "Report")["candidates"]
         self.assertEqual([c["graph"] for c in cards], [first["graph"]])
         self.assertEqual(
-            self.result("publish", file="second/component.jsonld", kind="knowledge")["digest"],
+            self.publish_input(file="second/component.jsonld", kind="knowledge")["digest"],
             first["digest"],
         )

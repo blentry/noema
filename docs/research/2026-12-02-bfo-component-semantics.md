@@ -6,19 +6,19 @@
 
 | 对象 | 核心图中的声明 | 对一次称量的含义 |
 | --- | --- | --- |
-| 组件、契约和端口 | `Component`、`Contract`、`Port` 属于 IAO 的信息内容实体 | “读取称量值”是一份可以复用的说明。端口描述它接收或交付的记录。 |
+| 组件、主张和端口 | `Component`、`Claim`、`Port` 属于 IAO 的信息内容实体 | “读取称量值”是一份可复用的知识贡献。主张说明要支持的陈述，端口描述它接收或交付的记录。 |
 | 目标和计划 | `Goal` 属于 IAO 的目标规格，`Plan` 属于计划规格 | “要取得读数”和“按哪些步骤取得读数”都可以在实验前写下。 |
 | 工作流执行 | `WorkflowRun` 同时属于 BFO 的过程和 PROV 的活动 | 同一计划执行两次会产生两次活动，各自记录实际输入和产物。 |
-| 判定 | `Judgment` 属于 IAO 的信息内容实体和 PROV 的实体 | “这次检查通过”是一条能引用检查证据的结论。 |
+| 判断 | `Judgment` 属于 IAO 的信息内容实体和 PROV 的实体 | “这次检查通过”是一条能引用检查证据的结论。 |
 
-领域作者可以给某台秤、某次采集和某份读数分别指定 IRI，用 IAO 的“关于”关系指明读数描述谁，用 PROV 的使用和生成关系追到读数怎样产生。模拟读数也可以有完整的来源链，沿链追到的是仿真运行。[Noema 核心图](../../src/kernal/datasets/ontology/noema-core.ttl) · [实验室扩展示例](../architecture/07-interfaces-and-packs.md) · [PROV-O](https://www.w3.org/TR/2013/REC-prov-o-20130430/)
+领域作者可以给某台秤、某次采集和某份读数分别指定 IRI。IAO 的“关于”关系用于说明读数描述的对象。PROV 的使用和生成关系用于追踪读数的来源。模拟读数也有来源链，沿链可以追到仿真运行。[Noema 核心图](../../src/kernal/datasets/ontology/noema-core.ttl) · [领域本体扩展示例](../architecture/ontology-and-interoperability.md) · [PROV-O](https://www.w3.org/TR/2013/REC-prov-o-20130430/)
 
 ## 规划使用哪些本体
 
 工作区会安装并校验 BFO 2020、IAO `2022-11-07`、IOF Core `202603` 及其注解词表、PROV-O、QUDT、UCUM 和 Noema 本体文件。安装一个文件不等于每次检查都会使用它。分类的基础范围固定为 BFO、IAO、PROV-O 和 Noema 核心。IOF、Noema 工程词汇、验证器词汇、QUDT 和 UCUM 属于可选领域图，须由调用明确选择，或从已选图的 OWL 导入进入本次范围。IOF Core 的两条 OWL 导入分别指向 BFO 2020 和同一 IOF 发布版的 Annotation Vocabulary。加载器按锁文件校验 SHA-256、本体与版本 IRI 及导入关系。[本地版本、图名和来源](../../src/kernal/datasets/ontology/lock.json) · [BFO 的 OWL 公理][bfo-owl] · [BFO 的 RDF/XML 文件][bfo-rdf] · [IOF Core 发布说明][iof]
 
 1. **发布时查结构。** 新图进入工作区前接受 SHACL 检查。例如一个声明为目标的节点要给出至少一个 IRI 形式的所需产物。通过该检查的图仍可能与另一张本体图里的公理冲突。[本地形状](../../src/kernal/datasets/ontology/shapes.ttl) · [发布验证](../../src/kernal/validation.py)
-2. **规划前查一致性。** `ontology.scope(dataset, graph_iris, extensions=())` 从 BFO、IAO、PROV-O 和 Noema 核心开始，再加入明确给出的目标、知识、模型事实图和领域扩展。它继续跟随精确版本的 `n:usesGraph`、`n:componentGraph` 与 OWL 导入。安装模块按本次范围选择加入分类。缺失或多重匹配的导入会作为问题交给分类器，结果为 `unknown`。逻辑矛盾为 `inconsistent`。两种结果都会停止本次选路。[范围构造](../../src/kernal/ontology.py) · [规划入口](../../src/kernal/api.py) · [离线分类](../../src/kernal/reasoning.py)
+2. **规划前查一致性。** `ontology.scope(dataset, graph_iris, extensions=())` 从 BFO、IAO、PROV-O 和 Noema 核心开始，再加入明确给出的目标、知识、模型事实图和领域扩展。它继续跟随精确版本的 `n:usesGraph`、`n:componentGraph` 与 OWL 导入。安装模块按本次范围选择加入分类。缺失或多重匹配的导入会作为问题交给分类器，结果为 `unknown`。逻辑矛盾为 `inconsistent`，会停止本次选路。分类为 `unknown` 时，直接声明的连接仍可用于探索，计划和最终判断用 `unverified` 保留未核实的语义依据。[范围构造](../../src/kernal/ontology.py) · [规划入口](../../src/kernal/api.py) · [离线分类](../../src/kernal/reasoning.py)
 3. **选路时使用推导。** 分类一致后，规划器可使用所选范围中的命名类子类、等价类和命名个体类型，连同知识图、模型图一起寻找产物。例如明确选择的扩展若声明“质量参考记录”是“参考记录”的子类，前者就可以参加需要后者的候选匹配。计划的 `n:semanticBasis` 指向本次推理结果，可由此找到输入图、摘要和证据图。[计划与见证](../../src/kernal/route.py) · [结果字段](../../src/kernal/datasets/ontology/README.md)
 
 ## 哪些结论还需要别的依据
@@ -27,7 +27,7 @@
 
 **漏填可以与公理相容。** OWL 采用开放世界语义。一份未写采集日期的读数可以和本体一致。交付必须有日期时，作者需要为该记录定义必填形状，或在工作流中设置检查。要查观测与 BFO 有无冲突，还须把观测图和相关本体一起交给 `classify`。[W3C OWL 2 Primer][owl] · [SHACL 推荐标准](https://www.w3.org/TR/shacl/)
 
-**类型匹配之后还要核对工程条件。** 同一水样的初温 10 °C 对应 283.15 K，升温 10 °C 对应温差 10 K。接到初温端口时，还要检查量种、点值或差值角色、单位和对象身份。核对文件里的数值能证明这次读取符合预期。判断秤的准确度还需要独立测量、校准和误差界。[端口与路线](../architecture/04-planning-gaps-composition.md) · [检查与实物证据](../architecture/06-assurance-evidence.md)
+**类型匹配之后还要核对工程条件。** 同一水样的初温 10 °C 对应 283.15 K，升温 10 °C 对应温差 10 K。接到初温端口时，还要检查量种、点值或差值角色、单位和对象身份。核对文件里的数值能证明这次读取符合预期。判断秤的准确度还需要独立测量、校准和误差界。[端口与路线](../architecture/planning-and-composition.md) · [检查与实物证据](../architecture/evidence-and-assessment.md)
 
 [iso]: https://standards.iso.org/iso-iec/21838/-2/ed-1/en/
 [bfo-text]: https://raw.githubusercontent.com/BFO-ontology/BFO-2020/9029787b007ac8ac4afa735134db4b9574eda746/21838-2/BFO-2020-text.pdf

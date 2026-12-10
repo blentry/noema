@@ -106,14 +106,14 @@ def verify(case, data, load):
     fields = f.indexed(port, "field", "pointer")
     require(
         pointer in fields and f.one(fields[pointer], "valueType") == Literal("integer"),
-        "Input contract must enforce the named integer field",
+        "Input interface must enforce the named integer field",
     )
     for prop, endpoint in (("min", lo), ("max", hi)):
         bound = f.one(fields[pointer], prop, True)
         if bound is not None:
             limit = Fraction(bound.value)
             require(
-                lo >= limit if prop == "min" else hi <= limit, "Domain exceeds input contract"
+                lo >= limit if prop == "min" else hi <= limit, "Domain exceeds input interface"
             )
     witness = _json_material(f, case.materials[name], load)
     observed = material_values.at(witness, pointer)
@@ -160,7 +160,7 @@ def verify(case, data, load):
         Fraction(params["min"]) <= lower <= upper <= Fraction(params["max"]),
         "The affine image exceeds the requested output interval",
     )
-    # The claim and both the producer/consumer output contracts must hold over the domain.
+    # The claim and both the producer/consumer output interfaces must hold over the domain.
     for output_port in {case.outputs[output]} | f.values(case.goal, "outputPort"):
         require(
             not f.values(output_port, "field"), "An affine scalar cannot supply nested fields"
@@ -173,7 +173,7 @@ def verify(case, data, load):
         require(
             (out_min is None or Fraction(out_min.value) <= lower)
             and (out_max is None or upper <= Fraction(out_max.value)),
-            "The affine image exceeds a pinned output contract",
+            "The affine image exceeds a pinned output interface",
         )
     actual = data["output/" + output]
     require(

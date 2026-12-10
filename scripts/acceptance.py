@@ -56,7 +56,8 @@ async def main(directory, binaries):
                 "@type": "Component",
                 "version": "1",
                 "scope": {"@id": BASE + "scope"},
-                "contract": {"@id": BASE + "contract"},
+                "claim": {"@id": BASE + "claim", "scope": {"@id": BASE + "scope"},
+                          "statement": "Return seven", "verificationMethod": "Compare with seven"},
                 "provides": {"@id": BASE + "value"},
                 "outputPort": {
                     "@type": "Port",
@@ -89,7 +90,10 @@ async def main(directory, binaries):
     (directory / "knowledge.json").write_text(json.dumps(knowledge), encoding="utf-8")
     (directory / "goal.json").write_text(json.dumps(goal), encoding="utf-8")
 
-    knowledge_ref = cli("publish", kind="knowledge", file="knowledge.json")
+    preview = cli("publish", kind="knowledge", file="knowledge.json", preview=True)
+    knowledge_ref = cli("publish", kind="knowledge", file="knowledge.json", review=preview["review"],
+                        decision={"author": BASE + "author", "choice": "create", "reason": "Exercise CLI and MCP",
+                                  "boundary": "Synthetic fixture", "evidence_limits": "One handoff"})
     goal_ref = cli("publish", kind="goal", file="goal.json")
     source = b"native wheel smoke\x00\xff"
     (directory / "sample.bin").write_bytes(source)

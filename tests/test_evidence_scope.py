@@ -7,7 +7,7 @@ from kernal.workflow import BLOB
 from tests.test_graph_assessment import CaseFixture
 
 
-class EvidenceContractTests(CaseFixture, unittest.TestCase):
+class EvidenceScopeTests(CaseFixture, unittest.TestCase):
     def test_same_source_or_shared_oracle_helper_cannot_qualify(self):
         self.replace("checker", "source", NamedNode(BLOB + self.target_ref))
         self.assertEqual(self.result()["code"], "same_source")

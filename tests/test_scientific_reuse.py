@@ -13,7 +13,7 @@ class ScientificReuseTests(ProtocolCase):
         fixture = CaseFixture()
         fixture.setUp()
         fixture.turtle("""
-            :component n:scope :scope ; n:contract :contract ; n:requires :number ; n:provides :number .
+            :component n:scope :scope ; n:claim :claim ; n:requires :number ; n:provides :number .
             :goal a n:Goal ; n:requires :number . :in a n:Port . :out a n:Port .
         """)
         for ref, raw in fixture.blobs.items():

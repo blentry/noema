@@ -14,7 +14,7 @@ from pyoxigraph import Literal, NamedNode, Store
 
 from . import ontology, selected_call
 from .graph_workspace import KIND, REGISTRY
-from .knowledge import Facts, Port, Types, n
+from .knowledge import Facts, Port, Types, n, read_port
 from .rdf import RDF_TYPE as TYPE
 from .governance import unavailable_graphs
 
@@ -169,7 +169,10 @@ def _typed_connection_graphs(dataset, goal_graphs, calls, semantic_candidates, i
         if path:
             witness_graphs.update(edge[3].value for edge in path)
 
-    supplies = set(inherited or ())
+    supplies = {
+        read_port(facts_by_graph[port.graph], port.node)[0] if port else _iri(key, "inherited key")
+        for key, port in (inherited or {}).items()
+    }
     requirements = set()
     goal_declarations = []
     for graph in goal_graphs:
@@ -185,27 +188,27 @@ def _typed_connection_graphs(dataset, goal_graphs, calls, semantic_candidates, i
         requirements.update(_goal_port_concepts(goal_facts, goal, "requiredPort", facts))
 
     for call in calls:
-        contract = facts_by_graph.get(NamedNode(call["graph"]))
-        if contract is None:
+        declaration = facts_by_graph.get(NamedNode(call["graph"]))
+        if declaration is None:
             continue
         component = NamedNode(call["component"])
-        for declared_type in contract.values(component, TYPE):
+        for declared_type in declaration.values(component, TYPE):
             if isinstance(declared_type, NamedNode):
                 add_path(types.path(declared_type, n("Component"), class_only=True))
         for goal_facts, goal in goal_declarations:
             scopes = goal_facts.iris(goal, n("scope"))
             for scope in scopes:
-                for declared_scope in contract.iris(component, n("scope")):
+                for declared_scope in declaration.iris(component, n("scope")):
                     add_path(types.path(scope, declared_scope))
-            for declared_type in contract.values(component, TYPE):
+            for declared_type in declaration.values(component, TYPE):
                 for required_type in goal_facts.iris(goal, n("componentType")):
                     if isinstance(declared_type, NamedNode):
                         add_path(types.path(declared_type, required_type, class_only=True))
 
-        inputs = _component_port_concepts(contract, component, "input")
-        outputs = _component_port_concepts(contract, component, "output")
-        required_concepts = set(contract.iris(component, n("requires"))) | inputs
-        supplied_concepts = set(contract.iris(component, n("provides"))) | outputs
+        inputs = _component_port_concepts(declaration, component, "input")
+        outputs = _component_port_concepts(declaration, component, "output")
+        required_concepts = set(declaration.iris(component, n("requires"))) | inputs
+        supplied_concepts = set(declaration.iris(component, n("provides"))) | outputs
         for required in required_concepts:
             for supplied in supplies:
                 add_path(types.path(supplied, required))
@@ -214,6 +217,13 @@ def _typed_connection_graphs(dataset, goal_graphs, calls, semantic_candidates, i
                 add_path(types.path(supplied, required))
         supplies.update(supplied_concepts)
 
+    for supplied in supplies:
+        for required in requirements:
+            add_path(types.path(supplied, required))
+    for key, port in (inherited or {}).items():
+        if port is not None:
+            concept, _ = read_port(facts_by_graph[port.graph], port.node)
+            add_path(types.path(concept, _iri(key, "inherited key")))
     return witness_graphs
 
 

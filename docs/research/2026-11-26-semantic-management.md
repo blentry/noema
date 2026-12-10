@@ -26,7 +26,7 @@ OMG 的规范定义模型语言。SysML v2 Pilot Implementation 提供可供对�
 
 - **SKOS** §§5、8、10 给概念提供多语言名称、主题层级和跨词表匹配。`exactMatch` 允许跨较广范围的信息检索替用并有传递性。`closeMatch` 没有传递性公理。资料中的 `exactMatch` 关系提供检索语义。数值相等、标定相同和检查器满足条件由各自证据表达。可执行关系保留原谓词和依据。[W3C SKOS Reference](https://www.w3.org/TR/skos-reference/#mapping)
 
-- **OWL 2** 的开放世界语义允许暂时没有记录某项事实。EL 可高效处理受限语言内的分类，QL 适合查询改写，RL 可用规则物化。Baader、Brandt、Lutz 证明了特定 EL 扩展中包含判断的可处理性。ELK 给出了基于推导后果的实际分类器。复杂度结论针对规定的逻辑片段。具体端口的参考系也要按端口契约核查。[W3C OWL 2 Profiles §§2–5](https://www.w3.org/TR/owl2-profiles/) · [OWL 2 Primer](https://www.w3.org/TR/owl2-primer/) · [Pushing the EL Envelope，IJCAI 2005](https://ijcai.org/proceedings/2005/0015.pdf) · [ELK 原论文](https://ceur-ws.org/Vol-858/ore2012_paper10.pdf)
+- **OWL 2** 的开放世界语义允许暂时没有记录某项事实。EL 可高效处理受限语言内的分类，QL 适合查询改写，RL 可用规则物化。Baader、Brandt、Lutz 证明了特定 EL 扩展中包含判断的可处理性。ELK 给出了基于推导后果的实际分类器。复杂度结论针对规定的逻辑片段。具体端口的参考系也要按端口声明的条件核查。[W3C OWL 2 Profiles §§2–5](https://www.w3.org/TR/owl2-profiles/) · [OWL 2 Primer](https://www.w3.org/TR/owl2-primer/) · [Pushing the EL Envelope，IJCAI 2005](https://ijcai.org/proceedings/2005/0015.pdf) · [ELK 原论文](https://ceur-ws.org/Vol-858/ore2012_paper10.pdf)
 
 - **SHACL** 依据显式数据、形状和目标产生验证报告。**SOSA/SSN** 区分观测对象和被观测的性质。两个水箱都可以有水温，辨认这一次温度读数属于哪个水箱，需要观测对象的身份。[W3C SHACL §§1.5、3](https://www.w3.org/TR/shacl/) · [W3C/OGC SOSA/SSN](https://www.w3.org/TR/2017/REC-vocab-ssn-20171019/)
 
@@ -49,7 +49,7 @@ Halevy 等的 **Piazza** 让各 peer 发布自己的 schema，并在相邻 peer 
 | Similarity Flooding | 在两张模式图上用邻居的一致性迭代传播节点对的相似度，从候选中筛出匹配。作者报告附录 D 指出单次迭代代价随传播图边数增长。两侧输入边很多时，配对图也可能很大。 | 比单看名称更能找出异名同构。结构对称时，也可能把两支相同型号的传感器对调。用它提示可能的桥，并保留映射方向和工程依据。[Melnik 等，Stanford 技术报告 §§3–4、9、附录 D](https://web.archive.org/web/20230219204744id_/http://ilpubs.stanford.edu:8090/497/1/2001-25.pdf) · [ICDE 2002](https://doi.org/10.1109/ICDE.2002.994702) |
 | LogMap | 从词法锚点开始，结合结构索引、局部逻辑检查和映射修复。论文的近似推理能检出一部分逻辑冲突。 | 大规模导入可用这类方法发现可疑映射。核查结果说明当前规则找到的冲突范围。词包很小时，简单检索与明文映射更容易人工复核。[Jiménez-Ruiz、Cuenca Grau，ISWC 2011 §2](https://www.cs.ox.ac.uk/isg/projects/LogMap/papers/paper_ISWC2011.pdf) |
 | Sentence-BERT 或其他语义向量检索 | 把句子编码成向量后按余弦相似度检索，适合名称改写和长定义。 | 作者或外部 AI 可在词汇检索无结果时使用。中文/跨语种应选择覆盖相应语言的固定模型。数学相似度提供候选。像“点值”和“差值”这样的匹配仍需要作者或结构化上下文确认。[Reimers、Gurevych，EMNLP 2019](https://aclanthology.org/D19-1410/) |
-| 有限类型图与契约包含 | 在获准关系上按方向查可达路径，并检查这一端口需要的额外条件。行为子类型理论要求替代者的前置条件和保证满足调用方。 | 用于可解释的确定性检查。候选细化关系由明确契约及兼容表示支持。图路径的证明范围以这些关系为准。Liskov–Wing §5.2 的可替代思想可作为规则设计依据。[Liskov、Wing，ACM TOPLAS 1994](https://www.cs.cmu.edu/~wing/publications/LiskovWing94.pdf) |
+| 有限类型图与接口条件包含 | 在获准关系上按方向查可达路径，并检查这一端口需要的额外条件。行为子类型理论要求替代者的前置条件和保证满足调用方。 | 用于可解释的确定性检查。候选细化关系需要明确的前提、保证以及相容的数据表示。图路径的证明范围以这些关系为准。Liskov–Wing §5.2 的可替代思想可作为规则设计依据。[Liskov、Wing，ACM TOPLAS 1994](https://www.cs.cmu.edu/~wing/publications/LiskovWing94.pdf) |
 
 在固定的有限类型图中，沿准许的边找一条可达路径，单次广度优先搜索最坏为 O(V+E)。如果边额外要求某次标定、一个采样时钟或独立测量，就要另外找到这些事实。检索实验还需分别记录找回正确候选的比例和错误放行的比例，两个指标回答不同的问题。
 
@@ -64,4 +64,4 @@ Halevy 等的 **Piazza** 让各 peer 发布自己的 schema，并在相邻 peer 
 | 两个端口共享同一温度类型 | 测量对象、采样条件和数值保证。 |
 | 模型含双向连接 | 源模型的约束及投影中保留的方向和执行含义。 |
 
-这些反例用于比较方法。新领域的真实召回率、误配率和作者维护时间仍需独立数据测量。Noema 的作者格式和支持的规划规则分别见[本体扩展指南](../architecture/07-interfaces-and-packs.md)和[规划说明](../architecture/04-planning-gaps-composition.md)。
+这些反例用于比较方法。新领域的真实召回率、误配率和作者维护时间仍需独立数据测量。组件发布前如何判断复用候选见[组件作者指南](../architecture/knowledge-and-reuse.md)；确定端口能否连接的规则见[规划与组合](../architecture/planning-and-composition.md)。

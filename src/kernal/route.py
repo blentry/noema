@@ -1,8 +1,8 @@
 """Propose ordered component calls or check a supplied sequence against a pinned RDF scope.
 
 Proposals carry non-executable candidates. Only a successful check produces a workflow.
-Feasibility replays the submitted calls without enumerating alternatives. Optional optimality
-compares the feasible candidate against the bounded search of distinct component revisions.
+Feasibility replays the submitted calls. Optional optimality compares feasible routes within
+the call and search limits.
 """
 from __future__ import annotations
 
@@ -273,7 +273,7 @@ class _BudgetExhausted(Exception):
 
 
 class _Search:
-    def __init__(self, request, graphs, types, budget, inherited):
+    def __init__(self, request, graphs, types, budget, inherited, max_calls, submitted_length):
         self.goal = request
         self.types = types
         self.budget = budget
@@ -282,21 +282,44 @@ class _Search:
         self.components = []
         self.near = {}
         self.ports = lru_cache(maxsize=None)(self.ports)
-        self.available_ports = self.goal_ports("availablePort", request.available)
+        self.facts_by_graph[request.graph] = request.facts
+        available_ports = self.goal_ports("availablePort", request.available)
         self.required_ports = self.goal_ports("requiredPort", request.needs)
         self.inherited = inherited or {}
         self.deliveries = {}
         self.invalid_inheritance = False
-        if inherited:
-            bindings = {}
-            for concept, port in inherited.items():
-                declared = self.available_ports.get(concept)
-                mismatch = match_port(port, declared, bindings)
-                if mismatch:
-                    self.reject("inherited_port_mismatch", required=concept.value, detail=mismatch)
-                    self.invalid_inheritance = True
-                self.available_ports[concept] = port
-            request.available = tuple(sorted(set(request.available) | inherited.keys(), key=str))
+        self.initial_supplies = {
+            concept: (available_ports.get(concept), {"graph": request.graph.value})
+            for concept in request.available
+        }
+        self.inherited_concepts = {}
+        self.incomplete_comparison = False
+        self.inherited_type_graphs = set()
+        bindings = {}
+        for key, port in sorted(self.inherited.items()):
+            source = self.facts_by_graph.get(port.graph) if port else None
+            if port and source is None:
+                raise ValueError(f"Missing inherited port graph {port.graph}")
+            concept = read_port(source, port.node)[0] if port else key
+            self.inherited_concepts[key] = concept
+            declared = available_ports.get(key)
+            mismatch = match_port(port, declared, bindings)
+            if key in self.initial_supplies:
+                path = self.types.path(concept, key)
+                if path is None:
+                    mismatch = f"{concept} does not satisfy {key}"
+                else:
+                    self.inherited_type_graphs.update(edge[3] for edge in path)
+            if mismatch:
+                self.reject("inherited_port_mismatch", required=key.value, detail=mismatch)
+                self.invalid_inheritance = True
+            self.initial_supplies[key] = (
+                port, {"graph": port.graph.value if port else request.graph.value,
+                       "concept": concept.value}
+            )
+        self.available_concepts = {
+            _iri(origin.get("concept", key)) for key, (_, origin) in self.initial_supplies.items()
+        }
         self.resolved = lru_cache(maxsize=None)(self.resolved)
         self.aggregation = defaultdict(set)
         declarations = {}
@@ -336,7 +359,7 @@ class _Search:
                 or len(versions) != 1
             ):
                 raise ValueError(
-                    f"Implementation {root} requires one component, contract graph and version"
+                    f"Implementation {root} requires one component, component graph and version"
                 )
             (version,) = versions
             if (
@@ -370,6 +393,7 @@ class _Search:
             if component.entries or not alternatives[key]:
                 self.components.append(component)
             self.components.extend(alternatives[key])
+        self.max_calls = max_calls or max(1, len(self.components), submitted_length)
 
     def resolved(self, c):
         return selected_call.resolve(self.facts_by_graph, c.call(), self.types)
@@ -378,12 +402,13 @@ class _Search:
         available = {tuple(sorted(c.call().items())): c for c in self.components}
         steps = []
         for call in calls:
-            c = available.get(tuple(sorted(call.items())))
+            revision = tuple((k, v) for k, v in sorted(call.items()) if k not in {"inputs", "outputs"})
+            c = available.get(revision)
             if c is None:
                 self.reject("unavailable_call", **call)
                 return None
             steps.append(c)
-        return self.assess(steps, deliveries=self.deliveries)
+        return self.assess(steps, calls=calls, deliveries=self.deliveries, allow_unscored=True)
 
     def spend(self):
         if self.explored == self.budget:
@@ -437,6 +462,49 @@ class _Search:
                     reasons.append(("component_type_mismatch", {"required_type": cls.value}))
         return reasons, evidence
 
+    def coverage_checks(self, selected):
+        witnesses = []
+        covered = defaultdict(set)
+        for component, revision, claims in selected.coverage:
+            covered[component.value].update((revision.value, claim.value) for claim in claims)
+            facts = self.facts_by_graph[revision]
+            for subject in (component, *claims):
+                declared = facts.iris(subject, n("scope"))
+                for scope in self.goal.scopes:
+                    witness = next((w for s in declared if (w := self.types.witness([scope], s))), None)
+                    if witness is None:
+                        self.reject(
+                            "coverage_scope_mismatch", component=component.value, graph=revision.value,
+                            subject=subject.value, scope=scope.value,
+                        )
+                        return None
+                    witnesses.append(witness)
+
+        implementation = (selected.implementation or selected.component).value
+        implementation_graph = (selected.implementation_graph or selected.graph).value
+        for record in self.evidence:
+            component = record.get("component")
+            if component not in covered:
+                continue
+            revision = record.get("component_graph")
+            if (
+                (revision, record.get("claim")) not in covered[component]
+                or record.get("implementation", component) != implementation
+                or record.get("implementation_graph", revision) != implementation_graph
+            ):
+                self.reject("coverage_evidence_mismatch", component=component,
+                            requirement=record["requirement"])
+                return None
+            for scope in self.goal.scopes:
+                evidence_scope = record.get("scope")
+                witness = self.types.witness([scope], _iri(evidence_scope)) if evidence_scope else None
+                if witness is None:
+                    self.reject("coverage_evidence_scope_mismatch", component=component,
+                                requirement=record["requirement"], scope=scope.value)
+                    return None
+                witnesses.append(witness)
+        return witnesses
+
     def routes(self):
         # Keep continuations on an explicit DFS stack. Deep acyclic plans are limited
         # by the request's work budget, independently of Python's recursion limit.
@@ -458,6 +526,8 @@ class _Search:
                 if any(p.root == c.root and p != c for p in built):
                     self.reject("component_version_conflict", **c.ref())
                     continue
+                if c not in built and len(built) == self.max_calls:
+                    continue
                 current.resolved = True
                 stack.append(iter([(built if c in built else (*built, c), rest)]))
             else:
@@ -477,14 +547,17 @@ class _Search:
         if not final or not (
             self.goal.guarantees or self.goal.types or self.goal.scopes or self.goal.checks
         ):
-            raw = self.types.witness(self.goal.available, need)
+            raw = self.types.witness(self.available_concepts, need)
             if raw:
                 feasible = True
                 yield built, rest
-                port = self.available_ports.get(_iri(raw["actual"]))
+                matching_ports = [
+                    port for key, (port, origin) in self.initial_supplies.items()
+                    if origin.get("concept", key.value) == raw["actual"]
+                ]
                 if (
                     not typed
-                    and _resource_mode(port) == "information"
+                    and all(_resource_mode(port) == "information" for port in matching_ports)
                     and not (
                         final and (self.goal.bounds or self.goal.minimize or self.goal.maximize)
                     )
@@ -499,6 +572,8 @@ class _Search:
                 if not typed and _resource_mode(port) == "information":
                     return
         for c in self.components:
+            if len(built) >= self.max_calls:
+                break
             self.spend()
             match = self.types.witness(c.outputs, need)
             if not match:
@@ -567,11 +642,15 @@ class _Search:
                 ports[concept.value] = (concept, None)
         return dict(sorted(ports.items(), key=lambda item: (item[1][0].value, item[0])))
 
-    def wire(self, need, target, supplies, bindings, consumed, in_use, *, consumer):
+    def wire(self, need, target, supplies, bindings, consumed, in_use, *, consumer,
+             required_key=None, preferred_key=None):
         matches = []
         mismatches = []
         conflicts = []
-        for concept, (port, origin) in supplies.items():
+        for data_key, (port, origin) in supplies.items():
+            if required_key is not None and data_key.value != required_key:
+                continue
+            concept = _iri(origin.get("concept", data_key))
             witness = self.types.witness([concept], need)
             if witness is None:
                 continue
@@ -593,11 +672,16 @@ class _Search:
                 )
                 continue
             witness.update(origin)
+            witness["data_key"] = data_key.value
             if port:
                 witness["source_port"] = port.witness()
             if target:
                 witness["target_port"] = target.witness()
             matches.append((witness, trial, mode, resource))
+        preferred = [m for m in matches if m[0]["data_key"] == preferred_key
+                     and m[0]["actual"] == need.value]
+        if preferred:
+            matches = preferred
         if len(matches) == 1:
             witness, resolved, mode, resource = matches[0]
             bindings.update(resolved)
@@ -620,7 +704,7 @@ class _Search:
             "ambiguous_input" if matches else "interface_mismatch",
             required=need.value,
             consumer=consumer,
-            alternatives=[m[0]["actual"] for m in matches],
+            alternatives=[m[0]["data_key"] for m in matches],
             mismatches=mismatches,
         )
         return None
@@ -666,10 +750,10 @@ class _Search:
                         pending.extend(entries[0])
         return checks
 
-    def score(self, steps, route, pins):
+    def score(self, steps, route, pins, *, allow_unscored):
         scores = {}
-        metrics = set(self.goal.minimize + self.goal.maximize)
-        metrics.update(metric for metric, _ in self.goal.bounds)
+        bounded = {metric for metric, _ in self.goal.bounds}
+        metrics = set(self.goal.minimize + self.goal.maximize) | bounded
         for metric in sorted(metrics, key=str):
             values = []
             for c in steps:
@@ -678,12 +762,16 @@ class _Search:
                     self.reject(
                         "missing_or_ambiguous_metric", **c.ref(), metric=metric.value, steps=route
                     )
-                    return None
+                    break
                 try:
                     values.append(_number(next(iter(terms))))
                 except ValueError:
                     self.reject("invalid_metric", **c.ref(), metric=metric.value, steps=route)
+                    break
+            if len(values) != len(steps):
+                if metric in bounded or not allow_unscored:
                     return None
+                continue
             if len(values) == 1:
                 score = values[0]
             else:
@@ -705,7 +793,9 @@ class _Search:
                     score = min(values)
                 else:
                     self.reject("unknown_aggregation", metric=metric.value, steps=route)
-                    return None
+                    if metric in bounded or not allow_unscored:
+                        return None
+                    continue
                 pins.update(graph.value for _, graph in declarations)
             scores[metric.value] = score
         violated = False
@@ -729,21 +819,20 @@ class _Search:
             return None
         return scores
 
-    def assess(self, steps, *, deliveries=None):
+    def assess(self, steps, *, calls=None, deliveries=None, allow_unscored=False):
         pins = {self.goal.graph.value}
         proofs = []
-        supplies = {
-            c: (self.available_ports.get(c), {"graph": self.goal.graph.value})
-            for c in self.goal.available
-        }
+        supplies = self.initial_supplies.copy()
         checks_required = {check.value for check in self.goal.checks}
         dependencies = set(self.goal.dependencies)
         pins.update(port.graph.value for port in self.inherited.values() if port is not None)
+        pins.update(graph.value for graph in self.inherited_type_graphs)
         consumed = {}
         seen = {}
-        for c in steps:
-            if c.root in seen:
-                reason = "duplicate_call" if c == seen[c.root] else "component_version_conflict"
+        calls = [c.call() for c in steps] if calls is None else calls
+        for position, (c, spec) in enumerate(zip(steps, calls, strict=True)):
+            if c.root in seen and seen[c.root] != c:
+                reason = "component_version_conflict"
                 self.reject(reason, **c.ref())
                 return None
             seen[c.root] = c
@@ -765,19 +854,40 @@ class _Search:
                 return None
             pins.update(g.value for g in selected.pins)
             dependencies.update(selected.pins)
+            coverage_checks = self.coverage_checks(selected)
+            if coverage_checks is None:
+                return None
+            checks.extend(coverage_checks)
             for record in self.evidence:
                 if record.get("component") == c.root.value and (
-                    record["component_graph"] != c.facts.graph.value
-                    or record.get("implementation") != (c.implementation.root.value if c.implementation else None)
-                    or record.get("implementation_graph") != (c.implementation.facts.graph.value if c.implementation else None)
+                    record.get("component_graph") != c.facts.graph.value
+                    or record.get("implementation", c.root.value) != (
+                        selected.implementation or selected.component
+                    ).value
+                    or record.get("implementation_graph", c.facts.graph.value) != (
+                        selected.implementation_graph or selected.graph
+                    ).value
                 ):
                     self.reject("evidence_revision_mismatch", **c.ref(), requirement=record["requirement"])
                     return None
             local_inputs, local_outputs = self.ports(c, "input"), self.ports(c, "output")
+            input_keys = spec.get("inputs", {})
+            output_keys = spec.get("outputs", {})
+            if input_keys.keys() - local_inputs.keys() or output_keys.keys() - local_outputs.keys():
+                self.reject("unknown_port_binding", **c.ref())
+                return None
+            outputs = {
+                name: output_keys.get(name, concept.value)
+                for name, (concept, _) in local_outputs.items()
+            }
+            if len(set(outputs.values())) != len(outputs):
+                self.reject("duplicate_output_binding", **c.ref())
+                return None
             bindings = {}
             in_use = {}
-            inputs = [
-                self.wire(
+            inputs = {}
+            for name, (need, port) in local_inputs.items():
+                match = self.wire(
                     need,
                     port,
                     supplies,
@@ -785,29 +895,31 @@ class _Search:
                     consumed,
                     in_use,
                     consumer=c.root.value,
+                    required_key=input_keys.get(name),
                 )
-                for need, port in local_inputs.values()
-            ]
-            if any(m is None for m in inputs):
-                return None
+                if match is None:
+                    return None
+                inputs[name] = match
             proofs.append(
                 {
                     **c.ref(),
                     "entry": c.entries[0].value,
-                    "inputs": inputs,
+                    "position": position,
+                    "coverage": [{"component": part.value, "graph": graph.value, "claims": [claim.value for claim in claims]}
+                                 for part, graph, claims in selected.coverage],
+                    "inputs": list(inputs.values()),
                     "checks": checks,
                     "satisfies": [g.value for g in self.goal.guarantees],
                     "evidence": [v.value for v in c.requirements("evidence")],
-                    "input_keys": {name: m["actual"] for name, m in zip(local_inputs, inputs)},
-                    "output_keys": {
-                        name: concept.value for name, (concept, _) in local_outputs.items()
-                    },
+                    "input_keys": {name: match["data_key"] for name, match in inputs.items()},
+                    "output_keys": outputs,
                 }
             )
             issued = set()
-            for concept, port in local_outputs.values():
+            for name, (concept, port) in local_outputs.items():
                 output = bound_output(port, bindings)
-                _, identity = _resource(output, concept, c.ref())
+                origin = {**c.ref(), "position": position, "concept": concept.value}
+                _, identity = _resource(output, concept, origin)
                 if identity is not None:
                     if identity in issued or identity in consumed:
                         self.reject(
@@ -818,7 +930,16 @@ class _Search:
                         )
                         return None
                     issued.add(identity)
-                supplies[concept] = (output, c.ref())
+                key = _iri(outputs[name])
+                if not allow_unscored and key in supplies:
+                    previous_port, previous_origin = supplies[key]
+                    previous_concept = previous_origin.get("concept", key.value)
+                    # A fresh data key can retain the overwritten source for later calls.
+                    if (previous_concept != concept.value or previous_port != output
+                            or _resource_mode(output) != "information"
+                            or self.goal.types and previous_origin.get("component") != c.root.value):
+                        self.incomplete_comparison = True
+                supplies[key] = (output, origin)
         closure = self.dependency_closure(dependencies)
         missing_graphs = closure - self.facts_by_graph.keys()
         if missing_graphs:
@@ -856,6 +977,7 @@ class _Search:
                 consumed,
                 delivered,
                 consumer=self.goal.root.value,
+                preferred_key=need.value,
             )
             if not match:
                 return None
@@ -871,7 +993,7 @@ class _Search:
                     for reason, detail in reasons:
                         self.reject(reason, **c.ref(), **detail)
                     return None
-                proof = next(p for p in proofs if p["component"] == producer)
+                proof = proofs[match["position"]]
                 proof["checks"].extend(w for w in witnesses if w not in proof["checks"])
             goals.append(match)
         for proof in chain(goals, *(p["inputs"] + p["checks"] for p in proofs)):
@@ -880,7 +1002,7 @@ class _Search:
                 if key in proof:
                     pins.add(proof[key]["graph"])
         route = [c.ref() for c in steps]
-        scores = self.score(steps, route, pins)
+        scores = self.score(steps, route, pins, allow_unscored=allow_unscored)
         if scores is None:
             return None
         if checks_required:
@@ -889,9 +1011,12 @@ class _Search:
             if missing:
                 self.reject("unreachable_check", checks=missing, steps=route)
                 return None
-        rank = tuple(scores[m.value] for m in self.goal.minimize) + tuple(
-            scores[m.value].copy_negate() for m in self.goal.maximize
-        )
+        objectives = self.goal.minimize + self.goal.maximize
+        rank = None
+        if all(metric.value in scores for metric in objectives):
+            rank = tuple(scores[m.value] for m in self.goal.minimize) + tuple(
+                scores[m.value].copy_negate() for m in self.goal.maximize
+            ) or (len(steps),)
         for c in steps:
             call = self.resolved(c)
             owners = [g for g in pins if self.facts_by_graph[_iri(g)].values(call.entry, TYPE)]
@@ -915,19 +1040,19 @@ class _Search:
                 self.goal.root.value,
                 self.goal.graph.value,
                 sorted(pins),
-                route,
+                calls,
                 metrics,
                 sorted(checks_required),
-                [p["entry"] for p in proofs],
+                [[p["entry"], p["input_keys"], p["output_keys"]] for p in proofs],
+                [[g["required"], g["actual"], g["data_key"]] for g in goals],
             ],
         )
         if deliveries is not None:
             for output in goals:
-                key = _iri(output["actual"])
-                deliveries[key] = supplies[key][0]
-        return rank or (len(steps),), {
+                deliveries[_iri(output["data_key"])] = supplies[_iri(output["data_key"])][0]
+        return rank, {
             "id": identifier.value,
-            "calls": [c.call() for c in steps],
+            "calls": calls,
             "steps": proofs,
             "outputs": goals,
             "graphs": sorted(pins),
@@ -954,6 +1079,11 @@ def _emit(goal, result, chosen, semantic_basis, stage, kind, search):
             add(root, n("previousStagePlan"), _iri(stage["previous_stage_plan"]))
     if semantic_basis:
         add(root, n("semanticBasis"), _iri(semantic_basis))
+    add(root, n("maxCalls"), Literal(result["max_calls"]))
+    for gap in result.get("unverified", ()):
+        add(root, n("unverified"), _iri(gap))
+    if "optimality_status" in result:
+        add(root, n("optimalityStatus"), n(result["optimality_status"]))
     add(root, n("goal"), goal.root)
     add(root, n("goalGraph"), goal.graph)
     add(root, n("status"), n(result["status"]))
@@ -988,10 +1118,11 @@ def _emit(goal, result, chosen, semantic_basis, stage, kind, search):
                 add(choice, n("usesImplementation"), _iri(step["implementation"]))
                 add(choice, n("usesGraph"), _iri(step["implementation_graph"]))
             for proof in step["inputs"]:
-                wire = _id("wire", [choice.value, step["component"], proof])
+                wire = _id("wire", [choice.value, step["position"], proof])
                 add(choice, n("connection"), wire)
                 add(wire, n("requires"), _iri(proof["required"]))
                 add(wire, n("provides"), _iri(proof["actual"]))
+                add(wire, n("dataKey"), _iri(proof["data_key"]))
                 for edge in proof["path"]:
                     add(wire, n("usesGraph"), _iri(edge[-1]))
                 if "resource" in proof:
@@ -1044,8 +1175,10 @@ def _emit(goal, result, chosen, semantic_basis, stage, kind, search):
             binding = _iri(f"{root.value}/input/{index}")
             add(root, n("stageInput"), binding)
             add(binding, n("dataKey"), key)
-            _bind_port(add, root, binding, key, port, search.facts_by_graph)
-            mode, identity = _resource(port, key, {"graph": goal.graph.value})
+            concept = search.inherited_concepts[key]
+            add(binding, n("actualConcept"), concept)
+            _bind_port(add, root, binding, concept, port, search.facts_by_graph)
+            mode, identity = _resource(port, concept, {"graph": goal.graph.value})
             if identity is not None:
                 add(binding, n("resource"), Literal(mode))
                 add(binding, n("material"), Literal(identity[-1]))
@@ -1053,11 +1186,13 @@ def _emit(goal, result, chosen, semantic_basis, stage, kind, search):
             binding = NamedNode(f"{root.value}/output/{index}")
             add(root, n("resultBinding"), binding)
             add(binding, n("concept"), _iri(output["required"]))
-            add(binding, n("dataKey"), _iri(output["actual"]))
-            key = _iri(output["actual"])
+            add(binding, n("dataKey"), _iri(output["data_key"]))
+            add(binding, n("actualConcept"), _iri(output["actual"]))
+            concept = _iri(output["actual"])
+            key = _iri(output["data_key"])
             port = search.deliveries[key]
-            if port is not None:
-                _bind_port(add, root, binding, key, port, search.facts_by_graph, material=output.get("material"))
+            if port is not None or key != concept:
+                _bind_port(add, root, binding, concept, port, search.facts_by_graph, material=output.get("material"))
             if "resource" in output:
                 add(binding, n("resource"), Literal(output["resource"]))
                 add(binding, n("material"), Literal(output["material"]))
@@ -1088,12 +1223,12 @@ def _emit(goal, result, chosen, semantic_basis, stage, kind, search):
 
 
 def _ordered_routes(search):
-    """Enumerate the finite scope of ordered, distinct calls for optimality checks.
+    """Enumerate bounded sequences with default data keys.
 
     Concept availability prunes impossible prefixes. Every remaining sequence still
     goes through assess, including calls which contribute solely a required check.
     """
-    stack = [iter([((), frozenset(search.goal.available))])]
+    stack = [iter([((), frozenset(search.available_concepts))])]
     while stack:
         item = next(stack[-1], None)
         if item is None:
@@ -1105,10 +1240,13 @@ def _ordered_routes(search):
             yield steps
 
         def successors(steps, supplies):
-            used = {c.root for c in steps}
+            if len(steps) >= search.max_calls:
+                return
+            revisions = {step.root: step for step in steps}
             for c in search.components:
                 search.spend()
-                if c.root in used or any(not search.types.witness(supplies, need) for need in c.needs):
+                if (c.root in revisions and revisions[c.root] != c
+                        or any(not search.types.witness(supplies, need) for need in c.needs)):
                     continue
                 yield (*steps, c), supplies.union(c.outputs)
 
@@ -1124,7 +1262,7 @@ def _frontier(search, *, exhaustive):
     seen = set()
     try:
         for steps in _ordered_routes(search) if exhaustive else search.routes():
-            if steps in seen:
+            if len(steps) > search.max_calls or steps in seen:
                 continue
             seen.add(steps)
             assessed = search.assess(steps)
@@ -1159,7 +1297,7 @@ def _evidence(dataset, goal, facts, selected, load_blob):
         if len(owners) == 1:
             (owner,) = owners
             record["requirement_graph"] = owner.graph.value
-            for prop, key in (("scope", "scope"), ("component", "component"),
+            for prop, key in (("scope", "scope"), ("component", "component"), ("claim", "claim"),
                               ("componentGraph", "component_graph"), ("implementation", "implementation"),
                               ("implementationGraph", "implementation_graph")):
                 terms = owner.values(requirement, n(prop))
@@ -1175,11 +1313,13 @@ def _evidence(dataset, goal, facts, selected, load_blob):
 
 
 def _planning(dataset, goal_graph_iri, knowledge_graph_iris, *, candidate, optimality,
-              semantic_basis, search_budget, load_blob, stage, inherited):
+              semantic_basis, search_budget, max_calls, semantic_unknown, load_blob, stage, inherited):
     from .graph_workspace import KIND, REGISTRY
 
     if type(search_budget) is not int or search_budget <= 0:
         raise ValueError("search_budget must be a positive integer")
+    if max_calls is not None and (type(max_calls) is not int or max_calls < 1):
+        raise ValueError("max_calls must be a positive integer")
     if type(optimality) is not bool:
         raise ValueError("optimality must be boolean")
     if semantic_basis is not None:
@@ -1194,12 +1334,12 @@ def _planning(dataset, goal_graph_iri, knowledge_graph_iris, *, candidate, optim
         stage = {k: _iri(v).value for k, v in stage.items()}
     if inherited is not None:
         if not isinstance(inherited, dict) or any(not isinstance(p, (Port, type(None))) for p in inherited.values()):
-            raise ValueError("inherited must map concept IRIs to Port or None")
+            raise ValueError("inherited must map data-key IRIs to Port or None")
         if inherited and (stage is None or "previous_execution" not in stage):
             raise ValueError("Inherited data requires a previous_execution")
         normalized = {_iri(k): v for k, v in inherited.items()}
         if len(normalized) != len(inherited):
-            raise ValueError("Repeated inherited concept")
+            raise ValueError("Repeated inherited data key")
         inherited = normalized
     if isinstance(knowledge_graph_iris, (str, bytes, dict)):
         raise ValueError("knowledge_graph_iris must be a collection of graph IRIs")
@@ -1209,25 +1349,36 @@ def _planning(dataset, goal_graph_iri, knowledge_graph_iris, *, candidate, optim
     assessments = {g for g in selected if Quad(g, KIND, Literal("assessment"), REGISTRY) in dataset}
     graphs = [Facts(dataset, g) for g in sorted(selected - assessments - {goal.graph}, key=str)]
     decisions, evidence_pins = _evidence(dataset, goal, [goal_facts, *graphs], selected, load_blob)
-    search = _Search(goal, graphs, Types([*graphs, goal_facts]), search_budget, inherited)
-    search.facts_by_graph[goal.graph] = goal_facts
+    # A semantic unknown removes reasoner-derived facts from the scope. Direct
+    # declarations remain usable for exploration, while inferred connections
+    # are withheld from final acceptance.
+    types = Types([*graphs, goal_facts])
+    search = _Search(goal, graphs, types, search_budget, inherited, max_calls, len(candidate or ()))
     search.evidence = decisions
     kind = "proposal" if candidate is None else "plan"
     result = {"goal": goal.root.value, "candidates": [], "selected": None}
+    result["max_calls"] = search.max_calls
     if candidate is not None:
         result.update(submitted_calls=candidate, optimality=optimality)
     if stage:
         result.update(stage)
     chosen = None
     if any(d["status"] != "pass" for d in decisions):
-        result["status"] = "unknown"
         for d in decisions:
             if d["status"] != "pass":
                 search.reject("evidence_not_entailed", requirement=d["requirement"], limits=d["limits"])
-    elif search.invalid_inheritance:
+    gaps = [d["requirement"] for d in decisions if d["status"] != "pass"]
+    if semantic_unknown:
+        gaps.append(semantic_basis or goal.graph.value)
+    if gaps:
+        result["unverified"] = sorted(gaps)
+    exceeds_limit = candidate is not None and len(candidate) > search.max_calls
+    if exceeds_limit:
+        search.reject("route_length_exceeded", maximum=search.max_calls)
+    if search.invalid_inheritance or exceeds_limit:
         result["status"] = "blocked"
     elif candidate is None:
-        ranked, complete = _frontier(search, exhaustive=bool(goal.minimize or goal.maximize))
+        ranked, complete = _frontier(search, exhaustive=bool(goal.minimize or goal.maximize or max_calls is not None))
         result["candidates"] = sorted((c for _, c in ranked), key=lambda c: c["id"])
         result["status"] = "unknown" if not complete else "proposed" if ranked else "blocked"
     else:
@@ -1235,18 +1386,29 @@ def _planning(dataset, goal_graph_iri, knowledge_graph_iris, *, candidate, optim
         result["status"] = "blocked"
         if assessed is not None:
             rank, chosen = assessed
+            result["feasibility"] = "feasible"
             if optimality:
                 ranked, complete = _frontier(search, exhaustive=True)
                 result["frontier"] = sorted(c["id"] for _, c in ranked)
-                if not complete:
-                    result["status"] = "unknown"
-                    chosen = None
-                elif any(_dominates(other, rank) for other, _ in ranked):
+                if search.incomplete_comparison:
+                    search.reject("incomplete_data_key_search")
+                dominating = [c["id"] for other, c in ranked
+                              if rank is not None and not gaps and _dominates(other, rank)]
+                if dominating:
                     search.reject("dominated_candidate", candidate=chosen["id"],
-                                  dominating=sorted(c["id"] for other, c in ranked if _dominates(other, rank)))
-                    chosen = None
+                                  dominating=sorted(dominating))
+                    result["optimality_status"] = "dominated"
+                elif (rank is None or gaps or not complete or search.incomplete_comparison
+                      or any(d["reason"] in {"missing_or_ambiguous_metric", "unknown_aggregation",
+                                             "invalid_metric", "ambiguous_input"}
+                             for d in search.near.values())):
+                    result["optimality_status"] = "unknown"
+                else:
+                    result["optimality_status"] = "non_dominated"
             if chosen is not None:
                 result.update(status="ready", selected=chosen["id"], candidates=[chosen])
+    if gaps and result["status"] == "blocked" and not (search.invalid_inheritance or exceeds_limit):
+        result["status"] = "unknown"
     if decisions:
         result["evidence_decisions"] = decisions
         result["evidence_graphs"] = sorted({d["assessment_graph"] for d in decisions if d["status"] == "pass"})
@@ -1262,20 +1424,20 @@ def _planning(dataset, goal_graph_iri, knowledge_graph_iris, *, candidate, optim
 
 
 def propose(dataset: Store, goal_graph_iri, knowledge_graph_iris, *, semantic_basis=None,
-            search_budget=DEFAULT_SEARCH_BUDGET, load_blob=None, stage=None, inherited=None):
+            search_budget=DEFAULT_SEARCH_BUDGET, max_calls=None, semantic_unknown=False, load_blob=None, stage=None, inherited=None):
     """Return a non-executable proposal and ordered candidate calls."""
     return _planning(dataset, goal_graph_iri, knowledge_graph_iris, candidate=None, optimality=False,
-                     semantic_basis=semantic_basis, search_budget=search_budget,
+                     semantic_basis=semantic_basis, search_budget=search_budget, max_calls=max_calls, semantic_unknown=semantic_unknown,
                      load_blob=load_blob, stage=stage, inherited=inherited)
 
 
 def check_plan(dataset: Store, goal_graph_iri, knowledge_graph_iris, *, candidate, optimality=False,
-               semantic_basis=None, search_budget=DEFAULT_SEARCH_BUDGET, load_blob=None,
+               semantic_basis=None, search_budget=DEFAULT_SEARCH_BUDGET, max_calls=None, semantic_unknown=False, load_blob=None,
                stage=None, inherited=None):
     """Validate the supplied sequence. Only a ready result has an executable entry."""
     if not isinstance(candidate, list):
         raise ValueError("candidate must be an explicit ordered array of calls")
     calls = [selected_call.call_spec(c) for c in candidate]
     return _planning(dataset, goal_graph_iri, knowledge_graph_iris, candidate=calls, optimality=optimality,
-                     semantic_basis=semantic_basis, search_budget=search_budget,
+                     semantic_basis=semantic_basis, search_budget=search_budget, max_calls=max_calls, semantic_unknown=semantic_unknown,
                      load_blob=load_blob, stage=stage, inherited=inherited)

@@ -1,8 +1,9 @@
 """Explain candidate reuse in the published knowledge and ontology graphs."""
 
 from collections import defaultdict
+from dataclasses import replace
 from itertools import chain
-from pyoxigraph import NamedNode
+from pyoxigraph import Literal, NamedNode
 
 from .graph_workspace import COMPONENT, TYPE, NAMESPACE, available_graphs, semantic_graphs
 from .knowledge import Facts, Types, component_match, match_port, n, read_port
@@ -10,16 +11,35 @@ from .validation import component_classes
 
 LABEL = NamedNode("http://www.w3.org/2000/01/rdf-schema#label")
 SKOS = "http://www.w3.org/2004/02/skos/core#"
+LABELS = (LABEL, NamedNode(SKOS + "prefLabel"), NamedNode(SKOS + "altLabel"))
 PROVIDES = NamedNode(NAMESPACE + "provides")
 REQUIRES = NamedNode(NAMESPACE + "requires")
+INPUT_PORT = n("inputPort")
+CONCEPT = n("concept")
+PORT_NAME = n("portName")
+CLAIM = n("claim")
+STATEMENT = n("statement")
+RELATION_RANK = {"coverage": 0, "difference": 1, "unknown": 2}
 
 
 def _component_ports(facts, root, direction):
     ports = []
-    for node in sorted(facts.values(root, n(direction + "Port")), key=str):
+    for node in facts.values(root, n(direction + "Port")):
         concept, port = read_port(facts, node)
-        ports.append((concept, port))
-    return ports
+        # The first failed field in a comparison must not depend on RDF iteration order.
+        ports.append((concept, replace(port, facets=dict(sorted(port.facets.items())))))
+
+    def sort_key(item):
+        concept, port = item
+        # Anonymous node IDs are allocated at parse time. Compare their declarations.
+        facets = tuple(
+            (path, tuple(sorted((key, str(value)) for key, value in fields.items())))
+            for path, fields in sorted(port.facets.items())
+        )
+        identity = port.node.value if isinstance(port.node, NamedNode) else ""
+        return port.name, concept.value, identity, facets
+
+    return sorted(ports, key=sort_key)
 
 
 def _concept_relation(types, candidate, proposal, *, direction="output"):
@@ -36,9 +56,7 @@ def _concept_relation(types, candidate, proposal, *, direction="output"):
 
 
 def _port_relation(types, candidate, proposal, direction):
-    concept = _concept_relation(
-        types, candidate[0], proposal[0], direction=direction
-    )
+    concept = _concept_relation(types, candidate[0], proposal[0], direction=direction)
     if direction == "input":
         facets = match_port(proposal[1], candidate[1], {})
     else:
@@ -46,11 +64,7 @@ def _port_relation(types, candidate, proposal, direction):
     facet_result = {"status": "coverage" if facets is None else "difference"}
     if facets is not None:
         facet_result["reason"] = facets
-    status = (
-        "difference"
-        if facet_result["status"] == "difference"
-        else concept["status"]
-    )
+    status = "difference" if facet_result["status"] == "difference" else concept["status"]
     return {
         "direction": direction,
         "candidate": candidate[1].witness(),
@@ -65,25 +79,10 @@ def _match_ports(types, candidate_ports, proposal_ports, direction):
     available = list(candidate_ports)
     matches = []
     for proposal in proposal_ports:
-        same_name = [item for item in available if item[1].name == proposal[1].name]
-        if same_name:
-            candidate = same_name[0]
-        else:
-            ranked = []
-            for item in available:
-                if direction == "input":
-                    relation = component_match(types, proposal[0], item[0])
-                else:
-                    relation = component_match(types, item[0], proposal[0])
-                ranked.append(
-                    (
-                        {"coverage": 0, "difference": 1, "unknown": 2}[relation["status"]],
-                        item[1].name,
-                        item,
-                    )
-                )
-            candidate = min(ranked, default=(2, "", None))[2]
-        if candidate is None:
+        comparisons = [
+            (_port_relation(types, item, proposal, direction), item) for item in available
+        ]
+        if not comparisons:
             matches.append(
                 {
                     "direction": direction,
@@ -99,15 +98,26 @@ def _match_ports(types, candidate_ports, proposal_ports, direction):
                 }
             )
             continue
+        comparison, candidate = min(
+            comparisons,
+            key=lambda pair: (
+                pair[1][1].name != proposal[1].name,
+                RELATION_RANK[pair[0]["status"]],
+            ),
+        )
         available.remove(candidate)
-        matches.append(_port_relation(types, candidate, proposal, direction))
+        matches.append(comparison)
     for candidate in available:
         matches.append(
             {
                 "direction": direction,
                 "candidate": candidate[1].witness(),
                 "proposal": None,
-                "concept": {"candidate": candidate[0].value, "proposal": None, "status": "difference"},
+                "concept": {
+                    "candidate": candidate[0].value,
+                    "proposal": None,
+                    "status": "difference",
+                },
                 "facets": {"status": "difference", "reason": "extra candidate port"},
                 "status": "difference",
             }
@@ -121,16 +131,9 @@ def _concept_relations(types, candidate, proposal, direction):
     for requested in sorted(proposal, key=str):
         ranked = []
         for offered in available:
-            relation = component_match(types, offered, requested)
-            ranked.append(
-                (
-                    {"coverage": 0, "difference": 1, "unknown": 2}[relation["status"]],
-                    offered.value,
-                    offered,
-                )
-            )
-        offered = min(ranked, default=(2, "", None))[2]
-        if offered is None:
+            relation = _concept_relation(types, offered, requested, direction=direction)
+            ranked.append((RELATION_RANK[relation["status"]], offered.value, offered, relation))
+        if not ranked:
             results.append(
                 {
                     "direction": direction,
@@ -140,8 +143,8 @@ def _concept_relations(types, candidate, proposal, direction):
                 }
             )
             continue
+        _, _, offered, relation = min(ranked)
         available.remove(offered)
-        relation = _concept_relation(types, offered, requested, direction=direction)
         results.append({"direction": direction, **relation})
     results.extend(
         {
@@ -165,19 +168,16 @@ def _scope_relations(types, candidate, proposal):
             relation = component_match(types, requested, offered)
             ranked.append(
                 (
-                    {"coverage": 0, "difference": 1, "unknown": 2}[relation["status"]],
+                    RELATION_RANK[relation["status"]],
                     offered.value,
                     offered,
                     relation,
                 )
             )
-        offered = min(ranked, default=(2, "", None, None))[2]
-        relation = min(ranked, default=(2, "", None, {"status": "unknown"}))[3]
-        if offered is None:
-            results.append(
-                {"candidate": None, "proposal": requested.value, "status": "unknown"}
-            )
+        if not ranked:
+            results.append({"candidate": None, "proposal": requested.value, "status": "unknown"})
         else:
+            _, _, offered, relation = min(ranked)
             available.remove(offered)
             results.append(
                 {
@@ -199,7 +199,7 @@ def _scope_relations(types, candidate, proposal):
     return results
 
 
-def _contract_relation(types, candidate_facts, candidate_root, proposal_facts, proposal_root):
+def _compare_interfaces(types, candidate_facts, candidate_root, proposal_facts, proposal_root):
     inputs = _concept_relations(
         types,
         candidate_facts.iris(candidate_root, REQUIRES),
@@ -257,18 +257,22 @@ def discover(
 
         graphs = set(map(NamedNode, scope(dataset, knowledge_graphs, ontology_graphs)))
     classes = component_classes(dataset, graphs, COMPONENT)
-    graph_facts = [Facts(dataset, graph) for graph in sorted(graphs, key=str)]
+    graph_facts = [
+        Facts(dataset, graph)
+        for graph in sorted(graphs, key=str)
+        if dataset.contains_named_graph(graph)
+    ]
     graph_facts.extend(
         Facts.from_quads(graph, [q for q in proposal if q.graph_name == graph])
         for graph in sorted({q.graph_name for q in proposal}, key=str)
     )
     types = Types(graph_facts)
     labels = defaultdict(set)
-    for p in (LABEL, NamedNode(SKOS + "prefLabel"), NamedNode(SKOS + "altLabel")):
+    for p in LABELS:
         for q in chain(dataset.quads_for_pattern(None, p, None, None), proposal):
             if q.predicate == p and (q.graph_name in graphs or q in proposal):
                 labels[q.subject].add(q.object.value)
-    revisions = set(map(NamedNode, available_graphs(dataset, "knowledge")))
+    revisions = knowledge_graphs
     bindings = defaultdict(list)
     for link in dataset.quads_for_pattern(None, NamedNode(NAMESPACE + "implements"), None, None):
         if link.graph_name not in revisions:
@@ -302,7 +306,7 @@ def discover(
             offered = props[PROVIDES]
             witnesses = []
             if target:
-                for concept in offered:
+                for concept in sorted(offered, key=str):
                     relation = component_match(types, concept, target)
                     proof = relation["witness"]
                     if relation["status"] == "coverage":
@@ -330,6 +334,15 @@ def discover(
                 for scope in binding["scope"]:
                     terms.update(labels[NamedNode(scope)])
                     terms.add(scope)
+            for field in ("claim", "member", "scope", "inputPort", "outputPort"):
+                for item in props[n(field)]:
+                    terms.update(labels[item])
+                    if isinstance(item, NamedNode):
+                        terms.add(item.value)
+                    for q in dataset.quads_for_pattern(item, None, None, graph):
+                        if q.predicate in {CONCEPT, STATEMENT, PORT_NAME, LABEL}:
+                            terms.add(q.object.value)
+                            terms.update(labels[q.object])
             for concept in [*offered, *props[REQUIRES]]:
                 terms.update(labels[concept])
                 terms.add(concept.value)
@@ -350,7 +363,8 @@ def discover(
                             "requires",
                             "provides",
                             "scope",
-                            "contract",
+                            "claim",
+                            "member",
                             "evidence",
                             "version",
                         )
@@ -360,10 +374,26 @@ def discover(
     return {"candidates": sorted(candidates, key=lambda row: (row["component"], row["graph"]))}
 
 
+def _claim_statements(facts, component):
+    return {
+        statement.value
+        for claim in facts.values(component, CLAIM)
+        for statement in facts.values(claim, STATEMENT)
+        if isinstance(statement, Literal) and statement.value.strip()
+    }
+
+
+def _input_concepts(facts, component):
+    return {
+        concept
+        for port in facts.values(component, INPUT_PORT)
+        for concept in facts.iris(port, CONCEPT)
+    }
+
+
 def related(dataset, quads, *, ontology_graphs=None):
     """Compare the proposal before it is visible. Labels only suggest candidates."""
     results = {}
-    label_predicates = {LABEL, NamedNode(SKOS + "altLabel"), NamedNode(SKOS + "prefLabel")}
     graphs = semantic_graphs(dataset)
     if ontology_graphs is not None:
         from .ontology import scope
@@ -377,40 +407,83 @@ def related(dataset, quads, *, ontology_graphs=None):
         facts = Facts.from_quads(graph, [q for q in quads if q.graph_name == graph])
         proposal_facts.update({root: facts for root in members if root in facts.rows})
     types = Types(
-        [Facts(dataset, graph) for graph in sorted(graphs, key=str) if dataset.contains_named_graph(graph)]
+        [
+            Facts(dataset, graph)
+            for graph in sorted(graphs, key=str)
+            if dataset.contains_named_graph(graph)
+        ]
         + list(dict.fromkeys(proposal_facts.values()))
     )
-    outputs = [
-        (q.subject, q.object)
-        for q in quads
-        if q.subject in members and q.predicate == PROVIDES and isinstance(q.object, NamedNode)
-    ]
-    for component, concept in outputs:
-        names = {
-            q.object.value
-            for node in (component, concept)
-            for q in quads.quads_for_subject(node)
-            if q.predicate in label_predicates
+    cards = discover(dataset, proposal=quads, ontology_graphs=ontology_graphs)["candidates"]
+    candidate_facts = {
+        graph: Facts(dataset, NamedNode(graph)) for graph in {card["graph"] for card in cards}
+    }
+    for component, facts in sorted(proposal_facts.items(), key=lambda item: str(item[0])):
+        facets_to_match = {
+            field: {item.value for item in facts.iris(component, n(field))}
+            for field in ("claim", "member", "scope")
         }
-        queries = [{"output": concept.value, "include_broader": True}]
-        queries.extend({"query": label} for label in sorted(names) if label.strip())
-        for params in queries:
-            for card in discover(
-                dataset, proposal=quads, ontology_graphs=ontology_graphs, **params
-            )["candidates"]:
-                if card["component"] == component.value:
-                    continue
-                key = card["graph"], card["component"]
-                previous = results.setdefault(key, card)
-                if previous is not card:
-                    previous["witnesses"].extend(
-                        w for w in card["witnesses"] if w not in previous["witnesses"]
-                    )
-                    previous["matched_labels"] = sorted(
-                        set(previous["matched_labels"] + card["matched_labels"])
-                    )
+        names = {
+            value.value.casefold() for prop in LABELS for value in facts.values(component, prop)
+        }
+        statements = {text.strip().casefold() for text in _claim_statements(facts, component)}
+        input_concepts = _input_concepts(facts, component)
+        for card in cards:
+            published = candidate_facts[card["graph"]]
+            candidate = NamedNode(card["component"])
+            facets = [
+                field
+                for field, values in facets_to_match.items()
+                if values.intersection(card[field])
+            ]
+            labels = [label for label in card["labels"] if label.casefold() in names]
+            matching_statements = {
+                text
+                for text in _claim_statements(published, candidate)
+                if text.strip().casefold() in statements
+            }
+            if matching_statements:
+                facets.append("claim_statement")
+            if any(
+                component_match(types, proposed_input, existing_input)["status"] != "unknown"
+                for proposed_input in input_concepts
+                for existing_input in _input_concepts(published, candidate)
+            ):
+                facets.append("inputPort")
+            if candidate == component:
+                facets.append("same_identity")
+            if set(facets) - {"scope"} or labels:
+                key = (card["graph"], card["component"])
+                row = results.setdefault(key, dict(card))
+                row["matched_labels"] = sorted(
+                    set(row["matched_labels"]) | set(labels) | matching_statements
+                )
+                row["matched_facets"] = sorted(set(row.get("matched_facets", ())) | set(facets))
+        for concept in facts.iris(component, PROVIDES):
+            names = {
+                q.object.value
+                for node in (component, concept)
+                for q in quads.quads_for_subject(node)
+                if q.predicate in LABELS
+            }
+            queries = [{"output": concept.value, "include_broader": True}]
+            queries.extend({"query": label} for label in sorted(names) if label.strip())
+            for params in queries:
+                for card in discover(
+                    dataset, proposal=quads, ontology_graphs=ontology_graphs, **params
+                )["candidates"]:
+                    if card["component"] == component.value:
+                        continue
+                    key = card["graph"], card["component"]
+                    previous = results.setdefault(key, card)
+                    if previous is not card:
+                        previous["witnesses"].extend(
+                            w for w in card["witnesses"] if w not in previous["witnesses"]
+                        )
+                        previous["matched_labels"] = sorted(
+                            set(previous["matched_labels"] + card["matched_labels"])
+                        )
     for (graph, component), card in results.items():
-        candidate_facts = Facts(dataset, NamedNode(graph))
         relations = []
         for proposal in sorted(members, key=str):
             facts = proposal_facts[proposal]
@@ -418,8 +491,10 @@ def related(dataset, quads, *, ontology_graphs=None):
                 {
                     "proposal": proposal.value,
                     "proposal_graph": facts.graph.value,
-                    **_contract_relation(types, candidate_facts, NamedNode(component), facts, proposal),
+                    **_compare_interfaces(
+                        types, candidate_facts[graph], NamedNode(component), facts, proposal
+                    ),
                 }
             )
-        card["contract_relations"] = relations
+        card["interface_comparisons"] = relations
     return [results[key] for key in sorted(results)]

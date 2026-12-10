@@ -190,7 +190,7 @@ def _materials(f, scope):
 
 
 def scope_kind(facts, scope):
-    """Classify the scope contract; inferred upper ontology types may also be present."""
+    """Classify the scope declaration; inferred upper ontology types may also be present."""
     kinds = facts.values(scope, TYPE) & {
         n("FixedMaterialScope"),
         n("FixedValueScope"),
@@ -201,7 +201,7 @@ def scope_kind(facts, scope):
 
 
 def _port_signature(f, port):
-    # Ignore the local names of port/field nodes, preserve all contract coordinates.
+    # Ignore the local names of port/field nodes, preserve all declaration coordinates.
     def facets(node):
         return frozenset(
             (q.predicate, q.object)
@@ -274,7 +274,7 @@ def _contains(outer, asserted, inner, requested, load):
     offered = inner.one(mat, "port")
     if subject is not None and inner.one(offered, "subjectInstance", True) != subject:
         return False
-    # Check the actual typed input against the exact component contract that was proved.
+    # Check the actual typed input against the exact component declaration that was proved.
     def read(facts, node):
         names = [
             g
@@ -302,7 +302,7 @@ def _contains(outer, asserted, inner, requested, load):
 def entails(dataset, requirement, graph_iris, *, load_blob=None):
     """Return pass only if a registered assessment covers this exact prerequisite.
 
-    The selected graphs include the declaration graph, its material/contract
+    The selected graphs include the declaration graph, its material/component
     graphs, and the assessment graphs to consider. IRI-only declarations and
     unassessed cases supply no evidence. Limits accompany conditional passes.
     """
@@ -362,7 +362,7 @@ def entails(dataset, requirement, graph_iris, *, load_blob=None):
         if (impl, impl_graph) != (context["component"], revision):
             require(impl_facts.values(impl, "implements") == {context["component"]}
                     and impl_facts.values(impl, "componentGraph") == {revision},
-                    "Implementation belongs to a different contract")
+                    "Implementation belongs to a different component revision")
         impl_version = impl_facts.one(impl, "version")
         require(request.one(req, "implementationVersion", True) in (None, impl_version),
                 "Requested implementation version differs from the pinned graph")

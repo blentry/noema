@@ -1,4 +1,4 @@
-"""Exercise the public RDF workflow contract through memory and on-disk Stores."""
+"""Exercise the public RDF workflow interface through memory and on-disk Stores."""
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone

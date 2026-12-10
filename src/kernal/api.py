@@ -9,7 +9,7 @@ from pyoxigraph import Literal, NamedNode, Quad
 
 from . import graph_workspace as ws
 from .contracts import ACTIONS, validate_request
-from .library_graph import discover, related
+from .library_graph import discover
 
 
 def _select(requested, available, label):
@@ -83,7 +83,7 @@ def _route(dataset, directory, p, action):
         raise ValueError("The semantic scope pins an unavailable revision")
     semantic = classify(dataset, semantic_scope)
     checking = action == "check-plan"
-    if semantic["status"] != "consistent":
+    if semantic["status"] == "inconsistent":
         result = {
             "status": semantic["status"],
             "goal": goal,
@@ -96,10 +96,10 @@ def _route(dataset, directory, p, action):
             result.update(submitted_calls=p["candidate"], optimality=p.get("optimality", False))
         return result
     graphs = route_graphs | port_graphs | set(ws.available_graphs(dataset, "assessment"))
-    inferred = semantic["reasoning_graph"]
-    if dataset.contains_named_graph(NamedNode(inferred)):
+    inferred = semantic.get("reasoning_graph")
+    if inferred and dataset.contains_named_graph(NamedNode(inferred)):
         graphs.add(inferred)
-    options = {key: p[key] for key in ("candidate", "optimality", "search_budget") if key in p}
+    options = {key: p[key] for key in ("candidate", "optimality", "search_budget", "max_calls") if key in p}
     quads, result = (route.check_plan if checking else route.propose)(
         dataset,
         goal,
@@ -108,6 +108,7 @@ def _route(dataset, directory, p, action):
         inherited=inherited,
         load_blob=read,
         semantic_basis=semantic["result_ref"],
+        semantic_unknown=semantic["status"] == "unknown",
         **options,
     )
     kind = "plan" if checking else "proposal"
@@ -124,6 +125,12 @@ def _route(dataset, directory, p, action):
 
 
 def _handle(dataset, directory, base, action, p):
+    if action in {"export-bundle", "import-bundle"}:
+        from .bundle import export_bundle, import_bundle
+        bundle_dir = base / p["directory"]
+        if action == "export-bundle":
+            return export_bundle(dataset, directory, p["roots"], bundle_dir)
+        return import_bundle(dataset, directory, bundle_dir)
     if action == "impact":
         from .governance import impact
 
@@ -169,9 +176,8 @@ def _handle(dataset, directory, base, action, p):
     if action == "publish":
         document = p["document"] if "document" in p else json.loads((base / p["file"]).read_bytes())
         quads = ws.jsonld(document)
-        candidates = related(dataset, quads) if p["kind"] == "knowledge" else []
-        result = ws.publish(dataset, quads, p["kind"], preview=p.get("preview", False))
-        return {**result, "reuse_candidates": candidates}
+        return ws.publish(dataset, quads, p["kind"], preview=p.get("preview", False),
+                          review=p.get("review"), decision=p.get("decision"))
     if action == "classify":
         from .reasoning import classify
 

@@ -9,6 +9,7 @@ from pyoxigraph import Literal, NamedNode, Quad, RdfFormat, Store
 from kernal.rdf import NOEMA
 from kernal.route import check_plan, propose
 from kernal.workflow import completed_outputs, run
+from tests.vocabulary_fixtures import BASE, ProtocolCase, document, reviewed_publish
 
 
 def iri(local):
@@ -557,13 +558,14 @@ class RouteTests(unittest.TestCase):
 
     def test_independent_implementation_revisions_select_pin_execute_and_retry(self):
         from kernal import ontology
-        from kernal.graph_workspace import publish, published
+        from kernal.graph_workspace import published
 
         goal = self.goal("n:requires :report")
-        contract = self.load(
-            "contract",
+        component_graph = self.load(
+            "component-revision",
             """
-            :c a n:Component ; n:version "3" ; n:scope :bench ; n:contract :promise ; n:provides :report ;
+            :promise n:scope :bench ; n:statement "Report" ; n:verificationMethod "Compare report" .
+            :c a n:Component ; n:version "3" ; n:scope :bench ; n:claim :promise ; n:provides :report ;
                n:outputPort [n:concept :report ; n:portName "out" ; n:valueType "integer"; n:max 2] .
         """,
         )
@@ -577,7 +579,7 @@ class RouteTests(unittest.TestCase):
                 self.load(
                     f"v{v}",
                     f"""
-                :solver a n:Implementation ; n:implements :c ; n:componentGraph :contract ;
+                :solver a n:Implementation ; n:implements :c ; n:componentGraph :component-revision ;
                         n:version "{v}" ; n:entry :work{v} ; n:requiresCheck :check{v} .
                 :work{v} a n:Bound ; n:source <urn:noema:blob:{ref}> ; n:next :check{v} .
                 :check{v} a n:Check ; n:guardKey "out" ; n:equals {v} ; n:next :done{v} .
@@ -585,14 +587,14 @@ class RouteTests(unittest.TestCase):
             """,
                 )
             )
-        available = [contract, *versions]
+        available = [component_graph, *versions]
         registry = Store()
         ontology.load(registry)
         for g in [goal, *available]:
             quads = list(self.db.quads_for_pattern(None, None, None, g))
             kind = "goal" if g == goal else "knowledge"
-            publication = publish(registry, quads, kind)
-            self.assertEqual(publish(registry, quads, kind), publication)
+            publication = reviewed_publish(registry, quads, kind)
+            self.assertEqual(reviewed_publish(registry, quads, kind)["digest"], publication["digest"])
         self.assertEqual(published(registry, "knowledge"), sorted(g.value for g in available))
         self.db = registry
         _, initial = propose(self.db, goal, available)
@@ -610,10 +612,10 @@ class RouteTests(unittest.TestCase):
                     step["implementation"],
                     step["implementation_graph"],
                 ),
-                tuple(x.value for x in (iri("c"), contract, iri("solver"), release)),
+                tuple(x.value for x in (iri("c"), component_graph, iri("solver"), release)),
             )
             self.assertEqual(
-                set(by_version[str(v)]["graphs"]), {goal.value, contract.value, release.value}
+                set(by_version[str(v)]["graphs"]), {goal.value, component_graph.value, release.value}
             )
             root = NamedNode(ready["plan_graph"])
             self.assertIn(Quad(root, n("semanticBasis"), iri("basis"), root), graph)
@@ -633,10 +635,10 @@ class RouteTests(unittest.TestCase):
         _, missing = propose(self.db, goal, versions)
         self.assertIn("missing_component_revision", {d["reason"] for d in missing["near_matches"]})
 
-    def test_external_implementation_preserves_contract_port_and_required_checks(self):
+    def test_external_implementation_preserves_component_port_and_required_checks(self):
         goal = self.goal("n:requires :report ; n:scope :bench")
-        contract = self.load(
-            "contract",
+        component_graph = self.load(
+            "component-revision",
             """
             :c a n:Component ; n:version "1"; n:scope :bench ; n:provides :report ; n:requiresCheck :ok ;
                 n:outputPort [ n:concept :report ; n:portName "out" ;
@@ -646,7 +648,7 @@ class RouteTests(unittest.TestCase):
         v1 = self.load(
             "v1",
             """
-            :impl a n:Implementation ; n:implements :c ; n:componentGraph :contract ; n:version "1" ;
+            :impl a n:Implementation ; n:implements :c ; n:componentGraph :component-revision ; n:version "1" ;
                   n:entry :ok ; n:scope :other .
             :ok a n:Check ; n:guardKey "valid" ; n:equals true ; n:next :end . :end a n:Final .
         """,
@@ -654,12 +656,12 @@ class RouteTests(unittest.TestCase):
         v2 = self.load(
             "v2",
             """
-            :impl a n:Implementation ; n:implements :c ; n:componentGraph :contract ; n:version "2" ;
+            :impl a n:Implementation ; n:implements :c ; n:componentGraph :component-revision ; n:version "2" ;
                   n:entry :done ; n:scope :bench .
             :done a n:Final .
         """,
         )
-        _, rejected = propose(self.db, goal, [contract, v1, v2])
+        _, rejected = propose(self.db, goal, [component_graph, v1, v2])
         self.assertEqual(rejected["status"], "blocked")
         self.assertTrue(
             {"unreachable_check", "implementation_scope_mismatch"}
@@ -667,7 +669,7 @@ class RouteTests(unittest.TestCase):
         )
         self.db.remove(Quad(iri("impl"), n("scope"), iri("other"), v1))
         self.db.add(Quad(iri("impl"), n("scope"), iri("bench"), v1))
-        graph, ready = check_plan(self.db, goal, [contract, v1, v2], candidate=[call("c", "contract") | {"implementation": iri("impl").value, "implementation_graph": v1.value}])
+        graph, ready = check_plan(self.db, goal, [component_graph, v1, v2], candidate=[call("c", "component-revision") | {"implementation": iri("impl").value, "implementation_graph": v1.value}])
         self.assertEqual(ready["status"], "ready")
         self.db.extend(graph)
         for value, expected in ((1, "completed"), (2, "rejected")):
@@ -681,23 +683,23 @@ class RouteTests(unittest.TestCase):
 
     def test_separate_entry_state_must_be_pinned_by_the_implementation(self):
         goal = self.goal("n:requires :answer ; n:usesGraph :code")
-        contract = self.load("contract", ':c a n:Component ; n:version "3" ; n:provides :answer .')
+        component_graph = self.load("component-revision", ':c a n:Component ; n:version "3" ; n:provides :answer .')
         impl = self.load(
             "implementation",
             """
-            :engine a :LocalSolver ; n:implements :c ; n:componentGraph :contract ;
+            :engine a :LocalSolver ; n:implements :c ; n:componentGraph :component-revision ;
                     n:version "1" ; n:entry :execute .
         """,
         )
         code = self.load("code", ":execute a n:Final .")
-        graphs = [contract, impl, code]
+        graphs = [component_graph, impl, code]
         _, missing = propose(self.db, goal, graphs)
         self.assertEqual(missing["status"], "blocked")
         self.assertIn(
             "invalid_implementation_entry", {d["reason"] for d in missing["near_matches"]}
         )
         self.load("implementation", ":engine n:usesGraph :code .")
-        _, ready = check_plan(self.db, goal, graphs, candidate=[call("c", "contract") | {"implementation": iri("engine").value, "implementation_graph": impl.value}])
+        _, ready = check_plan(self.db, goal, graphs, candidate=[call("c", "component-revision") | {"implementation": iri("engine").value, "implementation_graph": impl.value}])
         self.assertEqual(ready["status"], "ready")
         self.assertEqual(ready["candidates"][0]["steps"][0]["implementation_graph"], impl.value)
 
@@ -749,7 +751,7 @@ class RouteTests(unittest.TestCase):
         for graphs, reader in [([release], load), ([release, assessment], None)]:
             graph, report = propose(self.db, goal, graphs, load_blob=reader, search_budget=1)
             self.assertEqual(report["status"], "unknown")
-            self.assertEqual(report["near_matches"][0]["reason"], "evidence_not_entailed")
+            self.assertIn("evidence_not_entailed", [r["reason"] for r in report["near_matches"]])
             self.assertEqual(report["evidence_decisions"][0]["scope"], iri("wanted").value)
             self.assertFalse(any(q.predicate == n("entry") for q in graph))
             self.assertTrue(any(q.predicate == n("limit") for q in graph))
@@ -778,7 +780,7 @@ class RouteTests(unittest.TestCase):
         second = Quad(iri("g"), n("requiresEvidence"), iri("unproved"), goal)
         self.db.add(second)
         _, mixed = propose(self.db, goal, [release, assessment], load_blob=load)
-        self.assertEqual(mixed["status"], "unknown")
+        self.assertEqual(mixed["status"], "proposed")
         self.assertEqual({d["status"] for d in mixed["evidence_decisions"]}, {"pass", "unknown"})
         self.db.remove(second)
         self.db.add(Quad(iri("c"), n("version"), Literal("2"), release))
@@ -861,9 +863,148 @@ class RouteTests(unittest.TestCase):
         _, ok = check_plan(self.db, goal, [release], candidate=candidate, search_budget=1)
         self.assertEqual(ok["status"], "ready")
         _, partial = check_plan(self.db, goal, [release], candidate=candidate, search_budget=1, optimality=True)
-        self.assertEqual(partial["status"], "unknown")
+        self.assertEqual((partial["status"], partial["optimality_status"]), ("ready", "unknown"))
         _, dup = check_plan(self.db, goal, [release], candidate=candidate*2)
-        self.assertEqual(dup["near_matches"][0]["reason"], "duplicate_call")
+        self.assertEqual(dup["status"], "ready")
+
+    def test_repeated_calls_bind_their_own_keys_and_obey_the_call_limit(self):
+        goal = self.goal("n:available :seed ; n:requires :answer")
+        raw = b"def run(inputs, parameters): return {'out': inputs['in'] + 1}"
+        digest = "sha256:" + sha256(raw).hexdigest()
+        release = self.load("release", f"""
+            :answer rdfs:subClassOf :seed .
+            :step a n:Component ; n:requires :seed ; n:provides :answer ; n:entry :execute ;
+                n:inputPort [ n:concept :seed ; n:portName "in" ] ;
+                n:outputPort [ n:concept :answer ; n:portName "out" ] .
+            :execute a n:Bound ; n:source <urn:noema:blob:{digest}> ; n:next :done .
+            :done a n:Final .
+        """)
+        first = call("step", "release") | {
+            "inputs": {"in": iri("seed").value},
+            "outputs": {"out": iri("intermediate").value},
+        }
+        second = call("step", "release") | {"inputs": {"in": iri("intermediate").value}}
+        plan, checked = check_plan(
+            self.db, goal, [release], candidate=[first, second], max_calls=2
+        )
+        self.assertEqual(checked["status"], "ready", checked)
+        (route,) = checked["candidates"]
+        self.assertEqual(route["calls"], [first, second])
+        self.assertEqual(route["steps"][1]["inputs"][0]["position"], 0)
+        self.assertEqual(route["steps"][1]["inputs"][0]["actual"], iri("answer").value)
+        self.assertEqual(route["outputs"][0]["position"], 1)
+        root = NamedNode(checked["plan_graph"])
+        self.assertIn(Quad(root, n("maxCalls"), Literal(2), root), plan)
+        self.db.extend(plan)
+        execution = run(
+            self.db, root, iri("repeated"),
+            inputs={iri("seed").value: 7}, load_blob={digest: raw}.__getitem__,
+        )
+        self.assertEqual(execution["data"][iri("intermediate").value], 8)
+        self.assertEqual(execution["data"][iri("answer").value], 9)
+
+        for candidate, maximum, reason in (
+            ([first, second], 1, "route_length_exceeded"),
+            ([second, first], 2, "interface_mismatch"),
+            ([first | {"outputs": {"unknown": iri("intermediate").value}}], 2,
+             "unknown_port_binding"),
+        ):
+            with self.subTest(candidate=candidate, maximum=maximum):
+                graph, result = check_plan(
+                    self.db, goal, [release], candidate=candidate, max_calls=maximum
+                )
+                self.assertEqual(result["status"], "blocked", result)
+                self.assertIn(reason, {row["reason"] for row in result["near_matches"]})
+                self.assertFalse(any(q.predicate == n("entry") for q in graph))
+
+    def test_proposal_can_replenish_a_consumed_supply_with_a_repeated_call(self):
+        goal = self.goal("n:requires :answer")
+        revision = self.load("revision", """
+            :supply a n:Component ; n:provides :sample ; n:entry :done ;
+                n:outputPort [ n:concept :sample ; n:portName "sample" ;
+                               n:resource "consumable" ] .
+            :prepare a n:Component ; n:requires :sample ; n:provides :prepared ; n:entry :done .
+            :finish a n:Component ; n:requires :prepared, :sample ;
+                n:provides :answer ; n:entry :done .
+            :done a n:Final .
+        """)
+        _, short = propose(self.db, goal, [revision], max_calls=3)
+        self.assertEqual(short["status"], "blocked", short)
+        _, long = propose(self.db, goal, [revision], max_calls=4)
+        self.assertEqual(long["status"], "proposed", long)
+        (candidate,) = long["candidates"]
+        calls = [call(name, "revision") for name in ("supply", "prepare", "supply", "finish")]
+        self.assertEqual(candidate["calls"], calls)
+        self.assertEqual(candidate["steps"][1]["inputs"][0]["position"], 0)
+        replenished = next(w for w in candidate["steps"][3]["inputs"]
+                           if w["required"] == iri("sample").value)
+        self.assertEqual(replenished["position"], 2)
+        self.assertNotEqual(replenished["material"], candidate["steps"][1]["inputs"][0]["material"])
+        for invalid in (0, -1, True, 1.5):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "max_calls"):
+                propose(self.db, goal, [revision], max_calls=invalid)
+
+    def test_missing_comparison_metric_does_not_block_a_feasible_route(self):
+        goal = self.goal("n:requires :answer ; n:minimize :cost")
+        revision = self.load("revision", """
+            :unknown a n:Component ; n:provides :answer ; n:entry :done .
+            :measured a n:Component ; n:provides :answer ; n:entry :done ; :cost 2 .
+            :expensive a n:Component ; n:provides :answer ; n:entry :done ; :cost 5 .
+            :done a n:Final .
+        """)
+        for name, expected in (("unknown", "unknown"), ("measured", "unknown"),
+                               ("expensive", "dominated")):
+            with self.subTest(name=name):
+                graph, result = check_plan(self.db, goal, [revision], max_calls=1,
+                                           candidate=[call(name, "revision")], optimality=True)
+                self.assertEqual((result["status"], result["optimality_status"]),
+                                 ("ready", expected), result)
+                root = NamedNode(result["plan_graph"])
+                self.assertIn(Quad(root, n("optimalityStatus"), n(expected), root), graph)
+                self.assertTrue(any(q.subject == root and q.predicate == n("entry") for q in graph))
+
+        self.load("goal", ":g n:hardConstraint [ n:metric :cost ; n:max 5 ] .")
+        _, bounded = check_plan(self.db, goal, [revision], max_calls=1,
+                                candidate=[call("unknown", "revision")])
+        self.assertEqual(bounded["status"], "blocked", bounded)
+        only_measured = self.load("measured-only", """
+            :one a n:Component ; n:provides :answer ; n:entry :done ; :cost 2 .
+            :done a n:Final .
+        """)
+        _, proven = check_plan(self.db, goal, [only_measured], max_calls=1,
+                               candidate=[call("one", "measured-only")], optimality=True)
+        self.assertEqual((proven["status"], proven["optimality_status"]),
+                         ("ready", "non_dominated"), proven)
+
+    def test_default_key_search_does_not_prove_optimality_when_aliases_preserve_supply(self):
+        goal = self.goal("n:requires :answer ; n:minimize :cost")
+        revision = self.load("revision", """
+            :cost n:aggregate n:sum .
+            :direct a n:Component ; n:provides :answer ; n:entry :done ; :cost 5 .
+            :point a n:Component ; n:provides :temperature ; n:entry :done ; :cost 1 ;
+                n:outputPort [ n:concept :temperature ; n:role "point" ; n:portName "value" ] .
+            :delta a n:Component ; n:provides :temperature ; n:entry :done ; :cost 1 ;
+                n:outputPort [ n:concept :temperature ; n:role "difference" ; n:portName "value" ] .
+            :combine a n:Component ; n:requires :temperature ; n:provides :answer ;
+                n:entry :done ; :cost 1 ;
+                n:inputPort [ n:concept :temperature ; n:role "point" ; n:portName "p" ],
+                            [ n:concept :temperature ; n:role "difference" ; n:portName "d" ] .
+            :done a n:Final .
+        """)
+        _, result = check_plan(
+            self.db, goal, [revision], candidate=[call("direct", "revision")],
+            max_calls=3, optimality=True,
+        )
+        self.assertEqual((result["status"], result["optimality_status"]), ("ready", "unknown"))
+        self.assertIn("incomplete_data_key_search", {row["reason"] for row in result["near_matches"]})
+
+        _, aliased = check_plan(self.db, goal, [revision], max_calls=3, candidate=[
+            call("point", "revision") | {"outputs": {"value": iri("p").value}},
+            call("delta", "revision"),
+            call("combine", "revision"),
+        ])
+        self.assertEqual(aliased["status"], "ready", aliased)
+        self.assertEqual(aliased["candidates"][0]["metrics"], {iri("cost").value: "3"})
 
     def test_check_in_another_nested_revision_is_unreachable(self):
         goal = self.goal("n:requires :answer ; n:requiresCheck :gate")
@@ -901,6 +1042,55 @@ class RouteTests(unittest.TestCase):
             run(self.db, result["plan_graph"], iri("run"), inputs={iri("x").value: 1})["status"],
             "completed",
         )
+
+
+class StageAliasTests(ProtocolCase):
+    def test_stage_uses_predecessor_key_with_its_original_concept(self):
+        raw = f"def run(inputs, parameters): return {{'{BASE}Concrete': 4, 'verified': True}}".encode()
+        source = self.upload("stage.py", raw)
+        revision = BASE + "producer/v1"
+        self.publish(document(revision, f"""
+            :producer a n:Component ; n:version "1" ; n:scope :bench ; n:claim :claim ;
+                n:provides :Concrete ; n:entry :produce ; n:requiresCheck :verify .
+            :claim n:scope :bench ; n:statement "Produces a reading" ;
+                n:verificationMethod "Check fixture" .
+            :produce a n:Bound ; n:source <urn:noema:blob:{source}> ; n:next :verify .
+            :verify a n:Check ; n:guardKey "verified" ; n:equals true ; n:next :end .
+            :end a n:Final .
+        """))
+        root_goal = self.goal("n:requires :Concrete", name="root")
+        key = BASE + "reading-key"
+        first = self.result("check-plan", goal=root_goal, candidate=[{
+            "component": BASE + "producer", "graph": revision, "outputs": {BASE + "Concrete": key},
+        }])
+        self.assertEqual(first["status"], "ready", first)
+        previous = BASE + "previous"
+        result = self.result("run", plan=first["plan_graph"], execution=previous)
+        self.assertEqual((result["accepted"], result["data"][key]), (True, 4), result)
+
+        terms = BASE + "reading-types/v1"
+        self.publish(document(terms, ":Concrete rdfs:subClassOf :Reading ."))
+        next_goal = self.goal("n:requires :Reading", name="successor")
+        proposal = self.result("propose", goal=next_goal, previous_execution=previous)
+        self.assertEqual(proposal["status"], "proposed", proposal)
+        (candidate,) = proposal["candidates"]
+        self.assertEqual(candidate["calls"], [])
+        successor = self.result(
+            "check-plan", goal=next_goal, candidate=candidate["calls"], previous_execution=previous
+        )
+        self.assertEqual(successor["status"], "ready", successor)
+        plan = successor["plan_graph"]
+        self.assertTrue(self.ask(plan, """
+            ?p n:stageInput [ n:dataKey :reading-key ; n:actualConcept :Concrete ] ;
+                n:resultBinding [
+                    n:concept :Reading ; n:dataKey :reading-key ; n:actualConcept :Concrete
+                ] .
+        """))
+        self.assertEqual(successor["candidates"][0]["outputs"][0]["path"][0][-1], terms)
+        blocked = self.request("run", plan=plan, execution=BASE + "override", inputs={key: 9})
+        self.assertIn("Cannot override inherited", blocked["error"]["message"], blocked)
+        handed_off = self.result("run", plan=plan, execution=BASE + "successor-run")
+        self.assertEqual((handed_off["status"], handed_off["data"][key]), ("completed", 4))
 
 
 if __name__ == "__main__":

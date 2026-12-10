@@ -19,13 +19,15 @@ ROUTE_SCOPE = {
     "knowledge_graphs": STRINGS,
     "ontology_graphs": STRINGS,
     "search_budget": POSITIVE,
+    "max_calls": POSITIVE,
     "root_goal": STRING,
     "previous_execution": STRING,
 }
 CALL = {
     "type": "object",
     "properties": {
-        key: STRING for key in ("component", "graph", "implementation", "implementation_graph")
+        **{key: STRING for key in ("component", "graph", "implementation", "implementation_graph")},
+        **{key: {"type": "object", "additionalProperties": STRING} for key in ("inputs", "outputs")},
     },
     "required": ["component", "graph"],
     "dependentRequired": {
@@ -35,6 +37,9 @@ CALL = {
     "additionalProperties": False,
 }
 ACTIONS = {
+    "export-bundle": ("Copy pinned roots, dependencies and materials to a local directory.",
+                      {"roots": {**STRINGS, "minItems": 1}, "directory": STRING}, ["roots", "directory"]),
+    "import-bundle": ("Verify and register a complete local bundle.", {"directory": STRING}, ["directory"]),
     "disposition": (
         "Record the availability of a fixed publication revision.",
         {
@@ -52,7 +57,7 @@ ACTIONS = {
     ),
     "publish": (
         "Publish an immutable local JSON-LD named graph.",
-        {"file": STRING, "document": DOCUMENT, "kind": KIND, "preview": {"type": "boolean"}},
+        {"file": STRING, "document": DOCUMENT, "kind": KIND, "preview": {"type": "boolean"}, "review": STRING, "decision": OBJECT},
         ["kind"],
     ),
     "discover": (

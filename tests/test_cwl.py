@@ -188,7 +188,7 @@ class CwlTests(unittest.TestCase):
                     self.run_cwl(db)
                 self.assertFalse(objects(db, EXEC, N + "actionAttempt"))
 
-    def test_detached_python_and_cwl_implementations_share_one_contract(self):
+    def test_detached_python_and_cwl_implementations_share_one_component(self):
         python_source = b"def run(inputs, parameters): return {'result': inputs['value'] * 2}"
         cwl_source = b"""cwlVersion: v1.2
 class: ExpressionTool
@@ -210,7 +210,7 @@ expression: "${ return {result: inputs.value * 2}; }"
                 :output n:concept :report ; n:portName "requested" ; n:valueType "integer" ;
                     n:min 0 ; n:max 10 .
             """,
-            "urn:test:contract": """
+            "urn:test:component-release": """
                 :component a n:Component ; n:version "1" ; n:effect "write" ;
                     n:requires :seed ; n:provides :report ; n:requiresCheck :checked ;
                     n:inputPort :componentInput ; n:outputPort :componentOutput .
@@ -223,13 +223,13 @@ expression: "${ return {result: inputs.value * 2}; }"
             """,
             "urn:test:python": f"""
                 :python a n:Implementation ; n:implements :component ;
-                    n:componentGraph <urn:test:contract> ; n:version "python-1" ;
+                    n:componentGraph <urn:test:component-release> ; n:version "python-1" ;
                     n:entry :pythonRun .
                 :pythonRun a n:Bound ; n:source <{BLOB + python_ref}> ; n:next :checked .
             """,
             "urn:test:cwl": f"""
                 :cwl a n:Implementation ; n:implements :component ;
-                    n:componentGraph <urn:test:contract> ; n:version "cwl-1" ;
+                    n:componentGraph <urn:test:component-release> ; n:version "cwl-1" ;
                     n:entry :cwlRun .
                 :cwlRun a n:Bound ; n:runtime n:CWL12 ; n:source <{BLOB + cwl_ref}> ;
                     n:next :checked .
@@ -237,7 +237,7 @@ expression: "${ return {result: inputs.value * 2}; }"
         }
         for graph, document in documents.items():
             db.load(
-                input=f"@prefix n: <{N}> . @prefix : <urn:contract:> . " + document,
+                input=f"@prefix n: <{N}> . @prefix : <urn:cwl:> . " + document,
                 format=RdfFormat.TURTLE,
                 to_graph=NamedNode(graph),
             )
@@ -249,12 +249,12 @@ expression: "${ return {result: inputs.value * 2}; }"
             graph, plan = route.check_plan(
                 db,
                 "urn:test:goal",
-                ["urn:test:contract", "urn:test:python", "urn:test:cwl"],
+                ["urn:test:component-release", "urn:test:python", "urn:test:cwl"],
                 candidate=[
                     {
-                        "component": "urn:contract:component",
-                        "graph": "urn:test:contract",
-                        "implementation": "urn:contract:" + language,
+                        "component": "urn:cwl:component",
+                        "graph": "urn:test:component-release",
+                        "implementation": "urn:cwl:" + language,
                         "implementation_graph": implementation_graph,
                     }
                 ],
@@ -267,7 +267,7 @@ expression: "${ return {result: inputs.value * 2}; }"
                 pinned,
                 {
                     NamedNode(g)
-                    for g in ("urn:test:goal", "urn:test:contract", implementation_graph)
+                    for g in ("urn:test:goal", "urn:test:component-release", implementation_graph)
                 },
             )
             self.assertEqual(
@@ -276,22 +276,22 @@ expression: "${ return {result: inputs.value * 2}; }"
             options = {"load_blob": self.blobs.__getitem__, "save_blob": self.save}
             with patch("requests.sessions.Session.request", side_effect=AssertionError("network")):
                 result = workflow.run(
-                    db, plan["plan_graph"], execution, inputs={"urn:contract:seed": 3}, **options
+                    db, plan["plan_graph"], execution, inputs={"urn:cwl:seed": 3}, **options
                 )
             self.assertEqual(
                 (result["status"], result["accepted"], result["actions_used"]),
                 ("completed", True, 1),
             )
-            self.assertEqual(result["data"], {"urn:contract:seed": 3, "urn:contract:report": 6})
+            self.assertEqual(result["data"], {"urn:cwl:seed": 3, "urn:cwl:report": 6})
             snapshot = workflow.completed_outputs(db, execution, plan["plan_graph"])
-            self.assertEqual(set(snapshot), {"urn:contract:report"})
-            delivery = snapshot["urn:contract:report"]
+            self.assertEqual(set(snapshot), {"urn:cwl:report"})
+            delivery = snapshot["urn:cwl:report"]
             self.assertEqual(
                 (delivery["value"], delivery["data_key"], delivery["required_concept"]),
-                (6, "urn:contract:report", "urn:contract:report"),
+                (6, "urn:cwl:report", "urn:cwl:report"),
             )
             self.assertEqual(
-                delivery["source_port"].node, NamedNode("urn:contract:componentOutput")
+                delivery["source_port"].node, NamedNode("urn:cwl:componentOutput")
             )
             snapshots.append(snapshot)
             (attempt,) = objects(db, execution, N + "actionAttempt", execution)
@@ -318,7 +318,7 @@ expression: "${ return {result: inputs.value * 2}; }"
                 db,
                 plan["plan_graph"],
                 execution + "-invalid",
-                inputs={"urn:contract:seed": 0},
+                inputs={"urn:cwl:seed": 0},
                 load_blob=self.blobs.__getitem__,
                 save_blob=self.save,
             )

@@ -46,7 +46,7 @@ class CaseFixture:
             :reference a n:Material ; n:source <{BLOB + self.reference_ref}> ;
                 n:mediaType "application/json" .
             :goal n:scope :scope ; n:outputPort :out ; n:acceptance :claim .
-            :claim n:checker :criterion ; n:minGrade 2 ; n:evidenceKind "test" .
+            :claim n:statement "Double the input" ; n:verificationMethod "Compare with the independent reference" ; n:scope :scope ; n:checker :criterion ; n:minGrade 2 ; n:evidenceKind "test" .
             :criterion n:source <{BLOB + claim_ref}> ; n:function "check" .
             :checker n:source <{BLOB + checker_ref}> ; n:function "compare" .
         """)
@@ -371,14 +371,14 @@ class RuntimeValueTests(CaseFixture, unittest.TestCase):
     def test_imported_goal_input_checked_before_call_and_rejection_replays(self):
         self.turtle(
             ":component n:requires :number ; n:provides :result . "
-            ':inputContract n:concept :number ; n:portName "sample" ; '
+            ':inputPort n:concept :number ; n:portName "sample" ; '
             'n:field [ n:pointer "/items/0/a~1b~0c" ; n:valueType "number" ; n:min 1 ; n:max 2 ] .'
         )
         self.replace("out", "concept", ex("result"))
         self.source("target", b'def run(values, p): return {"y": values["x"]["items"][0]["a/b~c"]}')
         goal = self.load_goal(
             ":goal a n:Goal ; n:usesGraph :revision ; n:available :number ; "
-            "n:availablePort :inputContract ; n:requires :result ."
+            "n:availablePort :inputPort ; n:requires :result ."
         )
         ready = self.ready(goal)
         invalid = (

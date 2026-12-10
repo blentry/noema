@@ -1,6 +1,7 @@
 """Fixed case scopes bind versions, exact ranges and the independent attestation."""
 
 import unittest
+from tests.vocabulary_fixtures import reviewed_publish
 from pyoxigraph import Literal
 
 from tests.test_graph_assessment import CaseFixture, ex
@@ -165,16 +166,16 @@ class CoverageCertificateTests(CaseFixture, unittest.TestCase):
         import tempfile
         from pathlib import Path
         from kernal.api import _handle
-        from kernal.graph_workspace import publish, write_blob
+        from kernal.graph_workspace import write_blob
         from kernal.ontology import load
         from kernal.scope_evidence import Facts, iri
 
         self.affine()
-        self.turtle(":component n:scope :scope ; n:contract :promise .")
+        self.turtle(":component n:scope :scope ; n:claim :claim .")
         release = list(self.db.quads_for_pattern(None, None, None, self.graph))
         self.db.remove_graph(self.graph)
         load(self.db)
-        publish(self.db, release, "knowledge")
+        reviewed_publish(self.db, release, "knowledge")
         with tempfile.TemporaryDirectory() as path:
             for raw in self.blobs.values():
                 write_blob(path, raw)
@@ -410,7 +411,7 @@ class CoverageCertificateTests(CaseFixture, unittest.TestCase):
         self.affine()
         result = self.result()
         graph = NamedNode(result["assessment_graph"])
-        for limit, status in [(10, "ready"), (11, "unknown")]:
+        for limit, status in [(10, "ready"), (11, "ready")]:
             self.requirement(
                 "narrow",
                 extra=":g a n:Goal ; n:requires :token ; n:available :token ; "

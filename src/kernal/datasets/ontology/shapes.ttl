@@ -6,11 +6,16 @@ n:ComponentShape a sh:NodeShape ;
     sh:targetClass n:Component ; sh:nodeKind sh:IRI ;
     sh:property [ sh:path n:version ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ; sh:minLength 1 ] ;
     sh:property [ sh:path n:scope ; sh:minCount 1 ; sh:nodeKind sh:IRI ] ;
-    sh:property [ sh:path n:contract ; sh:minCount 1 ; sh:nodeKind sh:IRI ] ;
+    sh:property [ sh:path n:claim ; sh:minCount 1 ; sh:nodeKind sh:IRI ; sh:node n:ContributionClaimShape ] ;
     sh:property [ sh:path n:requires ; sh:nodeKind sh:IRI ] ;
     sh:property [ sh:path n:provides ; sh:nodeKind sh:IRI ] ;
     sh:property [ sh:path n:entry ; sh:nodeKind sh:IRI ] ;
     sh:property [ sh:path n:evidence ; sh:nodeKind sh:IRI ] .
+
+n:ContributionClaimShape a sh:NodeShape ;
+    sh:property [ sh:path n:scope ; sh:minCount 1 ; sh:nodeKind sh:IRI ] ;
+    sh:property [ sh:path n:statement ; sh:minCount 1 ; sh:datatype xsd:string ; sh:minLength 1 ] ;
+    sh:property [ sh:path n:verificationMethod ; sh:minCount 1 ; sh:datatype xsd:string ; sh:minLength 1 ] .
 
 n:GoalShape a sh:NodeShape ;
     sh:targetClass n:Goal ; sh:nodeKind sh:IRI ;
@@ -35,3 +40,9 @@ n:ImplementationShape a sh:NodeShape ;
     sh:property [ sh:path n:componentGraph ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] ;
     sh:property [ sh:path n:version ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ; sh:minLength 1 ] ;
     sh:property [ sh:path n:entry ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] .
+
+n:CoverageShape a sh:NodeShape ;
+    sh:targetObjectsOf n:coverage ;
+    sh:property [ sh:path n:component ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] ;
+    sh:property [ sh:path n:componentGraph ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] ;
+    sh:property [ sh:path n:claim ; sh:minCount 1 ; sh:nodeKind sh:IRI ] .

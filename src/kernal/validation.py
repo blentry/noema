@@ -7,7 +7,7 @@ from pyshacl.graph_abstraction import OxigraphDataGraph
 from .rdf import NOEMA, RDFS, RDF_TYPE
 from .knowledge import Facts, Types
 
-SHAPES_GRAPH = NamedNode("urn:noema:shapes:1.0.0")
+SHAPES_GRAPH = NamedNode("urn:noema:shapes:2.0.0")
 SUBCLASS = NamedNode(RDFS + "subClassOf")
 EQUIVALENT = NamedNode("http://www.w3.org/2002/07/owl#equivalentClass")
 

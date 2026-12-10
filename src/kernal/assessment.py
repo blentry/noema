@@ -178,7 +178,7 @@ def _interface(case):
             raise ValueError(f"Ambiguous port definition for {node}")
         return knowledge.read_port(origins[0], node)
 
-    required = case.contract.indexed(case.component, "inputPort", "portName")
+    required = case.declaration.indexed(case.component, "inputPort", "portName")
     if required.keys() != case.materials.keys():
         return "Fixed inputs and required ports differ"
     bindings = {}
@@ -265,10 +265,10 @@ class Case:
                 call[key] = value.value
         self.call = selected_call.resolve(self.graphs, selected_call.call_spec(call), self.types)
         self.component_graph = self.call.graph
-        self.contract = Facts(db, [self.component_graph])
+        self.declaration = Facts(db, [self.component_graph])
         self.implementation = self.call.implementation or self.component
         self.implementation_graph = self.call.implementation_graph or self.component_graph
-        self.version = self.contract.one(self.component, "version")
+        self.version = self.declaration.one(self.component, "version")
         self.implementation_version = Literal(self.call.implementation_version or self.version.value)
         requested_version = declaration.one(case, "implementationVersion", True)
         if requested_version not in (None, self.implementation_version):
@@ -307,7 +307,7 @@ class Case:
             self.materials[key] = m
         self.raw = {k: _read(f, m, load) for k, m in self.materials.items()}
         _read(f, self.oracle, load)
-        self.outputs = self.contract.indexed(self.component, "outputPort", "portName")
+        self.outputs = self.declaration.indexed(self.component, "outputPort", "portName")
         requested = f.indexed(self.goal, "outputPort", "portName")
         if not requested.keys() <= self.outputs.keys():
             raise ValueError("Goal requests an undeclared component output")

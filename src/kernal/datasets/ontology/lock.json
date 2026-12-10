@@ -1,23 +1,23 @@
 {
-  "noema_core_version": "1.1.0",
+  "noema_core_version": "2.0.0",
   "noema_modules": [
     {
       "id": "noema-core",
-      "version": "1.1.0",
+      "version": "2.0.0",
       "file": "noema-core.ttl",
       "format": "turtle",
-      "graph": "urn:noema:ontology:noema-core:1.1.0",
-      "sha256": "20ef2657a0a6fc4092dbfe49e593f5849f201bedbce1ab82da3d3e8541efd2ab",
+      "graph": "urn:noema:ontology:noema-core:2.0.0",
+      "sha256": "98c7371cb6393201ab828b06d0bad6e3273006191b703cabf346b63610949c7c",
       "source": "Noema project ontology",
       "role": "base"
     },
     {
       "id": "noema-shapes",
-      "version": "1.0.0",
+      "version": "2.0.0",
       "file": "shapes.ttl",
       "format": "turtle",
-      "graph": "urn:noema:shapes:1.0.0",
-      "sha256": "db89efc75e5002d20523b401bbf900830581ac5baa28580a38f62539d68b436e",
+      "graph": "urn:noema:shapes:2.0.0",
+      "sha256": "f29f92dbd8cee75b7d786485569984cdb7827dd78dd22f32a6f0dab15caface5",
       "source": "Noema project shapes",
       "role": "validation"
     },

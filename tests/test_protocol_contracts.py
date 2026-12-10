@@ -16,6 +16,8 @@ from kernal.contracts import ACTIONS, tool_schema
 
 
 VALID = {
+    "export-bundle": {"roots": ["urn:test:root"], "directory": "bundle"},
+    "import-bundle": {"directory": "bundle"},
     "impact": {"graph": "urn:test:version"},
     "disposition": {
         "graph": "urn:test:version",

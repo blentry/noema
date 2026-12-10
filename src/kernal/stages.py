@@ -82,7 +82,16 @@ def inputs(store, plan, supplied, *, read, inactive):
     if previous is None:
         return supplied
     root = _iri_field(store, plan, "rootGoalGraph", plan)
-    _, outputs = context(store, None, root.value, previous.value, read=read, inactive=inactive)
+    stage, outputs = context(store, None, root.value, previous.value, read=read, inactive=inactive)
+    previous_plan = _iri_field(store, plan, "previousStagePlan", plan, False)
+    if previous_plan is not None and previous_plan.value != stage["previous_stage_plan"]:
+        raise ValueError("The preceding execution belongs to a different stage plan")
+    for quad in store.quads_for_pattern(plan, n("stageInput"), None, plan):
+        binding = quad.object
+        key = _iri_field(store, binding, "dataKey", plan).value
+        concept = _iri_field(store, binding, "actualConcept", plan, False)
+        if key not in outputs or outputs[key]["actual_concept"] != (concept.value if concept else key):
+            raise ValueError(f"Inherited data key or concept differs from the checked plan: {key}")
     supplied = supplied or {}
     if duplicates := supplied.keys() & outputs.keys():
         raise ValueError(f"Cannot override inherited stage deliveries: {sorted(duplicates)}")

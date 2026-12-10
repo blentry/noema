@@ -81,7 +81,7 @@ class ReasoningTests(unittest.TestCase):
                 "urn:noema:ontology:bfo:2020",
                 "urn:noema:ontology:iao:2022-11-07",
                 "urn:noema:ontology:prov-o:2013-04-30",
-                "urn:noema:ontology:noema-core:1.1.0",
+                "urn:noema:ontology:noema-core:2.0.0",
             },
         )
 

@@ -34,12 +34,30 @@ def component(name, *, provides=":Report", properties="", states=None, version="
     root = f":{name}"
     entry = f":{name}-entry-{version}"
     facts = f"""{root} a n:Component ; n:version "{version}" ; n:entry {entry} ;
-        n:scope :bench ; n:contract {root}-contract ; n:provides {provides} .
+        n:scope :bench ; n:claim {root}-claim ; n:provides {provides} .
+        {root}-claim n:scope :bench ; n:statement "Deliver the specified output for {name}" ;
+            n:verificationMethod "Compare fixture outputs" .
     """
     return document(
         BASE + name + "/v" + version,
         facts + properties + (states if states is not None else f"{entry} a n:Final ."),
     )
+
+
+DECISION = {
+    "author": "urn:test:fixture-author",
+    "choice": "create",
+    "reason": "Exercise the specified contribution",
+    "boundary": "Synthetic test inputs",
+    "evidence_limits": "Fixture only",
+}
+
+
+def reviewed_publish(db, quads, kind):
+    from kernal.graph_workspace import publish
+
+    preview = publish(db, quads, kind, preview=True)
+    return publish(db, quads, kind, review=preview.get("review"), decision=DECISION)
 
 
 class ProtocolCase(unittest.TestCase):
@@ -66,7 +84,15 @@ class ProtocolCase(unittest.TestCase):
         return self.result("check-plan", goal=goal, candidate=candidate["calls"], **parameters)
 
     def publish(self, doc, kind="knowledge", **options):
-        return self.result("publish", document=doc, kind=kind, **options)
+        return self.publish_input(kind=kind, document=doc, **options)
+
+    def publish_input(self, *, kind, **options):
+        if kind == "knowledge" and not options.get("preview") and "review" not in options:
+            preview = self.result("publish", kind=kind, **{**options, "preview": True})
+            if preview.get("review"):
+                options["review"] = preview["review"]
+                options.setdefault("decision", DECISION)
+        return self.result("publish", kind=kind, **options)
 
     def goal(self, properties="n:requires :Report", *, name="goal"):
         return self.publish(
