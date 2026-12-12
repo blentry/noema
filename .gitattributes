@@ -1,0 +1,2 @@
+# The ontology lock verifies the bytes of the bundled releases.
+src/noema/datasets/** -text

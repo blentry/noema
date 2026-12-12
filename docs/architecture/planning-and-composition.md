@@ -8,7 +8,7 @@ Noema 将搜索候选路线和核查选定路线分成两步。`propose` 从已�
 
 提案阶段的语义分类覆盖目标、请求提供的知识候选、模型和领域本体。这样搜索可以检查候选使用的类型公理。某个候选图中的矛盾公理会使本次提案返回 `inconsistent`。计划核查会按实际选定调用收窄范围。
 
-请求中的 `max_calls` 是单条候选路线最多包含几次顶层调用，同一修订调用两次就占两个名额。`search_budget` 是本次搜索能做多少探索和比较，默认 10000。两者均为正整数；省略 `max_calls` 时，内核从候选数量和提交的路线长度确定界限，并在结果中返回本次采用的值。预算耗尽时看 `status: "unknown"`、`near_matches`、`explored` 和已经找到的候选。作者可以拿一条完整候选单独核查。[路线搜索](../../src/kernal/route.py)
+请求中的 `max_calls` 是单条候选路线最多包含几次顶层调用，同一修订调用两次就占两个名额。`search_budget` 是本次搜索能做多少探索和比较，默认 10000。两者均为正整数；省略 `max_calls` 时，内核从候选数量和提交的路线长度确定界限，并在结果中返回本次采用的值。预算耗尽时看 `status: "unknown"`、`near_matches`、`explored` 和已经找到的候选。作者可以拿一条完整候选单独核查。[路线搜索](../../src/noema/route.py)
 
 ## 哪条路可行，哪条路更好
 
@@ -36,4 +36,4 @@ Noema 将搜索候选路线和核查选定路线分成两步。`propose` 从已�
 
 默认本体语义包括 BFO、IAO、PROV-O 和 Noema Core。领域本体、IOF 工程词汇、QUDT、UCUM 等按需显式选择，或通过固定的 `owl:imports` 进入范围。缺失或含糊的导入会进入分类结果。SHACL 在发布阶段检查图结构，OWL 分类处理选定的公理范围。
 
-范围构造见[实现](../../src/kernal/planning_scope.py)，领域本体的版本和导入见[本体与互操作](ontology-and-interoperability.md)。
+范围构造见[实现](../../src/noema/planning_scope.py)，领域本体的版本和导入见[本体与互操作](ontology-and-interoperability.md)。

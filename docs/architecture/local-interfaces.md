@@ -1,113 +1,18 @@
-# 本机接口：CLI 与 MCP
+# 本机 MCP 接口
 
-CLI 名称是 `kernal`。格式为 `kernal --workspace 目录 动作 --input 请求文件`。省略 `--input` 时从标准输入读取 JSON。请求文件内的相对路径以该文件所在目录为基准，标准输入内的相对路径以当前目录为基准。MCP 以 `kernal-mcp --workspace 目录` 启动，工具名与命令相同，参数进入同一分派器。[CLI](../../src/kernal/cli.py) · [MCP](../../src/kernal/mcp_server.py) · [请求格式](../../src/kernal/contracts.py)
+从工程目录打开 Codex 并说“用 Noema，帮我看看这套装置为什么抖”。首次注册见[使用说明](../../README.md)。MCP 服务在握手时提供工作指引，工具清单提供各自的请求格式。
 
-## 从空工作区读取一份质量参考文件
+Codex 将本次会话的工程目录作为绝对路径 `project_root` 传入每次调用。先调用 `open-project` 读取或建立 `.noema/project.json` 并找到 `.noema/tasks/`。每项任务一个 Markdown 文件，由 Codex 读写。记下原话、相对工程的材料位置、判据的来源、临时假设、待决定的问题与正式图和执行标识。用工程身份和任务标识构造目标及执行 IRI，以便在共享库中区分各项目。用户要求的报告等产物按约定写回工程目录。
 
-实验报告需要引用一份以克计的参考值，并能交代数字来自哪个文件。在仓库根目录完成 `uv sync --locked`、备好 Java 17 后，将整个代码块交给 Bash。它调用本机 CLI，在新的临时目录中生成材料、组件和目标三份 JSON-LD，并保留源工作区、离线包和收件工作区供检查。
-
-```bash
-.venv/bin/python - <<'PY'
-import base64
-import json
-from pathlib import Path
-import subprocess
-import tempfile
-
-cli = Path(".venv/bin/kernal").resolve()
-work = Path(tempfile.mkdtemp(prefix="noema-reference-"))
-print(f"示例目录 {work}", flush=True)
-
-def call(action, *, workspace="source", **request):
-    proc = subprocess.run([str(cli), "--workspace", workspace, action],
-                          cwd=work, input=json.dumps(request), text=True, capture_output=True)
-    if proc.returncode:
-        raise RuntimeError(f"{action}: {proc.stdout} {proc.stderr}")
-    return json.loads(proc.stdout)["result"]
-
-def ref(iri):
-    return {"@id": iri}
-
-def document(filename, graph, rows):
-    body = {"@context": {"n": "https://w3id.org/noema/", "lab": "urn:lab:"},
-            "@id": graph, "@graph": rows}
-    (work / filename).write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
-
-output = "urn:lab:MassReferenceRecord"
-(work / "reference-g.json").write_bytes(b"100")
-blob = call("blob", file="reference-g.json")["ref"]
-source = ref("urn:noema:blob:" + blob)
-document("material.jsonld", "lab:material:v1", [
-    {"@id": "lab:reference", "@type": "n:MaterialRecord", "n:source": source}
-])
-document("reader.jsonld", "lab:reader:v1", [
-    {"@id": "lab:reader", "@type": "n:Component", "n:version": "1",
-     "n:scope": ref("lab:bench"), "n:claim": ref("lab:file-value"),
-     "n:usesGraph": ref("lab:material:v1"), "n:provides": ref(output),
-     "n:outputPort": ref("lab:grams"), "n:entry": ref("lab:read"),
-     "n:requiresCheck": ref("lab:check")},
-    {"@id": "lab:file-value", "@type": "n:Claim", "n:scope": ref("lab:bench"),
-     "n:statement": "该参考文件记录 100 g", "n:verificationMethod": "将读出的克数与约定值 100 比较"},
-    {"@id": "lab:grams", "@type": "n:Port", "n:portName": "grams",
-     "n:concept": ref(output), "n:unitCode": "g"},
-    {"@id": "lab:read", "@type": "n:Data", "n:source": source,
-     "n:mediaType": "application/json", "n:resultKey": "grams", "n:next": ref("lab:check")},
-    {"@id": "lab:check", "@type": "n:Check", "n:guardKey": "grams", "n:equals": 100,
-     "n:evidence": ref("lab:reference"), "n:next": ref("lab:end")},
-    {"@id": "lab:end", "@type": "n:Final"}
-])
-document("goal.jsonld", "lab:goal:v1", [
-    {"@id": "lab:goal", "@type": "n:Goal", "n:requires": ref(output),
-     "n:requiresCheck": ref("lab:check")}
-])
-
-call("publish", kind="knowledge", file="material.jsonld")
-assert call("discover", output=output)["candidates"] == []
-draft = {"kind": "knowledge", "file": "reader.jsonld"}
-preview = call("publish", **draft, preview=True)
-assert preview["status"] == "preview" and preview["reuse_candidates"] == []
-decision = {"author": "urn:lab:author", "choice": "create",
-            "reason": "工作区尚无可交付该参考记录的组件，报告需要能复查文件来源",
-            "boundary": "固定 JSON 文件中的克数", "evidence_limits": "未测量秤的实物准确度"}
-published = call("publish", **draft, review=preview["review"], decision=decision)
-assert published["graph"] == "urn:lab:reader:v1" and not published.get("preview")
-goal = call("publish", kind="goal", file="goal.jsonld")["graph"]
-assert [c["graph"] for c in call("discover", output=output)["candidates"]] == [published["graph"]]
-
-scope = {"goal": goal, "max_calls": 1}
-proposal = call("propose", **scope)
-assert proposal["status"] == "proposed", proposal
-candidate, = proposal["candidates"]
-plan = call("check-plan", **scope, candidate=candidate["calls"])
-assert (plan["status"], plan["feasibility"]) == ("ready", "feasible"), plan
-execution = "urn:lab:run:001"
-run = call("run", plan=plan["plan_graph"], execution=execution)
-assert (run["status"], run["accepted"], run["data"][output]) == ("completed", True, 100), run
-
-call("export-bundle", roots=[execution], directory="delivery")
-call("import-bundle", workspace="recipient", directory="delivery")
-receipt = call("inspect", workspace="recipient", graph=execution)["document"]
-n = "https://w3id.org/noema/"
-rows = {row["@id"]: row for row in receipt[0]["@graph"]}
-assert rows[execution][n + "judgment"] == [ref(run["judgment"])]
-evidence, = rows[run["judgment"]][n + "evidence"]
-check = rows[evidence["@id"]]
-assert check[n + "outcome"] == [{"@value": "pass"}]
-assert ref("urn:lab:reference") in check["http://www.w3.org/ns/prov#used"]
-copied = call("blob", workspace="recipient", ref=blob)
-assert base64.b64decode(copied["data_base64"]) == b"100"
-print(proposal["status"], plan["status"], run["status"], run["accepted"], run["data"][output])
-PY
-```
-
-末行应为 `proposed ready completed True 100`。这里的肯定判断只覆盖“读出的数值等于 100”。收件工作区可以通过执行图追到判断和检查证据，也可以按摘要取回写着 `100` 的原始字节。若要判断某台秤是否准确，还需要校准和独立测量证据。
+MCP 请求中的 `file` 和 `directory` 使用绝对路径。服务的 `--workspace` 选择工作区，`--library` 选择组件文件库。工具响应中的 `library_files` 使用相对于所选文件库根目录的路径。[默认路径与文件库格式](file-library.md)
 
 ## 动作速查
 
 | 动作 | 请求中的关键字段 | 返回什么 |
 | --- | --- | --- |
+| `open-project` | 当前工程的绝对目录 `project_root` | 稳定的 `project_id`、任务笔记目录 `tasks_dir` 及文件名列表 `tasks`。 |
 | `blob` | `file` 或 `ref` | 写入返回摘要，读回返回 Base64 字节。 |
-| `publish` | `kind` 取 `knowledge`、`goal`、`ontology` 或 `model`，`document` 与 `file` 二选一。含组件的知识图先用 `preview` 获取比较摘要，正式提交带 `review` 和 `decision`。 | 图 IRI、摘要、用途；组件预览还给出复用候选和比较摘要。 |
+| `publish` | `kind` 取 `knowledge`、`goal`、`ontology` 或 `model`，`document` 与 `file` 二选一。含组件的知识图先用 `preview` 获取比较摘要，正式提交带 `review` 和 `decision`。 | 图 IRI、摘要、用途；组件预览还给出复用候选和比较摘要。组件预览及正式发布都返回文件列表 `library_files`。 |
 | `export-bundle` | `roots` 和目标 `directory` | 带清单的离线知识目录。 |
 | `import-bundle` | 已存在的本地知识目录 `directory` | 校验并登记的图和材料数量。 |
 | `discover` | 可选 `output` 概念 IRI、`query` 文本和 `ontology_graphs` 本体范围 | 组件修订、命中的标签或关系路径、范围和证据。 |
@@ -131,7 +36,7 @@ PY
 
 普通交接进入 `waiting` 时，`resume` 复用同一 `plan` 和 `execution`。在 `answer.request` 中照填运行返回的请求 IRI，`answer.value` 中填写符合该端口的实际 JSON 值。若原因是 `outcome_unknown`，则用 `observed_action.action_key` 和 `observed_action.outputs` 交回已观察到的外部动作结果。
 
-协议响应以 `result` 或 `error` 包装，CLI 顶层错误使用非零退出状态。规划状态包括 `proposed`、`ready`、`blocked`、`unknown` 和 `inconsistent`。运行状态包括 `waiting`、`limit`、`recheck_required`、`completed` 和 `rejected`。报告同时给出状态、原因和证据。`waiting` 表示流程等待外部答复或外部动作结果观察。`accepted` 为 `null` 时，当前执行没有肯定接受判断。[动作分派](../../src/kernal/api.py) · [运行状态](execution-and-recovery.md)
+协议响应以 `result` 或 `error` 包装，MCP 用 `isError` 标识工具错误。规划状态包括 `proposed`、`ready`、`blocked`、`unknown` 和 `inconsistent`。运行状态包括 `waiting`、`limit`、`recheck_required`、`completed` 和 `rejected`。报告同时给出状态、原因和证据。`waiting` 表示流程等待外部答复或外部动作结果观察。`accepted` 为 `null` 时，当前执行没有肯定接受判断。[动作分派](../../src/noema/api.py) · [运行状态](execution-and-recovery.md)
 
 ## 版本和执行预算
 

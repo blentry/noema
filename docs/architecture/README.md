@@ -4,7 +4,7 @@
 
 | 内核职责 | 做什么 | 主要模块 |
 | --- | --- | --- |
-| **知识工作区** | 发布、检索、比较组件和修订，登记原始材料、作者决定及版本关系。按需导入本体与模型，追踪撤回影响，导出和导入带依赖的离线包。 | `graph_workspace.py`、`library_graph.py`、`ontology.py`、`knowledge.py`、`reasoning.py`、`validation.py`、`sysml.py`、`governance.py`、`bundle.py` |
+| **知识工作区** | 发布、检索、比较组件和修订，登记原始材料、作者决定及版本关系。按需导入本体与模型，追踪撤回影响，导出和导入带依赖的离线包。 | `file_library.py`、`graph_workspace.py`、`library_graph.py`、`ontology.py`、`knowledge.py`、`reasoning.py`、`validation.py`、`sysml.py`、`governance.py`、`bundle.py` |
 | **核查路线** | 从结构化目标提出候选，按固定图重新核查提交的调用和端口绑定；可按指标比较有界路线。把通过核查的路线保存为可执行计划。 | `route.py`、`planning_scope.py`、`selected_call.py`、`stages.py` |
 | **执行与证据** | 执行计划或恢复到上次检查点，记录实际调用、材料和产物。按主张、范围和判据保留检查结果与判断，供后续目标复用。 | `workflow.py`、`cwl.py`、`material_values.py`、`assessment.py`、`scope_evidence.py`、`verifiers/` |
 
@@ -18,7 +18,7 @@ flowchart LR
     X -->|可复查的执行与评估图| K
 ```
 
-CLI 和 MCP 通过同一份请求格式进入这三项职责。方法、规程和可执行工作流都能作为组件组织；作者按需要声明主张、端口、组合关系和实现。[本机接口](local-interfaces.md) · [源码入口](../../src/kernal/api.py)
+Codex 通过全局 MCP 调用这三项职责。工程身份和任务笔记随目录移动，组件修订由文件库提供，工作区保存已登记的图、计划和执行证据。方法、规程和可执行工作流都能作为组件组织；作者按需要声明主张、端口、组合关系和实现。[本机接口](local-interfaces.md) · [源码入口](../../src/noema/api.py)
 
 ## 本体在系统中的位置
 
@@ -43,8 +43,9 @@ HermiT 负责检查本体一致性并给出分类结果。组件端口匹配会�
 | --- | --- |
 | 知识、材料、计划和执行分别是什么 | [领域模型](domain-model.md) |
 | BFO、本体、单位和工程模型如何接入 | [本体与互操作](ontology-and-interoperability.md) |
+| 如何选择文件库、交付修订及核对当前可用版本 | [组件文件库规范](file-library.md) |
 | 如何从需求检索候选、记录决定并发布组件 | [组件作者指南](knowledge-and-reuse.md) |
 | 如何提出、核查和组合路线 | [规划与组合](planning-and-composition.md) |
 | 如何执行、恢复和交接阶段产物 | [执行与恢复](execution-and-recovery.md) |
 | 执行结果如何成为有范围的证据 | [证据与评估](evidence-and-assessment.md) |
-| 如何通过 CLI 和 MCP 使用内核 | [本机接口](local-interfaces.md) |
+| 如何通过 MCP 使用内核 | [本机接口](local-interfaces.md) |

@@ -1,6 +1,17 @@
 # Noema
 
-Noema 是供个人在本机使用的研发工作内核。安装包名为 `kernal`。作者或外部 AI 提供目标、领域知识、材料和具体实现，Noema 按固定版本组织候选路线、核查所选路线、执行并记录依据。
+在工程目录打开 Codex，说出“用 Noema”和你想解决的问题。你可以从一个模糊的目标开始，比如“用 Noema，帮我看看这套装置为什么抖”。Codex 会读工程和相关任务笔记，查已有组件，先完成有依据的工作。涉及设计取舍时，它会与你商定判据。
+
+## 首次接入
+
+在 Noema 仓库目录运行下面的命令。需要 Python 3.12、uv 和 Java 17。
+
+```bash
+uv sync --locked
+codex mcp add noema -- "$PWD/.venv/bin/noema-mcp"
+```
+
+然后在你的工程目录启动新的 Codex 会话。工程身份与任务笔记放在工程的 `.noema/`，跟着目录一起移动。多个工程共用个人工作区与组件文件库。工作区保存计划、执行和证据。组件由作者提供，文件库可以从空清单开始，也可以使用已有目录。
 
 ## 三项内核职责
 
@@ -10,20 +21,12 @@ Noema 是供个人在本机使用的研发工作内核。安装包名为 `kernal
 | **核查路线** | 这些具体修订能按给定顺序完成目标吗？`propose` 找候选，`check-plan` 核查作者或外部 AI 选择的调用及端口绑定；需要时另查给定范围内的最优性。 |
 | **执行与证据** | 这次实际执行了什么，又能支持哪项主张？`run` 执行已核查计划并保存检查、产物和回执；`assess` 用固定用例评估指定范围。结果及其依据可以打成离线包移交。 |
 
-例如，报告要引用一份质量参考文件。作者可以从空工作区生成材料和组件，核查读取路线，在本机读出 100 g，再到另一工作区按摘要取回原件。若要评估秤的准确度，还要提供独立测量和校准依据。[可运行的本机示例](docs/architecture/local-interfaces.md)
-
 作者或外部 AI 负责把实际需求写成目标，选择组件的边界并提供领域判据。机器可以查图中的类型、单位、端口、资源和检查记录。证据不足时，已核查的可行路线可以用于探索；结果的 `unverified` 保留具体缺口。[组件作者指南](docs/architecture/knowledge-and-reuse.md) · [路线核查](docs/architecture/planning-and-composition.md)
 
 ## 本机开发
 
-项目使用锁定的 Python 3.12 环境。OWL 分类需要 Java 17。
-
 ```bash
-uv sync --locked
-uv run kernal inspect <<< '{}'
-uv run kernal discover <<< '{}'
-uv run python scripts/test.py unit
-uv run python scripts/test.py wheel
+uv run --locked python -m tests
 ```
 
-架构入口在[架构总览](docs/architecture/README.md)，领域术语在[上下文词汇](CONTEXT.md)。
+[架构总览](docs/architecture/README.md) · [本机 MCP 接口](docs/architecture/local-interfaces.md) · [组件文件库规范](docs/architecture/file-library.md) · [领域术语](CONTEXT.md) · [测试组织与运行](tests/README.md)
