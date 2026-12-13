@@ -1,12 +1,27 @@
 """Outcome contracts for declared negative cases and execution diagnostics."""
 
 import unittest
-from pyoxigraph import Literal
+from pyoxigraph import Literal, Quad
 
+from noema.graph_workspace import KIND, REGISTRY
+from noema.library_graph import discover
 from tests.support.assessment import CaseFixture
 
 
 class QualificationTests(CaseFixture, unittest.TestCase):
+    def test_discovery_distinguishes_expected_rejection_from_positive_evidence(self):
+        self.db.add(Quad(self.graph, KIND, Literal("knowledge"), REGISTRY))
+        self.reject("plan", "interface_mismatch")
+        self.turtle(':in n:role "point" . :offered n:role "difference" .')
+        self.assertEqual(self.result()["status"], "passed")
+        card, = discover(self.db)["candidates"]
+        record, = card["assessments"]
+        self.assertEqual(record["verdict"], ["pass"])
+        self.assertEqual(record["expectedOutcome"], ["reject"])
+        self.assertIs(record["positive"], False)
+        self.assertEqual(record["code"], ["interface_mismatch"])
+        self.assertIn("no_positive_assessment", card["gaps"])
+
     def reject(self, stage, code):
         self.replace("case", "expectedOutcome", Literal("reject"))
         self.replace("case", "rejectionStage", Literal(stage))

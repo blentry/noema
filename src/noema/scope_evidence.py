@@ -377,20 +377,25 @@ def entails(dataset, requirement, graph_iris, *, load_blob=None):
         )
 
         passes, limits, checked = [], set(), {}
+        counterexamples = set()
         for graph in sorted(assessed_graphs, key=str):
             facts = Facts(dataset, [graph])
             registered = Facts(dataset, [REGISTRY]).values(graph, "graphDigest")
-            if registered != {Literal(fingerprint(dataset.quads_for_pattern(None, None, None, graph)))}:
+            if registered != {
+                Literal(fingerprint(dataset.quads_for_pattern(None, None, None, graph)))
+            }:
                 limits.add("The registered assessment content digest differs")
                 continue
             if (
                 n("Assessment") not in facts.values(graph, TYPE)
+                or not facts.values(graph, "rulesDigest")
                 or facts.one(graph, "status") not in {Literal("passed"), Literal("failed")}
                 or facts.one(graph, "caseJudgment") not in facts.values(graph, "judgment")
                 or not facts.values(graph, USED)
             ):
                 limits.add("The registered graph is not a complete assessment record")
                 continue
+            execution = facts.one(graph, "execution", True)
             for j in sorted(facts.values(graph, "claimJudgment"), key=str):
                 if (
                     n("Judgment") not in facts.values(j, TYPE)
@@ -415,26 +420,33 @@ def entails(dataset, requirement, graph_iris, *, load_blob=None):
                 if any(facts.values(pin, "graphDigest") != {checked[pin]} for pin in pins):
                     limits.add("A pinned assessment dependency has changed")
                     continue
+                if execution is not None:
+                    if execution not in checked:
+                        checked[execution] = Literal(
+                            fingerprint(dataset.quads_for_pattern(None, None, None, execution))
+                        )
+                    if facts.values(graph, "executionDigest") != {checked[execution]}:
+                        limits.add("The execution supporting the assessment has changed")
+                        continue
                 scope = facts.one(j, "scope")
                 asserted = Facts(dataset, pins | {graph})
                 verdict = facts.one(j, "verdict")
                 if facts.one(j, "expectedOutcome") != Literal("pass"):
                     continue
+                if int(facts.one(j, "grade").value) < int(minimum.value):
+                    limits.add("Observed grade is below the requested minimum")
+                    continue
                 if not _contains(asserted, scope, goal, goal_scope, load_blob):
-                    if verdict == Literal("fail") and _overlap(
+                    if verdict in {Literal("fail"), Literal("conflict")} and _overlap(
                         asserted, scope, goal, goal_scope, load_blob
                     ):
-                        return dict(
-                            unknown, limits=["An assessed counterexample intersects this scope"]
-                        )
+                        counterexamples.add(j.value)
                     continue
-                if verdict == Literal("fail"):
-                    return dict(unknown, limits=["An assessed counterexample covers this scope"])
+                if verdict in {Literal("fail"), Literal("conflict")}:
+                    counterexamples.add(j.value)
+                    continue
                 if verdict in {Literal("pass"), Literal("conditional")}:
-                    execution = facts.one(graph, "execution", True)
-                    if execution is None or execution not in facts.values(
-                        graph, USED
-                    ):
+                    if execution is None or execution not in facts.values(graph, USED):
                         limits.add("A positive judgment has no recorded execution")
                         continue
                     journal = Facts(dataset, [execution])
@@ -447,9 +459,13 @@ def entails(dataset, requirement, graph_iris, *, load_blob=None):
                     ):
                         limits.add("The recorded execution has no accepted completed judgment")
                         continue
-                if int(facts.one(j, "grade").value) < int(minimum.value):
-                    limits.add("Observed grade is below the requested minimum")
-                    continue
+                    links = facts.values(j, "executionJudgment")
+                    if not links or not links <= journal.values(run_judgment, "claimJudgment"):
+                        limits.add("The assessment does not identify the checked claim")
+                        continue
+                    if not any(_verified_claim(journal, link, context, scope) for link in links):
+                        limits.add("The execution proof does not establish this exact claim")
+                        continue
                 conditions = sorted(x.value for x in facts.values(j, "condition"))
                 conditional = verdict == Literal("conditional")
                 cert = facts.one(j, "certificate", True)
@@ -459,12 +475,19 @@ def entails(dataset, requirement, graph_iris, *, load_blob=None):
                         limits.add("An explicitly pinned verifier is required")
                         continue
                     method = pin["verifier"]
-                    if context["axis"] == Literal("validation") and method != "urn:noema:verifier:measurement":
+                    if (
+                        context["axis"] == Literal("validation")
+                        and method != "urn:noema:verifier:measurement"
+                    ):
                         limits.add("Measurement has no matching verifier")
                         continue
                     if cert is not None:
-                        expected = {n("IntegerAffineCertificate"): "urn:noema:verifier:integer-affine",
-                                    n("FinitePopulationCertificate"): "urn:noema:verifier:finite-population"}
+                        expected = {
+                            n("IntegerAffineCertificate"): "urn:noema:verifier:integer-affine",
+                            n(
+                                "FinitePopulationCertificate"
+                            ): "urn:noema:verifier:finite-population",
+                        }
                         if expected.get(facts.one(cert, TYPE)) != method:
                             limits.add("Certificate has no matching verifier")
                             continue
@@ -489,11 +512,22 @@ def entails(dataset, requirement, graph_iris, *, load_blob=None):
                     if opt_in != Literal(True):
                         limits.update(conditions)
                         continue
-                elif verdict != Literal("pass") or facts.one(j, "positive") != Literal(True):
+                elif (
+                    conditions
+                    or verdict != Literal("pass")
+                    or facts.one(j, "positive") != Literal(True)
+                ):
                     continue
                 passes.append(
                     (conditional, j.value, graph.value, conditions, cert.value if cert else None)
                 )
+        if counterexamples:
+            return dict(
+                unknown,
+                status="conflict" if passes else "fail",
+                judgments=sorted(counterexamples | {item[1] for item in passes}),
+                limits=["An assessed counterexample intersects this scope"],
+            )
         if passes:
             _, judgment, graph, conditions, witness = min(passes)
             return {
@@ -516,6 +550,24 @@ def entails(dataset, requirement, graph_iris, *, load_blob=None):
         ArithmeticError,
     ) as exc:
         return dict(unknown, limits=[str(exc)])
+
+
+def _verified_claim(journal, item, context, scope):
+    instance = journal.one(item, "claimInstance")
+    keys = ("claim", "component", "componentGraph", "implementation", "implementationGraph")
+    return (
+        journal.values(item, "verdict") == {Literal("pass")}
+        and not journal.values(item, "condition")
+        and journal.values(instance, "scope") == {scope}
+        and all(journal.values(instance, key) == {context[key]} for key in keys)
+        and not journal.values(instance, "supersededBy")
+        and any(
+            journal.values(proof, "claimInstance") == {instance}
+            and journal.values(proof, "outcome") == {Literal("pass")}
+            and journal.values(proof, "evidence") & journal.values(item, "evidence")
+            for proof in journal.values(item, "proof")
+        )
+    )
 
 
 def _overlap(a, outer, b, inner, load):

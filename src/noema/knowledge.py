@@ -1,7 +1,7 @@
 """Revision-local RDF declarations, type witnesses and port contracts."""
 
 from collections import defaultdict, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field as data_field
 from fractions import Fraction
 from functools import lru_cache
 
@@ -102,6 +102,7 @@ class Port:
     graph: NamedNode
     name: str
     facets: dict
+    rules: dict = data_field(default_factory=dict)
 
     def witness(self):
         result = {"graph": self.graph.value, "name": self.name}
@@ -110,11 +111,21 @@ class Port:
         return result
 
 
+def position(port, concept):
+    return port.rules.get("dataKey", concept) if port else concept
+
+
+_RULES = frozenset("""
+    dataKey requireActivity requiredComponent requiredGraph differentFromPort sameSourceAs
+    projectFrom pointer fromExecution fromKey
+""".split())
+
+
 _FACETS = frozenset(
     """
     hasUnit unitCode quantityKind role subjectType subjectVariable subjectInstance subjectResource
     frame positiveDirection valueType encoding property environment geometry protocol tolerance
-    samplingPeriod resource min max
+    samplingPeriod resource resourceState min max sourcePointer
 """.split()
 )
 
@@ -122,7 +133,7 @@ _FACETS = frozenset(
 def _port_facets(facts, node):
     rows = facts.rows.get(node, {})
     result = {}
-    supported = _FACETS | {"portName", "concept", "direction", "field", "pointer"}
+    supported = _FACETS | _RULES | {"portName", "concept", "direction", "field"}
     unknown = sorted(
         p.value
         for p in rows
@@ -178,7 +189,26 @@ def read_port(facts, node):
         ):
             raise ValueError(f"Invalid or repeated field pointer {pointer} on {node}")
         facets[pointer.value] = _port_facets(facts, field)
-    return concepts[0], Port(node, facts.graph, name.value, facets)
+    rules = {}
+    for prop in sorted(_RULES):
+        if not (terms := facts.values(node, n(prop))):
+            continue
+        if len(terms) != 1:
+            raise ValueError(f"Ambiguous {prop} on {node}")
+        (term,) = terms
+        if prop == "requireActivity":
+            if term not in (Literal(True), Literal(False)):
+                raise ValueError(f"Expected boolean {prop} on {node}")
+        elif prop == "pointer":
+            if not isinstance(term, Literal) or not term.value.startswith("/"):
+                raise ValueError(f"Expected field pointer on {node}")
+        elif not isinstance(term, NamedNode):
+            raise ValueError(f"Expected IRI {prop} on {node}")
+        rules[prop] = term
+    for left, right in (("projectFrom", "pointer"), ("fromExecution", "fromKey")):
+        if (left in rules) != (right in rules):
+            raise ValueError(f"{left} requires {right} on {node}")
+    return concepts[0], Port(node, facts.graph, name.value, facets, rules)
 
 
 def match_port(source, target, bindings):
@@ -203,8 +233,11 @@ def match_port(source, target, bindings):
             elif key == "max":
                 if key in actual and actual[key] <= value:
                     continue
-            elif key == "resource" and value == actual.get(key, Literal("information")):
-                continue
+            elif key == "resource":
+                if value == Literal("information") or actual.get("resource") == value or (
+                    "subjectInstance" in actual or "subjectResource" in actual
+                ):
+                    continue
             elif (
                 key == "valueType"
                 and actual.get(key) == Literal("integer")
@@ -228,7 +261,7 @@ def bound_output(port, bindings):
             key, value = bindings[variable]
             resolved[key] = value
         facets[path] = resolved
-    return Port(port.node, port.graph, port.name, facets)
+    return Port(port.node, port.graph, port.name, facets, port.rules)
 
 
 def component_membership(facts, root, types):

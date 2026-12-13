@@ -2,13 +2,14 @@
 
 from dataclasses import dataclass
 from decimal import Decimal
+from graphlib import TopologicalSorter
 from hashlib import sha256
 from importlib.resources import files
 import json
 
 from pyoxigraph import Dataset, Literal, NamedNode, Quad
 
-from . import knowledge, material_values, ontology, scope_evidence, selected_call, verifiers, workflow
+from . import claim_proofs, knowledge, mappings, material_values, ontology, scope_evidence, selected_call, verifiers, workflow
 from .scope_evidence import Facts, iri
 from .graph_workspace import KIND, REGISTRY, fingerprint, published
 from .governance import unavailable_graphs
@@ -331,6 +332,8 @@ class Case:
                 files("noema").joinpath(name).read_bytes()
                 for name in (
                     "assessment.py",
+                    "claim_proofs.py",
+                    "mappings.py",
                     "material_values.py",
                     "knowledge.py",
                     "selected_call.py",
@@ -414,8 +417,28 @@ class Case:
             chain.append(step)
             binding(invoke, "input", name, "input/" + name, i)
         chain.append(invoke)
+        projections = {}
+        outputs_by_node = {node: name for name, node in self.outputs.items()}
         for i, name in enumerate(sorted(self.outputs)):
-            binding(invoke, "output", name, "output/" + name, i)
+            node = self.outputs[name]
+            source = self.declaration.one(node, "projectFrom", True)
+            if source is None:
+                binding(invoke, "output", name, "output/" + name, i)
+            elif source in outputs_by_node:
+                projections[name] = outputs_by_node[source]
+            else:
+                raise ValueError("Projection must use a declared output of the same component")
+        project = {}
+        for i, name in enumerate(TopologicalSorter({k: [v] for k, v in projections.items()}).static_order()):
+            if name not in projections:
+                continue
+            step = child(f"projection/{i}")
+            chain.append(step)
+            add(step, "portGraph", self.component_graph)
+            add(step, "sourcePort", self.outputs[name])
+            add(step, "concept", self.declaration.one(self.outputs[name], "concept"))
+            pointer = self.declaration.one(self.outputs[name], "pointer").value
+            project[step] = "output/" + projections[name], "output/" + name, {"pointer": pointer}
         for required in self.call.checks:
             add(plan, "requiresCheck", required)
         for i, claim in enumerate(self.claims):
@@ -423,6 +446,9 @@ class Case:
             chain.append(step)
             add(step, TYPE, n("Check"))
             add(step, "claim", claim)
+            add(step, "assessesInvocation", invoke)
+            add(step, "scope", self.scope)
+            add(plan, "acceptance", claim)
             add(plan, "requiresCheck", step)
             for j, name in enumerate(sorted(self.outputs)):
                 binding(step, "input", name, "output/" + name, j)
@@ -479,7 +505,10 @@ class Case:
         add(chain[-1], TYPE, n("Final"))
         add(plan, "entry", chain[0])
         for here, after in zip(chain, chain[1:]):
-            add(here, "next", after)
+            if here in project:
+                mappings.emit(add, here, after, *project[here])
+            else:
+                add(here, "next", after)
         if self.f.db.contains_named_graph(plan):
             if Dataset(self.f.db.quads_for_pattern(None, None, None, plan)) != graph:
                 raise ValueError("Conflicting immutable assessment plan")
@@ -488,7 +517,7 @@ class Case:
 
     def source_overlap(self, program):
         for state in program.states.values():
-            if state.kind == "Bound":
+            if state.kind == "Bound" and state.source:
                 refs = {state.source, *state.modules.values(), *state.resources.values()}
                 refs.update(workflow._blob_references(state.parameters))
                 if any(iri(BLOB + r) in self.sources for r in refs):
@@ -813,29 +842,59 @@ def assess(
             "condition" if verdict == "conditional" else "reason",
             Literal(observed.detail),
         )
+    concrete = {}
     if dataset.contains_named_graph(c.execution):
         add(graph, USED, c.execution)
         add(graph, "execution", c.execution)
+        add(
+            graph,
+            "executionDigest",
+            Literal(fingerprint(dataset.quads_for_pattern(None, None, None, c.execution))),
+        )
         add(judgment, DERIVED, c.execution)
         journal = Facts(dataset, [c.execution])
+        run_judgment = journal.one(c.execution, "judgment", True)
+        if run_judgment:
+            for item in journal.values(run_judgment, "claimJudgment"):
+                instance = journal.one(item, "claimInstance")
+                invocation = journal.one(instance, "invocation")
+                if journal.values(invocation, "state") == {iri(c.base + "/invoke")}:
+                    concrete.setdefault(journal.one(item, "claim"), set()).add(item)
         for q in dataset.quads_for_pattern(None, TYPE, n("CheckEvidence"), c.execution):
             add(judgment, "evidence", q.subject)
             if journal.one(q.subject, "state") == c.verify:
                 for source in c.sources:
                     add(graph, USED, source)
-    # Distinct claims can require different evidence kinds. A failed conjunction
-    # does not refute each claim. Emit individual endorsements only for a full pass.
+    # An unsuccessful conjunction does not refute every claim. Record each
+    # untested obligation too, without granting an endorsement before the oracle.
     for i, claim in enumerate(c.claims):
+        items = concrete.get(claim, set())
         if len(c.claims) == 1:
             individual = judgment
         else:
             add(judgment, "assessedClaim", claim)
-            if not positive:
-                continue
             individual = iri(graph.value + f"/claim/{i}")
-            record(individual)
+            direct = {journal.one(item, "verdict").value for item in items}
+            if not positive and verdict != "conditional":
+                specific = next((v for v in ("conflict", "fail") if v in direct), "unknown")
+                add(individual, TYPE, n("Judgment"))
+                add(individual, GENERATED_BY, graph)
+                for prop, value in dict(context, verdict=Literal(specific)).items():
+                    add(individual, prop, value)
+            else:
+                record(individual)
+                if observed.detail and verdict == "conditional":
+                    add(individual, "condition", Literal(observed.detail))
             add(graph, "judgment", individual)
             add(individual, DERIVED, judgment)
+        for item in items:
+            add(individual, "executionJudgment", item)
+            for proof in journal.values(item, "proof"):
+                add(individual, "proof", proof)
+            for evidence in journal.values(item, "evidence"):
+                add(individual, "evidence", evidence)
+            for limit in journal.values(item, "condition"):
+                add(individual, "condition", limit)
         add(individual, "claim", claim)
         add(individual, "evidenceKind", c.f.one(claim, "evidenceKind"))
         add(graph, "claimJudgment", individual)
@@ -846,8 +905,10 @@ def assess(
         add(graph, USED, item)
     for prop, value in c.comparison.items():
         add(judgment, prop, value)
-    registry_entries = [Quad(graph, KIND, Literal("assessment"), REGISTRY),
-                        Quad(graph, n("graphDigest"), Literal(fingerprint(triples)), REGISTRY)]
+    registry_entries = [
+        Quad(graph, KIND, Literal("assessment"), REGISTRY),
+        Quad(graph, n("graphDigest"), Literal(fingerprint(triples)), REGISTRY),
+    ]
     if status in {"passed", "failed"}:
         registry_entries.append(Quad(iri(c.base), n("terminalAssessment"), graph, REGISTRY))
     dataset.extend([*triples, *registry_entries])
@@ -863,6 +924,27 @@ def _result(dataset, graph):
     }
     execution = facts.one(graph, "execution", True)
     claims = sorted(facts.values(graph, "claimJudgment"), key=str)
+    concrete = {}
+    if execution:
+        journal = workflow.Journal(dataset, execution)
+        if run_judgment := journal.one(execution, "judgment", False):
+            concrete = {r["judgment"]: r for r in claim_proofs.report(journal, run_judgment)}
+    results = []
+    for item in claims:
+        links = facts.values(item, "executionJudgment")
+        for link in sorted(links, key=str) or [None]:
+            results.append(
+                {
+                    **(concrete.get(link.value, {}) if link else {}),
+                    "execution_judgment": link.value if link else None,
+                    "claim": facts.one(item, "claim").value,
+                    "judgment": item.value,
+                    "scope": facts.one(item, "scope").value,
+                    "verdict": facts.one(item, "verdict").value,
+                    "positive": workflow._value(facts.one(item, "positive")),
+                    "conditions": sorted(v.value for v in facts.values(item, "condition")),
+                }
+            )
     kinds = {kind.value for j in claims for kind in facts.values(j, "evidenceKind")}
     cert = facts.one(judgment, "certificate", True)
     return dict(
@@ -884,4 +966,5 @@ def _result(dataset, graph):
         judgment=judgment.value,
         evidence_kind=sorted(kinds),
         claim_judgments=[j.value for j in claims],
+        claim_results=results,
     )

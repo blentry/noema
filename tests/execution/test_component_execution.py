@@ -76,7 +76,7 @@ class ComponentExecutionTests(ProtocolCase):
                 n:next :done . :done a n:Final .""",
         )
         def preview():
-            return self.request("publish", document=draft, kind="knowledge", preview=True)
+            return self.request("publish", document=draft, kind="knowledge")
 
         self.assertIn(ref[7:], preview()["error"]["message"])
         self.assertNotEqual(self.upload("repair.py", raw + b"# other revision\n"), ref)

@@ -9,10 +9,10 @@ from pyoxigraph import Literal, NamedNode, Quad
 
 from . import graph_workspace as ws
 from .contracts import ACTIONS, validate_request
-from . import file_library
+from . import file_library, governance, resources
 from .library_graph import discover
 from .knowledge import n
-from .project import open_project, project_root
+from .project import open_project, project_id, project_root, project_workspace
 
 
 def _select(requested, available, label):
@@ -46,7 +46,13 @@ def _route(dataset, directory, p, action):
     inactive = unavailable_graphs(dataset)
     read = partial(ws.read_blob, directory)
     stage, handoff = stages.context(
-        dataset, goal, p.get("root_goal"), p.get("previous_execution"), read=read, inactive=inactive
+        dataset,
+        goal,
+        p.get("root_goal"),
+        p.get("previous_execution"),
+        read=read,
+        inactive=inactive,
+        executions=ws.project_executions(dataset),
     )
     inherited = {concept: item["source_port"] for concept, item in handoff.items()}
     knowledge = _knowledge(
@@ -102,7 +108,9 @@ def _route(dataset, directory, p, action):
     inferred = semantic.get("reasoning_graph")
     if inferred and dataset.contains_named_graph(NamedNode(inferred)):
         graphs.add(inferred)
-    options = {key: p[key] for key in ("candidate", "optimality", "search_budget", "max_calls") if key in p}
+    options = {
+        key: p[key] for key in ("candidate", "optimality", "search_budget", "max_calls") if key in p
+    }
     quads, result = (route.check_plan if checking else route.propose)(
         dataset,
         goal,
@@ -127,30 +135,30 @@ def _route(dataset, directory, p, action):
     return {**result, "semantic_check": semantic}
 
 
-def _handle(dataset, directory, action, p, library=None):
+def _handle(dataset, workspace, directory, action, p, library=None):
+    if workspace is not None:
+        governance.sync_dispositions(dataset, workspace)
     if action in {"export-bundle", "import-bundle"}:
         from .bundle import export_bundle, import_bundle
+
         bundle_dir = Path(p["directory"])
         if action == "export-bundle":
             return export_bundle(dataset, directory, p["roots"], bundle_dir)
-        def register(staged):
-            roots = {
-                q.graph_name for prop in (n("authorDecision"), n("implements"))
-                for q in staged.quads_for_pattern(None, prop, None, None)
-                if Quad(q.graph_name, ws.KIND, Literal("knowledge"), ws.REGISTRY) in staged
-            }
-            entries, files = library.prepare(staged, directory, roots)
-            return library.commit(entries, files)
+        return import_bundle(dataset, directory, bundle_dir)
+    if action == "deliver":
+        from .delivery import deliver
 
-        return import_bundle(dataset, directory, bundle_dir, register_library=register)
+        return deliver(dataset, directory, p["graph"], p["implementation"], p["directory"])
     if action == "impact":
         from .governance import impact
 
         return impact(dataset, p["graph"])
     if action == "disposition":
-        from .governance import disposition
-
-        _, result = disposition(dataset, p["graph"], p["state"], p["reason"], p["request"])
+        _, result = governance.disposition(
+            dataset, p["graph"], p["state"], p["reason"], p["request"], workspace=workspace
+        )
+        if workspace is not None:
+            governance.sync_dispositions(dataset, workspace)
         return result
     if action == "blob":
         if "file" in p:
@@ -187,12 +195,32 @@ def _handle(dataset, directory, action, p, library=None):
         )
         return {**ws.publish(dataset, quads, "model"), "report": report}
     if action == "discover":
-        return discover(dataset, **{**p, "ontology_graphs": _extensions(dataset, p)})
+        return discover(
+            dataset,
+            **{**p, "ontology_graphs": _extensions(dataset, p)},
+            load_blob=partial(ws.read_blob, directory),
+        )
+    if action == "draft-goal":
+        from .goal import draft
+
+        return draft(dataset, **p)
+    if action == "draft-component":
+        if "from_plan" in p:
+            from .extraction import draft
+        else:
+            from .authoring import draft
+
+        return draft(dataset, **p)
+    if action == "admit":
+        return file_library.admit(library, dataset, directory, **p)
     if action == "publish":
+        from .bundle import blob_refs
+
         document = p["document"] if "document" in p else json.loads(Path(p["file"]).read_bytes())
-        quads = ws.jsonld(document)
-        return file_library.publication(library, dataset, directory, quads, p["kind"], preview=p.get("preview", False),
-                          review=p.get("review"), decision=p.get("decision"))
+        rows = ws.jsonld(document)
+        for ref in sorted(blob_refs(rows)):
+            ws.read_blob(directory, ref)
+        return ws.publish(dataset, rows, p["kind"])
     if action == "classify":
         from .reasoning import classify
 
@@ -223,7 +251,9 @@ def _handle(dataset, directory, action, p, library=None):
     inactive = unavailable_graphs(dataset)
     revoked = plan.value in inactive
     if not existing and revoked:
-        raise ValueError(f"The plan pins unavailable revisions: {sorted(revoked_prerequisites(dataset, plan))}")
+        raise ValueError(
+            f"The plan pins unavailable revisions: {sorted(revoked_prerequisites(dataset, plan))}"
+        )
     inputs = p.get("inputs")
     if not existing or inputs is not None:
         inputs = stages.inputs(
@@ -275,19 +305,28 @@ def dispatch(workspace, message, *, library=None):
         for field in ("file", "directory"):
             if field in parameters and not Path(parameters[field]).is_absolute():
                 raise ValueError(f"{field} must be an absolute path")
-        directory = Path(workspace).resolve()
-        with ws.open_workspace(directory) as dataset:
+        workspace = Path(workspace).resolve()
+        identifier = project_id(root)
+        directory = project_workspace(workspace, identifier)
+        with (
+            ws.open_workspace(directory, lock_root=workspace) as dataset,
+            resources.workspace(workspace, identifier),
+        ):
             try:
-                root = Path(library).resolve() if library is not None else directory / "library"
-                writing = action == "import-bundle" or (action == "publish" and parameters["kind"] == "knowledge" and not parameters.get("preview"))
+                root = Path(library).resolve() if library is not None else workspace / "library"
+                writing = action == "admit" and not parameters.get("preview")
                 # A saved journal and its pinned records remain readable even if
                 # the checkout is missing a file or midway through a git switch.
-                if action == "inspect" and "graph" in parameters and dataset.contains_named_graph(NamedNode(parameters["graph"])):
-                    result = _handle(dataset, directory, action, parameters)
+                if (
+                    action == "inspect"
+                    and "graph" in parameters
+                    and dataset.contains_named_graph(NamedNode(parameters["graph"]))
+                ):
+                    result = _handle(dataset, workspace, directory, action, parameters)
                 else:
                     with file_library.locked_library(root, writing=writing) as catalog:
                         catalog.synchronize(dataset, directory)
-                        result = _handle(dataset, directory, action, parameters, catalog)
+                        result = _handle(dataset, workspace, directory, action, parameters, catalog)
             finally:
                 del dataset
         return {"action": action, "result": result}

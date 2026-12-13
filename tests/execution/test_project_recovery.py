@@ -8,9 +8,12 @@ class ProjectRecoveryTests(ProtocolCase):
         self.publish(
             component(
                 "external",
-                properties=""":external n:outputPort [ a n:Port ; n:portName "measurement" ; n:concept :Report ] .""",
+                properties=""":external n:outputPort :measurementPort .
+            :measurementPort a n:Port ; n:portName "measurement" ; n:concept :Report .""",
                 states=""":external-entry-1 a n:Step ; n:next :ask .
-            :ask a n:External ; n:resultKey "measurement" ; n:next :check .
+            :ask a n:External ; n:question "What was measured?" ; n:answerPort :measurementPort ;
+                n:respondentRole "author" ; n:acceptanceBasis "Read the log" ; n:onUnable "reject" ;
+                n:resultKey "measurement" ; n:next :check .
             :check a n:Check ; n:guardKey "measurement" ; n:equals 7 ; n:next :done .
             :done a n:Final .""",
             )
@@ -25,9 +28,12 @@ class ProjectRecoveryTests(ProtocolCase):
         waiting = self.result("resume", max_steps=5, **job)
         self.assertEqual(waiting["status"], "waiting")
         self.assertEqual(self.result("resume", **job), waiting)
-        wrong = self.request("resume", answer={"request": BASE + "unrelated", "value": 7}, **job)
+        answer = {
+            "request": waiting["request"], "value": 7, "respondent": BASE + "operator",
+            "role": "author", "basis": "Log entry 1", "conditions": [],
+        }
+        wrong = self.request("resume", answer=dict(answer, request=BASE + "unrelated"), **job)
         self.assertIn("error", wrong)
-        answer = {"request": waiting["request"], "value": 7}
         done = self.result("resume", answer=answer, **job)
         self.assertEqual(
             (done["status"], done["accepted"], done["data"][BASE + "Report"]),
@@ -39,6 +45,8 @@ class ProjectRecoveryTests(ProtocolCase):
         self.assertTrue(
             self.ask(
                 job["execution"],
-                f"<{waiting['request']}> a n:Handoff ; n:answerValue '7'^^rdf:JSON .",
+                f"""<{waiting['request']}> a n:Handoff ; n:action [ n:receipt [
+                    a n:ActionReceipt ; n:respondent :operator ; n:respondentRole "author" ;
+                    n:basis "Log entry 1" ] ] .""",
             )
         )

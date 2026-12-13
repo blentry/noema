@@ -4,10 +4,11 @@ from pyoxigraph import NamedNode, Quad, Store
 from pyshacl import validate
 from pyshacl.graph_abstraction import OxigraphDataGraph
 
+from . import ontology
 from .rdf import NOEMA, RDFS, RDF_TYPE
 from .knowledge import Facts, Types
 
-SHAPES_GRAPH = NamedNode("urn:noema:shapes:2.0.0")
+SHAPES_GRAPH = NamedNode(next(m["graph"] for m in ontology.modules() if m["id"] == "noema-shapes"))
 SUBCLASS = NamedNode(RDFS + "subClassOf")
 EQUIVALENT = NamedNode("http://www.w3.org/2002/07/owl#equivalentClass")
 

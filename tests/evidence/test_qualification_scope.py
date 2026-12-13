@@ -1,9 +1,9 @@
 """Fixed case scopes bind versions, exact ranges and the independent attestation."""
 
 import unittest
-from tests.support.vocabulary import reviewed_publish
 from pyoxigraph import Literal
 
+from noema import graph_workspace as ws
 from tests.support.assessment import CaseFixture, ex
 
 
@@ -175,12 +175,13 @@ class CoverageCertificateTests(CaseFixture, unittest.TestCase):
         release = list(self.db.quads_for_pattern(None, None, None, self.graph))
         self.db.remove_graph(self.graph)
         load(self.db)
-        reviewed_publish(self.db, release, "knowledge")
+        ws.publish(self.db, release, "knowledge")
         with tempfile.TemporaryDirectory() as path:
             for raw in self.blobs.values():
                 write_blob(path, raw)
             result = _handle(
                 self.db,
+                None,
                 Path(path),
                 "assess",
                 {"case": ex("case").value, "graphs": [self.graph.value]},
@@ -321,6 +322,57 @@ class CoverageCertificateTests(CaseFixture, unittest.TestCase):
         status = entails(self.db, ex("need"), graphs)
         self.assertIn("changed", " ".join(status["limits"]))
         self.assertEqual(status["status"], "unknown")
+
+    def test_an_accepted_run_cannot_replace_a_missing_claim_proof(self):
+        from pyoxigraph import NamedNode
+        from noema.workflow import n
+
+        self.affine()
+        result = self.result()
+        self.requirement("scope")
+        self.assertEqual(self.entails(result)["status"], "pass")
+        (item,) = result["claim_results"]
+        (proof,) = item["proofs"]
+        (event,) = self.db.quads_for_pattern(
+            NamedNode(proof), n("evidence"), None, NamedNode(result["execution"])
+        )
+        self.db.remove(event)
+        self.assertEqual(self.entails(result)["status"], "unknown")
+
+    def test_conflicting_qualifications_retain_both_witnesses(self):
+        from noema.assessment import assess
+        from noema.scope_evidence import entails
+        from noema.workflow import n
+
+        self.db.remove(
+            next(self.db.quads_for_pattern(ex("case"), n("certificate"), None, self.graph))
+        )
+        self.source("checker", b"def compare(d, p): return True")
+        self.turtle("""
+            :counterexample a n:QualificationCase ; n:component :component ; n:usesGraph :revision ;
+                n:version "1" ; n:target "realization" ; n:realization "python" ;
+                n:scope :scope ; n:goal :goal ; n:checker :contrary ; n:oracle :reference ;
+                n:axis "verification" ; n:expectedOutcome "pass" .
+            :contrary n:function "compare" .
+        """)
+        self.source("contrary", b"def compare(d, p): return False")
+        first = self.result()
+        second = assess(
+            self.db,
+            ex("counterexample"),
+            [self.graph],
+            load_blob=self.blobs.__getitem__,
+            save_blob=self.save,
+        )
+        self.assertEqual((first["verdict"], second["verdict"]), ("pass", "fail"))
+        self.requirement("scope")
+        decision = entails(
+            self.db,
+            ex("need"),
+            [self.qgraph, self.graph, first["assessment_graph"], second["assessment_graph"]],
+        )
+        self.assertEqual(decision["status"], "conflict")
+        self.assertEqual(set(decision["judgments"]), {first["judgment"], second["judgment"]})
 
     def test_fixed_point_does_not_entail_a_range_or_another_acquisition(self):
         from noema.workflow import n

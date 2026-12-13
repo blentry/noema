@@ -3,9 +3,12 @@
 from collections import defaultdict
 from dataclasses import replace
 from itertools import chain
-from pyoxigraph import Literal, NamedNode
+from pyoxigraph import Literal, NamedNode, Quad
 
-from .graph_workspace import COMPONENT, TYPE, NAMESPACE, available_graphs, semantic_graphs
+from .delivery import offerings
+from .graph_workspace import (
+    COMPONENT, TYPE, NAMESPACE, available_graphs, project_executions, semantic_graphs, sources,
+)
 from .knowledge import Facts, Types, component_match, match_port, n, read_port
 from .validation import component_classes
 
@@ -244,8 +247,16 @@ def _compare_interfaces(types, candidate_facts, candidate_root, proposal_facts, 
     return {"status": status, **details}
 
 
-def discover(
-    dataset, *, output=None, query=None, proposal=(), include_broader=False, ontology_graphs=None
+def _cards(
+    dataset,
+    *,
+    output=None,
+    query=None,
+    proposal=(),
+    include_broader=False,
+    ontology_graphs=None,
+    history=False,
+    load_blob=None,
 ):
     target = NamedNode(output) if output else None
     text = (query or "").strip().casefold()
@@ -272,7 +283,7 @@ def discover(
         for q in chain(dataset.quads_for_pattern(None, p, None, None), proposal):
             if q.predicate == p and (q.graph_name in graphs or q in proposal):
                 labels[q.subject].add(q.object.value)
-    revisions = knowledge_graphs
+    revisions = knowledge_graphs - {q.graph_name for q in proposal}
     bindings = defaultdict(list)
     for link in dataset.quads_for_pattern(None, NamedNode(NAMESPACE + "implements"), None, None):
         if link.graph_name not in revisions:
@@ -371,7 +382,127 @@ def discover(
                     },
                 }
             )
-    return {"candidates": sorted(candidates, key=lambda row: (row["component"], row["graph"]))}
+    result = {"candidates": sorted(candidates, key=lambda row: (row["component"], row["graph"]))}
+    if history and target:
+        result["history"] = list(_history(dataset, types, target, text, load_blob))
+    return result
+
+
+def _history(dataset, types, target, text, load_blob):
+    from .governance import unavailable_graphs
+    from .workflow import completed_outputs
+
+    inactive = unavailable_graphs(dataset)
+    for iri in project_executions(dataset):
+        run = NamedNode(iri)
+        if iri in inactive or Quad(run, n("status"), Literal("completed"), run) not in dataset:
+            continue
+        judgment = next(dataset.quads_for_pattern(run, n("judgment"), None, run), None)
+        if not judgment or not (
+            Quad(judgment.object, n("accepted"), Literal(True), run) in dataset
+            or any(dataset.quads_for_pattern(judgment.object, n("condition"), None, run))
+        ):
+            continue
+        plan = next(dataset.quads_for_pattern(run, n("executesPlan"), None, run)).object
+        outputs = completed_outputs(dataset, run, plan, load_blob=load_blob)
+        for key, item in sorted(outputs.items()):
+            concept = item["actual_concept"]
+            if text and not any(text in t.casefold() for t in (iri, key, concept)):
+                continue
+            match = component_match(types, NamedNode(concept), target)
+            if match["status"] != "coverage":
+                continue
+            port = item["source_port"]
+            yield {
+                "execution": iri,
+                "key": key,
+                "concept": concept,
+                "plan": plan.value,
+                "judgment": judgment.object.value,
+                "port": port.witness() if port else None,
+                "witness": match["witness"],
+                **{k: item[k] for k in ("conditions", "resource", "material")},
+            }
+
+
+def _ports(facts, component, direction):
+    descriptions = []
+    for concept, port in _component_ports(facts, component, direction):
+        descriptions.append(
+            {
+                **port.witness(),
+                "concept": concept.value,
+                "facets": {
+                    path: {key: getattr(value, "value", str(value)) for key, value in terms.items()}
+                    for path, terms in sorted(port.facets.items())
+                },
+            }
+        )
+    return descriptions
+
+
+def discover(dataset, *, output=None, query=None, ontology_graphs=None, load_blob=None):
+    """Add current observations to discovery, never to a frozen publication comparison."""
+    result = _cards(
+        dataset,
+        output=output,
+        query=query,
+        ontology_graphs=ontology_graphs,
+        history=True,
+        load_blob=load_blob,
+    )
+    assessments = defaultdict(list)
+    for graph in available_graphs(dataset, "assessment"):
+        facts = Facts(dataset, graph)
+        for subject in facts.values(facts.graph, n("claimJudgment")):
+            def terms(name):
+                return sorted(t.value for t in facts.values(subject, n(name)))
+
+            record = {
+                "graph": graph, "judgment": subject.value,
+                "positive": facts.values(subject, n("positive")) == {Literal(True)},
+                **{name: terms(name) for name in (
+                    "case", "claim", "scope", "implementation", "implementationGraph",
+                    "verdict", "expectedOutcome", "axis", "evidenceKind", "condition", "stage", "code",
+                )},
+            }
+            for revision in terms("componentGraph"):
+                for component in terms("component"):
+                    assessments[revision, component].append(record)
+    for card in result["candidates"]:
+        facts = Facts(dataset, card["graph"])
+        root = NamedNode(card["component"])
+        card["sources"] = sources(dataset, facts.graph)
+        card["delivery"] = offerings(facts, root)
+        for impl in card["implementations"]:
+            impl_facts = Facts(dataset, impl["graph"])
+            impl["sources"] = sources(dataset, impl_facts.graph)
+            impl["delivery"] = offerings(impl_facts, NamedNode(impl["implementation"]))
+        card["ports"] = {d: _ports(facts, root, d) for d in ("input", "output")}
+        card["claims"] = [
+            {"id": claim.value, **{
+                key: sorted(t.value for t in facts.values(claim, n(key)))
+                for key in ("statement", "scope", "verificationMethod")
+            }}
+            for claim in facts.iris(root, CLAIM)
+        ]
+        card["relations"] = {
+            key: sorted(t.value for t in facts.values(root, n(key)))
+            for key in ("refines", "complements", "replaces", "relatedComponent", "member", "usesGraph")
+            if facts.values(root, n(key))
+        }
+        card["checks"] = sorted(t.value for t in facts.values(root, n("requiresCheck")))
+        card["entries"] = sorted(t.value for t in facts.values(root, n("entry")))
+        card["assessments"] = sorted(assessments[card["graph"], card["component"]],
+                                     key=lambda a: (a["graph"], a["judgment"]))
+        card["gaps"] = []
+        if not card["entries"] and not card["implementations"]:
+            card["gaps"].append("no_implementation")
+        if not card["assessments"]:
+            card["gaps"].append("no_claim_assessment")
+        elif not any(item["positive"] for item in card["assessments"]):
+            card["gaps"].append("no_positive_assessment")
+    return result
 
 
 def _claim_statements(facts, component):
@@ -414,7 +545,7 @@ def related(dataset, quads, *, ontology_graphs=None):
         ]
         + list(dict.fromkeys(proposal_facts.values()))
     )
-    cards = discover(dataset, proposal=quads, ontology_graphs=ontology_graphs)["candidates"]
+    cards = _cards(dataset, proposal=quads, ontology_graphs=ontology_graphs)["candidates"]
     candidate_facts = {
         graph: Facts(dataset, NamedNode(graph)) for graph in {card["graph"] for card in cards}
     }
@@ -469,7 +600,7 @@ def related(dataset, quads, *, ontology_graphs=None):
             queries = [{"output": concept.value, "include_broader": True}]
             queries.extend({"query": label} for label in sorted(names) if label.strip())
             for params in queries:
-                for card in discover(
+                for card in _cards(
                     dataset, proposal=quads, ontology_graphs=ontology_graphs, **params
                 )["candidates"]:
                     if card["component"] == component.value:

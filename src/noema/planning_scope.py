@@ -224,6 +224,22 @@ def _typed_connection_graphs(dataset, goal_graphs, calls, semantic_candidates, i
         if port is not None:
             concept, _ = read_port(facts_by_graph[port.graph], port.node)
             add_path(types.path(concept, _iri(key, "inherited key")))
+    # Keep the same exact unit declarations in search and independent checking.
+    # Do not pull in a conversion for an unrelated unit or quantity kind.
+    selected = goal_graphs | {call["graph"] for call in calls}
+    units, kinds = set(), set()
+    for item in facts:
+        if item.graph.value in selected:
+            for row in item.rows.values():
+                units.update(row.get(n("unitCode"), ()))
+                kinds.update(row.get(n("quantityKind"), ()))
+    for item in facts:
+        for row in item.rows.values():
+            if (n("ExactConversion") in row.get(TYPE, ())
+                    and units.intersection(row.get(n("fromUnit"), ()))
+                    and units.intersection(row.get(n("toUnit"), ()))
+                    and kinds.intersection(row.get(n("quantityKind"), ()))):
+                witness_graphs.add(item.graph.value)
     return witness_graphs
 
 

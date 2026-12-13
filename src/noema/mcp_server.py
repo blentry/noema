@@ -27,15 +27,26 @@ requirements, provisional assumptions, decisions, open questions and exact graph
 Resume the matching note; keep unrelated tasks separate. Use the stable project_id and task
 identifier to mint distinct goal and execution IRIs. Write requested outputs in the project.
 
-Use discover before authoring. Reuse a matching revision or add an implementation.
-For a new component, publish a JSON-LD named graph as knowledge with preview=true, review
-the candidates, then submit review and decision (author IRI, choice, reason, boundary,
-evidence_limits). Use library_files to locate the revision's files relative to the component
-library. Record source materials by their byte digests with blob.
-Formalize a goal when it has a checkable deliverable. For publish(kind=goal) submit a named
-JSON-LD graph with a named n:Goal and n:requires pointing to the output concept IRI.
-Use propose and check-plan, then run
-a ready plan, or resume the same execution. Start with reproducible observations if the
+Use discover before authoring. Compare claims, scope, port facets, relations and evidence.
+Reuse a matching revision or add an implementation. Split a contribution only when it
+needs independent use, replacement, verification or composition. Models should expose
+their relations, units, assumptions and sources to another consumer.
+Draft a component from a spec or a checked plan using draft-component. Publish the
+document as project knowledge. An open decomposition can have requirements but no entry.
+For shared reuse only, call admit with preview=true, compare the candidates, then submit
+review and decision. Record source materials by their byte digests with blob. Use deliver
+for an implementation's declared layout. Distinguish delivery, actual use and adaptation.
+When a deliverable can be checked, use draft-goal with known values or pinned source ports.
+Never infer available data or units from what a consumer requires. Review missing_values
+and constraints, then publish the returned document as goal. Only set selection when
+authorized by the goal. Use distinct name IRIs for repeated concepts. Inspect propose:
+partial_candidates are leads, not executable calls. Fill gaps locally and recheck.
+For a changed goal use revises; cite history by execution and key only when still applicable.
+For a selected or deliberately chosen route, send its calls to check-plan in the same
+scope. Run only a ready plan. On a declared handoff, resume the same execution with the
+request, actual respondent and role, basis, conditions and value or unable reason.
+Keep conditional outputs and unverified claims distinct from accepted evidence.
+Start with reproducible observations if the
 overall acceptance criterion is unclear. Label each result with its evidence and scope:
 a passing baseline does not establish that the device is stable enough. Record what still
 needs a user decision. Never invent a threshold on the user's behalf."""

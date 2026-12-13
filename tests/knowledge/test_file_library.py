@@ -14,7 +14,7 @@ from noema.api import dispatch
 from tests.support.vocabulary import BASE, DECISION, ProtocolCase, component, document
 
 
-EMPTY = {"format": 1, "revisions": []}
+EMPTY = {"format": 2, "revisions": []}
 MANIFEST = "library.json"
 
 
@@ -55,8 +55,10 @@ class FileLibraryTests(ProtocolCase):
             library=self.library if library is None else library,
         )
 
-    def preview(self, **draft):
-        preview = self.result("publish", kind="knowledge", preview=True, **draft)
+    def preview(self, *, workspace=None, **draft):
+        revision = self.result("publish", workspace=workspace, kind="knowledge", **draft)
+        preview = self.result("admit", workspace=workspace, graph=revision["graph"], preview=True)
+        self.assertEqual(preview["digest"], revision["digest"])
         paths = preview["library_files"]
         self.assertIsInstance(paths, list)
         self.assertTrue(paths, preview)
@@ -68,9 +70,13 @@ class FileLibraryTests(ProtocolCase):
             self.assertTrue(path.parts, entry)
         return preview
 
-    def publish_review(self, preview, **draft):
+    def accept(self, preview, *, workspace=None):
         result = self.result(
-            "publish", kind="knowledge", review=preview["review"], decision=DECISION, **draft
+            "admit",
+            workspace=workspace,
+            graph=preview["graph"],
+            review=preview["review"],
+            decision=DECISION,
         )
         self.assertFalse(result.get("preview"), result)
         for relative in preview["library_files"]:
@@ -116,7 +122,7 @@ class FileLibraryTests(ProtocolCase):
             source.write_text(json.dumps(graph), encoding="utf-8")
             preview = self.preview(file=str(source))
             files.update(preview["library_files"])
-            graph_ids.add(self.publish_review(preview, file=str(source))["graph"])
+            graph_ids.add(self.accept(preview)["graph"])
 
         git(self.library, "add", "--", *sorted(files))
         git(self.library, "commit", "-qm", "Publish both readings")
@@ -140,9 +146,10 @@ class FileLibraryTests(ProtocolCase):
         git(self.library, "switch", "-qc", "with-meter")
         draft = self.constant_component("meter", 37)
         preview = self.preview(document=draft)
-        revision = self.publish_review(preview, document=draft)["graph"]
+        revision = self.accept(preview)["graph"]
         git(self.library, "add", "--", MANIFEST, *preview["library_files"])
         git(self.library, "commit", "-qm", "Publish meter")
+        self.workspace = self.base / "library-reader"
         plan = self.plan_for(self.goal(), "meter")
         historical = BASE + "completed-before-removal"
         self.assertEqual(
@@ -190,19 +197,68 @@ class FileLibraryTests(ProtocolCase):
         draft = self.constant_component("repeatable", 51)
         preview = self.preview(document=draft)
         self.assertEqual(json.loads((self.library / MANIFEST).read_text()), EMPTY)
-        self.assertEqual(self.result("discover")["candidates"], [])
-        first = self.publish_review(preview, document=draft)
+        self.assertEqual(self.result("discover")["candidates"][0]["sources"], ["project"])
+        first = self.accept(preview)
         paths = {self.library / path for path in [MANIFEST, *preview["library_files"]]}
         original = {path: path.read_bytes() for path in paths}
-        second = self.publish_review(preview, document=draft)
+        second = self.accept(preview)
         self.assertEqual((first["graph"], first["digest"]), (second["graph"], second["digest"]))
         self.assertEqual({path: path.read_bytes() for path in paths}, original)
         self.assertEqual(len(json.loads((self.library / MANIFEST).read_text())["revisions"]), 1)
         cards = self.result("discover", workspace=self.base / "fresh")["candidates"]
         self.assertEqual([c["graph"] for c in cards], [first["graph"]])
 
+    def test_old_manifest_and_missing_or_changed_author_decision_are_not_accepted(self):
+        self.accept(self.preview(document=component("meter")))
+        manifest = self.library / MANIFEST
+        original = manifest.read_bytes()
+        for case in ("old", "remove", "decision", "review", "digest", "candidates"):
+            with self.subTest(case=case):
+                data = json.loads(original)
+                entry = data["revisions"][0]
+                if case == "old":
+                    data["format"] = 1
+                elif case == "remove":
+                    del entry["admission"]
+                elif case == "decision":
+                    entry["admission"]["decision"]["reason"] = "changed"
+                elif case == "candidates":
+                    entry["admission"]["reuse_candidates"].append({"graph": BASE + "other"})
+                else:
+                    entry["admission"][case] = "sha256:" + "0" * 64
+                manifest.write_text(json.dumps(data))
+                self.assertIn("error", self.request("discover"))
+                self.assertIn("error", self.request("discover", workspace=self.base / "fresh"))
+
+    def test_comparison_is_not_a_dependency_but_a_used_revision_requires_admission(self):
+        comparison = self.publish(component("other"))["graph"]
+        dependency = self.publish(component("part", provides=":Part"))["graph"]
+        parent = self.publish(
+            component("parent", properties=f":parent n:usesGraph <{dependency}> .")
+        )["graph"]
+        self.assertIn("error", self.request("admit", graph=parent, preview=True))
+        self.admit(dependency)
+        release = self.admit(parent)
+        self.assertEqual([r["graph"] for r in release["reuse_candidates"]], [comparison])
+        manifest = json.loads((self.library / MANIFEST).read_bytes())
+        expected = {parent, dependency}
+        self.assertEqual({r["graph"] for r in manifest["revisions"]}, expected)
+        bundle = self.base / "delivery"
+        self.result("export-bundle", roots=[parent], directory=str(bundle))
+        rows = json.loads((bundle / "manifest.json").read_bytes())["graphs"]
+        self.assertEqual({r["graph"] for r in rows}, expected)
+        for source, blocked in ((comparison, False), (dependency, True)):
+            self.result(
+                "disposition",
+                graph=source,
+                request=source + "/stop",
+                state="withdrawn",
+                reason="changed",
+            )
+            self.assertEqual(self.result("impact", graph=parent)["unavailable"], blocked)
+
     def test_failed_manifest_replace_preserves_prior_publication_and_allows_retry(self):
-        prior = self.publish(self.constant_component("prior", 19))["graph"]
+        prior = self.accept(self.preview(document=self.constant_component("prior", 19)))["graph"]
         draft = self.constant_component("next-reading", 73)
         preview = self.preview(document=draft)
         revision = preview["graph"]
@@ -221,22 +277,21 @@ class FileLibraryTests(ProtocolCase):
 
         with patch("noema.file_library.os.replace", new=fail_new_manifest):
             reply = self.request(
-                "publish",
-                kind="knowledge",
-                document=draft,
+                "admit",
+                graph=revision,
                 review=preview["review"],
                 decision=DECISION,
             )
         self.assertIn("injected manifest replacement failure", reply["error"]["message"])
         self.assertEqual(library_files(), before)
-        self.assertNotIn(revision, self.result("inspect")["graphs"])
+        self.assertIn(revision, self.result("inspect")["graphs"])
         reader = self.base / "reader"
         cards = self.result("discover", workspace=reader)["candidates"]
         self.assertEqual([card["graph"] for card in cards], [prior])
 
-        published = self.publish_review(preview, document=draft)
+        published = self.accept(preview)
         after = library_files()
-        replay = self.publish_review(preview, document=draft)
+        replay = self.accept(preview)
         self.assertEqual((replay["graph"], replay["digest"]), (revision, published["digest"]))
         self.assertEqual(library_files(), after)
         entries = json.loads(manifest.read_bytes())["revisions"]
@@ -265,7 +320,7 @@ class FileLibraryTests(ProtocolCase):
         self.assertEqual(json.loads((self.library / MANIFEST).read_bytes()), EMPTY)
         draft = component("reader", properties=f":reader n:usesGraph <{dependency}> .", states="")
         preview = self.preview(document=draft)
-        revision = self.publish_review(preview, document=draft)["graph"]
+        revision = self.accept(preview)["graph"]
         git(self.library, "add", "--", *preview["library_files"])
         git(self.library, "commit", "-qm", "Reader with pinned data step")
         self.switch_to_fresh_clone()
@@ -291,11 +346,7 @@ class FileLibraryTests(ProtocolCase):
         """,
         )
         params = {"kind": "knowledge", "document": draft}
-        reply = self.request("publish", **params, preview=True)
-        if "error" not in reply:
-            reply = self.request(
-                "publish", **params, review=reply["result"]["review"], decision=DECISION
-            )
+        reply = self.request("publish", **params)
         self.assertIn("error", reply)
         self.assertEqual(json.loads((self.library / MANIFEST).read_text()), EMPTY)
         self.assertEqual(self.result("discover")["candidates"], [])
@@ -303,7 +354,7 @@ class FileLibraryTests(ProtocolCase):
     def test_missing_or_modified_checkout_blob_cannot_be_masked_by_cached_bytes(self):
         draft = self.constant_component("sample", 78713)
         preview = self.preview(document=draft)
-        self.publish_review(preview, document=draft)
+        self.accept(preview)
         payloads = [self.library / entry for entry in preview["library_files"]]
         (material,) = [path for path in payloads if path.read_bytes() == b"78713"]
         self.workspace = self.base / "consumer"
@@ -329,7 +380,7 @@ class FileLibraryTests(ProtocolCase):
     def test_tampered_revision_is_not_discovered_or_executed(self):
         draft = self.constant_component("meter", 11)
         preview = self.preview(document=draft)
-        revision = self.publish_review(preview, document=draft)["graph"]
+        revision = self.accept(preview)["graph"]
         plan = self.plan_for(self.goal(), "meter")
         claim = b"Deliver the specified output for meter"
         for entry in preview["library_files"]:
@@ -356,13 +407,13 @@ class FileLibraryTests(ProtocolCase):
             workspace = self.base / ("writer-" + name)
             doc = component(name, provides=":" + name + "-output")
             preview = self.preview(document=doc, workspace=workspace)
-            drafts[name] = (doc, preview, workspace)
+            drafts[name] = (preview, workspace)
         start = Barrier(2)
 
         def publish(name):
-            doc, preview, workspace = drafts[name]
+            preview, workspace = drafts[name]
             start.wait(timeout=15)
-            return self.publish_review(preview, document=doc, workspace=workspace)["graph"]
+            return self.accept(preview, workspace=workspace)["graph"]
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             published = list(pool.map(publish, drafts))
@@ -382,12 +433,11 @@ class FileLibraryTests(ProtocolCase):
         preview = self.preview(document=draft)
         for action, params in (
             ("discover", {}),
-            ("publish", {"document": draft, "kind": "knowledge", "preview": True}),
+            ("admit", {"graph": preview["graph"], "preview": True}),
             (
-                "publish",
+                "admit",
                 {
-                    "document": draft,
-                    "kind": "knowledge",
+                    "graph": preview["graph"],
                     "review": preview["review"],
                     "decision": DECISION,
                 },
@@ -397,5 +447,4 @@ class FileLibraryTests(ProtocolCase):
                 reply = self.request(action, library=unrelated, **params)
                 self.assertEqual(list(unrelated.iterdir()), [marker])
                 self.assertEqual(marker.read_bytes(), b"Keep my notes.\n")
-                if action == "publish" and not params.get("preview"):
-                    self.assertIn("error", reply)
+                self.assertIn("error", reply)

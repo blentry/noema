@@ -6,7 +6,8 @@ equals and selects then/else. Loop enters body up to maxIterations times (an
 optional guard tests before each iteration). Its body returns to the loop.
 Fork starts every branch with a copy of the input. All branches must reach join.
 Invoke enters the referenced component's entry. Final returns from an invocation.
-External waits for a keyed answer. Data reads pinned material. Bound and Check
+External requests a typed, attributed answer using only mapped inputs.
+Data reads pinned material. Bound and Check
 run digest-pinned Python. A Check can cite the claim its evidence assesses.
 
 Bound and Invoke map ports with input/output nodes carrying portName (local)
@@ -56,7 +57,7 @@ from pyoxigraph import (
     Store,
 )
 
-from . import cwl, knowledge, material_values
+from . import claim_proofs, cwl, knowledge, mappings, material_values, resources
 from .rdf import NOEMA
 
 RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
@@ -124,6 +125,37 @@ def _key(term):
     raise WorkflowError(f"Expected a nonempty key, got {term}")
 
 
+def _text(term, prop):
+    if (
+        not isinstance(term, Literal)
+        or term.datatype.value != XSD + "string"
+        or not term.value.strip()
+    ):
+        raise WorkflowError(f"Expected nonempty text for {prop}")
+    return term.value
+
+
+def _answer(answer):
+    fields = {"request", "respondent", "role", "basis", "conditions"}
+    if not isinstance(answer, dict) or set(answer) not in (fields | {"value"}, fields | {"unable"}):
+        raise WorkflowError(
+            "Answer requires request, respondent, role, basis, conditions and value or unable"
+        )
+    for name in ("request", "respondent", "role", "basis", "unable"):
+        if name in answer and (not isinstance(answer[name], str) or not answer[name].strip()):
+            raise WorkflowError(f"Expected nonempty text for {name}")
+    for name in ("request", "respondent"):
+        _iri(answer[name])
+    conditions = answer["conditions"]
+    if (
+        not isinstance(conditions, list)
+        or any(not isinstance(c, str) or not c.strip() for c in conditions)
+        or len(set(conditions)) != len(conditions)
+    ):
+        raise WorkflowError("Answer conditions must be distinct nonempty strings")
+    return {**answer, "conditions": sorted(conditions)}
+
+
 def _one(values, subject, prop, required=True):
     if len(values) == 1:
         return next(iter(values))
@@ -157,6 +189,13 @@ EDGES = {
 }
 
 
+@dataclass(frozen=True)
+class Coverage:
+    component: NamedNode
+    revision: NamedNode
+    claims: frozenset[NamedNode]
+
+
 @dataclass
 class State:
     kind: str
@@ -165,11 +204,17 @@ class State:
     inputs: dict = field(default_factory=dict)
     outputs: dict = field(default_factory=dict)
     guard: tuple | None = None
+    converge: str = ""
+    guarded_keys: set | None = field(default_factory=set)
     iterations: int = 0
     question: str | None = None
+    respondent_roles: set = field(default_factory=set)
+    acceptance_basis: str | None = None
+    on_unable: str | None = None
     answer_port: knowledge.Port | None = None
     answer_concept: str | None = None
     result_key: str | None = None
+    connection: dict | None = None
     source: str | None = None
     function: str = ""
     parameters: dict = field(default_factory=dict)
@@ -181,19 +226,30 @@ class State:
     environment_commands: dict = field(default_factory=dict)
     media_type: str | None = None
     claim: NamedNode | None = None
+    claims: set = field(default_factory=set)
     checker: NamedNode | None = None
+    subject_ports: frozenset = frozenset()
+    independent: bool = False
+    premises: tuple = ()
     evidence_kind: str | None = None
     required_kind: str | None = None
     min_grade: int = 0
     evidence: tuple = ()
     required: set = field(default_factory=set)
+    component: NamedNode | None = None
+    revision: NamedNode | None = None
+    implementation: NamedNode | None = None
+    implementation_graph: NamedNode | None = None
+    conditions: set = field(default_factory=set)
     coverage: dict = field(default_factory=dict)
+    coverage_conditions: dict = field(default_factory=dict)
+    upstream: dict = field(default_factory=dict)
+    internal_inputs: set = field(default_factory=set)
     input_ports: dict = field(default_factory=dict)
     output_ports: dict = field(default_factory=dict)
     external: bool | None = None
     idempotent: bool = False
     runtime: str | None = None
-    resources: dict = field(default_factory=dict)
 
 
 class Program:
@@ -206,6 +262,7 @@ class Program:
         self.quads = Dataset(db.quads_for_pattern(None, None, None, self.header))
         self.entry = _iri(self.one(plan, "entry")).value
         self.required = {_iri(v).value for v in self.values(plan, n("requiresCheck"))}
+        self.acceptance = {_iri(v).value for v in self.values(plan, n("acceptance"))}
         self.graphs = {self.header, *(_iri(obj) for obj in self.values(plan, n("usesGraph")))}
         if execution in self.graphs or execution == plan:
             raise WorkflowError("Execution IRI collides with the plan or its knowledge graphs")
@@ -224,17 +281,28 @@ class Program:
         self.port_facts = {}
         self.available_ports = {}
         self.result_ports = []
+        self.results = {
+            _key(self.one(binding, "dataKey", graph=self.header))
+            for binding in self.values(plan, n("resultBinding"), self.header)
+        }
         goal_graph = self.one(plan, "goalGraph", False, graph=self.header)
         if goal_graph is not None:
             if goal_graph not in self.graphs:
                 raise WorkflowError(f"Unpinned goal graph {goal_graph}")
             goal = self.one(plan, "goal", graph=self.header)
+            self.acceptance.update(
+                _iri(v).value for v in self.values(goal, n("acceptance"), goal_graph)
+            )
             imports = self.values(goal, n("usesGraph"), goal_graph)
             self.available_ports = self.ports(goal, "availablePort", goal_graph, imports=imports)
             required = self.ports(goal, "requiredPort", goal_graph, imports=imports)
-            bindings = self.mapping(
-                plan, "resultBinding", "concept", "dataKey", _key, graph=self.header
-            )
+            bindings = {}
+            for item in self.values(plan, n("resultBinding"), self.header):
+                name = self.one(item, "portName", False, graph=self.header)
+                key = _key(name or self.one(item, "concept", graph=self.header))
+                if key in bindings:
+                    raise WorkflowError(f"Duplicate result binding for {key}")
+                bindings[key] = _key(self.one(item, "dataKey", graph=self.header))
             for concept, port in required.items():
                 if concept not in bindings:
                     raise WorkflowError(f"Missing result binding for {concept}")
@@ -242,11 +310,21 @@ class Program:
         declared_inputs = self.available_ports.copy()
         stage_keys = set()
         subject_bindings = {}
+        self.previous = self.one(plan, "previousExecution", False, graph=self.header)
+        self.stage_sources = {}
         for binding in self.values(plan, n("stageInput"), self.header):
             key = _iri(self.one(binding, "dataKey", graph=self.header)).value
             if key in stage_keys:
                 raise WorkflowError(f"Duplicate stage input for {key}")
             stage_keys.add(key)
+            source = self.one(binding, "fromExecution", False, graph=self.header)
+            original = self.one(binding, "fromKey", False, graph=self.header)
+            if (source is None) != (original is None):
+                raise WorkflowError("A stage input needs both fromExecution and fromKey")
+            if source is not None:
+                self.stage_sources[key] = _iri(source), _iri(original).value
+            elif self.previous is not None:
+                self.stage_sources[key] = self.previous, key
             concept = self.one(binding, "actualConcept", False, graph=self.header)
             port = self.bound_port(binding, _iri(concept).value if concept else key, required=True)
             declared = declared_inputs.get(key)
@@ -261,6 +339,56 @@ class Program:
             (key, declared_inputs[key]) for key in sorted(stage_keys & declared_inputs.keys())
         )
         self.validate()
+        self.conditions = self.plan_conditions(plan)
+
+    def plan_conditions(self, plan):
+        """Scope declared gaps to their calls; unidentified premises apply to the plan."""
+        limits = {r: {r.value} for r in self.values(plan, n("unverified"), self.header)}
+        for decision in self.values(plan, n("evidenceDecision"), self.header):
+            if items := self.values(decision, n("limit"), self.header):
+                req = self.one(decision, "requirement", graph=self.header)
+                limits.setdefault(req, set()).update(v.value for v in items)
+        global_limits = {v.value for v in self.values(plan, n("condition"), self.header)}
+        for requirement, conditions in limits.items():
+            components = self.values(requirement, n("component"))
+            revisions = self.values(requirement, n("componentGraph"))
+            claims = self.values(requirement, n("claim"))
+            matched = False
+            for state in self.states.values():
+                if state.kind != "Invoke":
+                    continue
+                for mapping, target in ((None, state), *state.coverage.items()):
+                    if components and target.component not in components:
+                        continue
+                    if revisions and target.revision not in revisions:
+                        continue
+                    if not (components or claims):
+                        continue
+                    if claims and target.claims and claims.isdisjoint(target.claims):
+                        continue
+                    if not components and not target.claims:
+                        continue
+                    if mapping is None:
+                        state.conditions.update(conditions)
+                    else:
+                        state.coverage_conditions.setdefault(mapping, set()).update(conditions)
+                    matched = True
+            if not matched:
+                global_limits.update(conditions)
+        return frozenset(global_limits)
+
+    def member_keys(self, invoke, mapping, direction):
+        """The public boundary carries member port names or their default concept keys."""
+        target = invoke.coverage[mapping]
+        prop = n("provides" if direction == "output" else "requires")
+        unported = self.values(target.component, prop, target.revision)
+        keys = set()
+        for node in self.values(target.component, n(direction + "Port"), target.revision):
+            unported.discard(self.one(node, "concept", graph=target.revision))
+            if direction == "input" and (mapping, node) in invoke.internal_inputs:
+                continue
+            keys.add(_key(self.one(node, "portName", graph=target.revision)))
+        return keys | {v.value for v in unported}
 
     def read_port(self, graph, node):
         if graph not in self.port_facts:
@@ -288,7 +416,9 @@ class Program:
                 owners = {g for g in {graph, *imports} if self.values(node, n("concept"), g)}
                 owner = _one(owners, node, "pinned port description")
             concept, port = self.read_port(owner, node)
-            key = concept.value if imports is not None else port.name
+            if prop == "outputPort" and "projectFrom" in port.rules:
+                continue
+            key = knowledge.position(port, concept).value if imports is not None else port.name
             if key in result:
                 raise WorkflowError(f"Duplicate {prop} for {key}")
             result[key] = port
@@ -352,13 +482,20 @@ class Program:
                 }
                 revision = _one(owners, callee, "component revision")
             interface, declaration = callee, revision
+            s.implementation, s.implementation_graph = callee, revision
             if n("ImplementationBinding") in self.values(callee, TYPE, revision):
                 interface = self.one(callee, "implements", graph=revision)
                 declaration = self.one(callee, "componentGraph", graph=revision)
+                s.implementation = self.one(callee, "usesImplementation", False, graph=revision)
+                s.implementation_graph = self.one(
+                    callee, "implementationGraph", False, graph=revision
+                )
                 if declaration not in self.graphs:
                     raise WorkflowError("Unpinned component interface")
             s.input_ports = self.ports(interface, "inputPort", declaration)
             s.output_ports = self.ports(interface, "outputPort", declaration)
+            s.component, s.revision = interface, declaration
+            s.claims = {_iri(c) for c in self.values(interface, n("claim"), declaration)}
             inherited = self.external_effect(callee, revision)
             if inherited is not None:
                 s.external = inherited or bool(s.external)
@@ -368,10 +505,6 @@ class Program:
                 _iri(obj).value for obj in self.values(callee, n("requiresCheck"), revision)
             }
             s.required.update(_iri(obj).value for obj in self.values(node, n("requiresCheck")))
-            s.coverage = {
-                _iri(mapping): {_iri(c) for c in self.values(mapping, n("claim"))}
-                for mapping in self.values(node, n("coverage"))
-            }
         if kind == "Fork":
             s.branches = tuple(sorted(_iri(v).value for v in self.values(node, n("branch"))))
             if len(s.branches) < 2:
@@ -387,7 +520,24 @@ class Program:
             claim = self.one(node, "claim", False)
             if claim is not None:
                 s.claim = _iri(claim)
-                s.checker = _iri(self.one(s.claim, "checker"))
+                s.checker = _iri(self.one(node, "checker", False) or self.one(s.claim, "checker"))
+                s.subject_ports = frozenset(_key(p) for p in self.values(s.claim, n("portName")))
+                independent = self.one(node, "independent", False)
+                if independent not in (None, Literal(True), Literal(False)):
+                    raise WorkflowError(f"Invalid independent declaration on {node}")
+                s.independent = independent == Literal(True)
+                if s.independent and not s.subject_ports:
+                    raise WorkflowError(
+                        "Independent checks must identify the claim's subject portName"
+                    )
+                s.premises = tuple(
+                    sorted(
+                        _iri(v).value
+                        for v in (
+                            self.values(node, n("premise")) | self.values(s.claim, n("premise"))
+                        )
+                    )
+                )
                 if self.one(node, "source", False) is not None:
                     raise WorkflowError(f"{node} declares both a claim checker and a direct source")
                 s.parameters = self.mapping(s.claim, "hasParameter", "key", "value", _value)
@@ -400,7 +550,32 @@ class Program:
                     if type(s.min_grade) is not int or s.min_grade < 0:
                         raise WorkflowError(f"{s.claim} needs a nonnegative integer minGrade")
             s.evidence = tuple(_iri(obj) for obj in self.values(node, n("evidence")))
-        if kind in {"Bound", "Invoke", "Check"}:
+        if kind in {"Invoke", "Check"}:
+            for mapping in self.values(node, n("coverage")):
+                target = Coverage(
+                    _iri(self.one(mapping, "component")),
+                    _iri(self.one(mapping, "componentGraph")),
+                    frozenset(_iri(c) for c in self.values(mapping, n("claim"))),
+                )
+                if not target.claims or target.revision not in self.graphs:
+                    raise WorkflowError(f"Missing claims or unpinned coverage on {mapping}")
+                if kind == "Check" and s.claim not in target.claims:
+                    raise WorkflowError(f"{mapping} does not cover the claim of {node}")
+                s.coverage[_iri(mapping) if kind == "Invoke" else mapping] = target
+        if kind == "Invoke":
+            upstream = {mapping: set() for mapping in s.coverage}
+            for edge in self.values(node, n("internalBinding")):
+                source = _iri(self.one(edge, "fromCoverage"))
+                dest = _iri(self.one(edge, "toCoverage"))
+                if source not in upstream or dest not in upstream:
+                    raise WorkflowError(f"Internal binding {edge} crosses invocation boundaries")
+                upstream[dest].add(source)
+                s.internal_inputs.add((dest, _iri(self.one(edge, "targetPort"))))
+            try:
+                s.upstream = {m: upstream[m] for m in TopologicalSorter(upstream).static_order()}
+            except CycleError as exc:
+                raise WorkflowError(f"Cyclic internal bindings on {node}") from exc
+        if kind in {"Bound", "Invoke", "Check", "External"}:
             s.inputs = self.mapping(node, "input", "portName", "dataKey", _key)
             s.outputs = self.mapping(node, "output", "portName", "dataKey", _key)
             if len(set(s.outputs.values())) != len(s.outputs):
@@ -413,7 +588,27 @@ class Program:
                 raise WorkflowError(f"Unsupported runtime {s.runtime!r} on {binding}")
             if s.runtime == "CWL12" and kind != "Bound":
                 raise WorkflowError("CWL12 is supported on Bound states")
-            source = self.one(binding, "source", kind == "Bound" or s.claim is not None)
+            connection = self.one(node, "connection", False)
+            if connection is not None:
+                if (
+                    kind != "Bound"
+                    or s.runtime
+                    or s.external
+                    or not isinstance(connection, Literal)
+                    or connection.datatype != JSON
+                    or not isinstance(_value(connection), dict)
+                    or set(s.inputs) != {"input"}
+                    or set(s.outputs) != {"output"}
+                    or self.values(node, n("source"))
+                ):
+                    raise WorkflowError(f"Invalid connection binding on {node}")
+                s.connection = _value(connection)
+                if self.values(node, n("sourcePort"), self.header):
+                    concept = self.one(node, "concept", graph=self.header)
+                    s.output_ports["output"] = self.bound_port(node, concept.value, required=True)
+            source = self.one(
+                binding, "source", s.connection is None and (kind == "Bound" or s.claim is not None)
+            )
             if source is not None:
                 s.source = _source(source)
                 if s.runtime == "CWL12":
@@ -468,17 +663,24 @@ class Program:
             ):
                 raise WorkflowError(f"{node} requires a guardKey/equals pair or a check source")
         if kind == "External":
-            question = self.one(node, "question", False)
-            s.question = _key(question) if question is not None else None
-            port = self.one(node, "answerPort", False)
-            if port is not None:
-                owner = _one(
-                    {g for g in self.graphs if self.values(port, n("concept"), g)},
-                    port,
-                    "answer port graph",
-                )
-                concept, s.answer_port = self.read_port(owner, port)
-                s.answer_concept = concept.value
+            s.question = _text(self.one(node, "question"), "question")
+            s.acceptance_basis = _text(self.one(node, "acceptanceBasis"), "acceptanceBasis")
+            s.respondent_roles = {
+                _text(role, "respondentRole") for role in self.values(node, n("respondentRole"))
+            }
+            if not s.respondent_roles or not s.respondent_roles <= {"author", "ai"}:
+                raise WorkflowError(f"{node} requires respondentRole author or ai")
+            s.on_unable = _text(self.one(node, "onUnable"), "onUnable")
+            if s.on_unable not in {"reject", "retry"}:
+                raise WorkflowError(f"{node} requires onUnable reject or retry")
+            port = self.one(node, "answerPort")
+            owner = _one(
+                {g for g in self.graphs if self.values(port, n("concept"), g)},
+                port,
+                "answer port graph",
+            )
+            concept, s.answer_port = self.read_port(owner, port)
+            s.answer_concept = concept.value
         if kind in {"Bound", "External", "Data"}:
             key = self.one(node, "resultKey", kind != "Bound")
             if key is not None:
@@ -521,12 +723,52 @@ class Program:
             dag[job] = children
             jobs.extend(children)
         try:
-            TopologicalSorter(dag).prepare()
+            order = list(TopologicalSorter(dag).static_order())
         except CycleError as exc:
             raise WorkflowError("Unbounded transition or recursive invocation") from exc
+        # Within a region, calls, loops and forks return to their last successor.
+        # A guard controls writes up to the first state both paths must reach.
+        post, depth = {}, {None: 0}
+        for job in order:
+            state = self.states[job[0]]
+            children = dag[job]
+            common = children[-1] if children else None
+            if state.kind == "Guard":
+                left, right = children
+                while left != right:
+                    if depth[left] >= depth[right]:
+                        left = post[left]
+                    else:
+                        right = post[right]
+                common = left
+                state.converge = common[0] if common else ""
+                state.guarded_keys = self.guarded_writes(state.edges.values(), state.converge)
+            elif state.kind == "Loop" and state.guard:
+                state.guarded_keys = self.guarded_writes([state.edges["body"]], job[0])
+            post[job] = common
+            depth[job] = 1 + depth[common]
         required = self.required.union(*(s.required for s in self.states.values()))
         if required - {name for name, s in self.states.items() if s.kind == "Check"}:
             raise WorkflowError("Plan requires an unreachable or undefined Check")
+
+    def guarded_writes(self, entries, stop):
+        """An untaken update also selects a value: the one retained at convergence."""
+        todo, seen, keys = list(entries), {stop}, set()
+        while todo:
+            name = todo.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            state = self.states[name]
+            if state.result_key:
+                keys.add(state.result_key)
+            elif state.kind in {"Bound", "Invoke"}:
+                if not state.outputs:
+                    return None
+                keys.update(state.outputs.values())
+            todo.extend(state.branches)
+            todo.extend(value for edge, value in state.edges.items() if edge != "entry")
+        return keys
 
 
 def _raw(load_blob, ref):
@@ -661,12 +903,78 @@ def _call(s, data, load_blob, action_key, *, on_keyed=None, require_key=False):
 
 
 @dataclass
+class Dependencies:
+    values: dict[str, frozenset[str]] = field(default_factory=dict)
+    origins: dict[str, frozenset[str]] = field(default_factory=dict)
+    controls: dict[str, frozenset[str]] = field(default_factory=dict)
+    written: set[str] = field(default_factory=set)
+
+    def active(self):
+        return frozenset().union(*self.controls.values())
+
+    def guard(self, stop, conditions):
+        if conditions:
+            self.controls[stop] = self.controls.get(stop, frozenset()) | conditions
+
+    def branch(self, state, data, stop):
+        if conditions := self.values.get(state.guard[0]):
+            self.guard(stop, conditions)
+            for key in data if state.guarded_keys is None else data.keys() & state.guarded_keys:
+                self.values[key] = conditions | self.values.get(key, frozenset())
+
+    def inputs(self, state):
+        if state.guard:
+            local = state.guard[0]
+            keys = [state.inputs.get(local)] if state.inputs else [local]
+        elif state.inputs or state.kind == "External":
+            keys = state.inputs.values()
+        else:
+            keys = self.values
+        return self.active().union(*(self.values[k] for k in keys if k in self.values))
+
+    def child(self, mapping=None):
+        local = Dependencies()
+        local.guard("", self.active())
+        local.values = (
+            {name: self.values[k] for name, k in mapping.items() if k in self.values}
+            if mapping
+            else self.values.copy()
+        )
+        local.origins = (
+            {name: self.origins[k] for name, k in mapping.items() if k in self.origins}
+            if mapping
+            else self.origins.copy()
+        )
+        return local
+
+    def sources(self, keys):
+        return frozenset().union(*(self.origins.get(k, ()) for k in keys))
+
+    def write(self, key, conditions, origins=None):
+        self.written.add(key)
+        if origins is not None:
+            self.origins[key] = frozenset(origins)
+        if conditions:
+            self.values[key] = frozenset(conditions)
+        else:
+            self.values.pop(key, None)
+
+
+@dataclass
 class Frame:
     state: str
     data: dict
     loops: dict = field(default_factory=dict)
     passed: set = field(default_factory=set)
     external: bool = False
+    deps: Dependencies = field(default_factory=Dependencies)
+    witnesses: set = field(default_factory=set)
+    invocation: NamedNode | None = None
+
+    def binding(self, key):
+        value = self.data[key]
+        digest = _blob_value(value) or _digest(_json(value).encode())
+        return key, BLOB + digest, tuple(sorted(self.deps.origins.get(key, ())))
 
 
 @dataclass
@@ -685,6 +993,30 @@ def _node(*parts):
 
 def _literal(value):
     return Literal(_json(value), datatype=JSON)
+
+
+def _handoff(journal, token, state):
+    request = NamedNode(token.request)
+    port = state.answer_port
+    return {
+        "request": token.request,
+        "state": token.state,
+        "key": state.result_key,
+        "question": state.question,
+        "context": _value(journal.one(request, "context")),
+        "conditions": sorted(c.value for c in journal.values(request, "condition")),
+        "concept": state.answer_concept,
+        "answer_port": {
+            **port.witness(),
+            "facets": {
+                path: {key: getattr(v, "value", str(v)) for key, v in terms.items()}
+                for path, terms in sorted(port.facets.items())
+            },
+        },
+        "respondent_roles": sorted(state.respondent_roles),
+        "acceptance_basis": state.acceptance_basis,
+        "on_unable": state.on_unable,
+    }
 
 
 class Journal:
@@ -706,17 +1038,70 @@ class Journal:
     def add(self, s, p, o):
         self.facts.append((s, n(p) if isinstance(p, str) else p, o))
 
+    def conditions(self, node, conditions):
+        for condition in conditions:
+            self.add(node, "condition", Literal(condition))
+
+    def claim_conditions(self, judgment=None):
+        result = {}
+        if judgment is None:
+            pairs = (
+                (q.subject, q.object)
+                for q in self.db.quads_for_pattern(None, n("claim"), None, self.root)
+            )
+        else:
+            pairs = (
+                (item, self.one(item, "claim"))
+                for item in self.values(judgment, "claimJudgment")
+                if not self.values(self.one(item, "claimInstance"), "supersededBy")
+            )
+        for item, claim in pairs:
+            if limits := self.values(item, "condition"):
+                result.setdefault(claim.value, set()).update(c.value for c in limits)
+        return result
+
+    def completed(self, plan):
+        if self.head is None:
+            raise WorkflowError("Execution has no checkpoint")
+        if self.one(self.head, "status") != Literal("completed"):
+            raise WorkflowError("Execution is not completed")
+        if self.one(self.root, "executesPlan") != plan:
+            raise WorkflowError("Execution belongs to a different plan")
+        if self.one(self.root, "status") != Literal("completed"):
+            raise WorkflowError("Execution is not terminal and completed")
+        judgment = self.one(self.root, "judgment")
+        accepted = self.one(judgment, "accepted", False)
+        if accepted != Literal(True) and (
+            accepted is not None or not self.values(judgment, "condition")
+        ):
+            raise WorkflowError("Execution has no accepted judgment or conditional result")
+        return self.tokens()["root"]
+
     def frame(self, node, frame):
         self.add(node, "state", NamedNode(frame.state))
+        if frame.invocation is not None:
+            self.add(node, "invocation", frame.invocation)
         if frame.external:
             self.add(node, "externalEffect", Literal(True))
         for name in frame.passed:
             self.add(node, "passedCheck", NamedNode(name))
+        for event in frame.witnesses:
+            self.add(node, "coverageEvidence", event)
+        for key in frame.deps.written:
+            self.add(node, "writtenKey", Literal(key))
+        if frame.deps.controls:
+            controls = {k: sorted(v) for k, v in frame.deps.controls.items()}
+            self.add(node, "controlConditions", _literal(controls))
         for key, value in frame.data.items():
-            binding = _node("binding", key, value)
+            conditions = sorted(frame.deps.values.get(key, ()))
+            origins = sorted(frame.deps.origins.get(key, ()))
+            binding = _node("binding", key, value, conditions, origins)
             self.add(node, "binding", binding)
             self.add(binding, "dataKey", Literal(key))
             self.add(binding, "value", _literal(value))
+            self.conditions(binding, conditions)
+            for origin in origins:
+                self.add(binding, "origin", NamedNode(origin))
         for state, count in frame.loops.items():
             counter = _node("counter", state, count)
             self.add(node, "counter", counter)
@@ -724,10 +1109,17 @@ class Journal:
             self.add(counter, "iterations", Literal(count))
 
     def read_frame(self, node):
-        data = {
-            self.one(b, "dataKey").value: _value(self.one(b, "value"))
-            for b in self.values(node, "binding")
-        }
+        data = {}
+        deps = Dependencies(written={v.value for v in self.values(node, "writtenKey")})
+        if controls := self.one(node, "controlConditions", False):
+            deps.controls = {k: frozenset(v) for k, v in _value(controls).items()}
+        for binding in self.values(node, "binding"):
+            key = self.one(binding, "dataKey").value
+            data[key] = _value(self.one(binding, "value"))
+            if conditions := self.values(binding, "condition"):
+                deps.values[key] = frozenset(c.value for c in conditions)
+            if origins := self.values(binding, "origin"):
+                deps.origins[key] = frozenset(c.value for c in origins)
         loops = {
             self.one(c, "state").value: int(self.one(c, "iterations").value)
             for c in self.values(node, "counter")
@@ -739,6 +1131,9 @@ class Journal:
             loops,
             passed,
             bool(self.values(node, "externalEffect")),
+            deps,
+            set(self.values(node, "coverageEvidence")),
+            self.one(node, "invocation", False),
         )
 
     def tokens(self):
@@ -751,16 +1146,12 @@ class Journal:
             request = self.one(node, "request", False)
             action = self.one(node, "pendingAction", False)
             t = Token(
-                frame.state,
-                frame.data,
-                frame.loops,
-                frame.passed,
-                frame.external,
-                [self.read_frame(f) for f in frames],
-                request.value if request else None,
-                bool(self.values(node, "joining")),
-                bool(self.values(node, "arrived")),
-                action.value if action else None,
+                **vars(frame),
+                stack=[self.read_frame(f) for f in frames],
+                request=request.value if request else None,
+                joining=bool(self.values(node, "joining")),
+                arrived=bool(self.values(node, "arrived")),
+                action=action.value if action else None,
             )
             tokens[self.one(node, "tokenId").value] = t
         return tokens
@@ -827,7 +1218,9 @@ class Journal:
 
 def _inputs(s, data):
     try:
-        return {local: data[key] for local, key in s.inputs.items()} if s.inputs else data
+        if s.inputs or s.kind == "External":
+            return {local: data[key] for local, key in s.inputs.items()}
+        return data
     except KeyError as exc:
         raise WorkflowError(f"Missing mapped input {exc.args[0]!r}") from exc
 
@@ -860,11 +1253,19 @@ def _merge(tokens, key):
     for branch in sorted(_children(tokens, key)):
         child = tokens.pop(branch)
         parent.passed.update(child.passed)
-        for k, v in child.data.items():
-            if k in parent.data and _json(parent.data[k]) == _json(v):
-                continue
+        for k, limits in child.deps.values.items():
+            if k not in child.deps.written and k not in changed:
+                parent.deps.values[k] = parent.deps.values.get(k, frozenset()) | limits
+        for k in child.deps.written:
+            v = child.data[k]
             if k in changed and _json(changed[k]) != _json(v):
                 raise WorkflowError(f"Fork branches produced conflicting values for {k!r}")
+            conditions = child.deps.values.get(k, frozenset())
+            origins = child.deps.origins.get(k, frozenset())
+            if k in changed:
+                conditions |= parent.deps.values.get(k, frozenset())
+                origins |= parent.deps.origins.get(k, frozenset())
+            parent.deps.write(k, conditions, origins)
             changed[k] = v
     parent.data.update(changed)
     parent.joining = False
@@ -1048,7 +1449,7 @@ class Machine:
                 native = j.one(receipt, "nativeStatus", False)
                 t.action = None
                 return _value(j.one(receipt, "value")), native.value if native else None
-            if not j.values(event, "keyedReplay"):
+            if j.values(event, "physicalUse") or not j.values(event, "keyedReplay"):
                 raise _Pause("outcome_unknown", event.value)
         self.actions.check_budget(t.action)
         _runtime(s, j, event)
@@ -1072,6 +1473,7 @@ class Machine:
             if self.revoked():
                 raise _Pause("recheck_required", t.action)
             self.actions.charge(event, t.action)
+            resources.intent(j, event)
             t.action = event.value
             j.commit(tokens, step, "running")
             j.db.flush()
@@ -1114,16 +1516,196 @@ class Machine:
         result = self.action_result(self.p.states[token.state], result, observed=True)
         self.actions.record(action, result, observed=True)
 
+    def witness(self, state, event, tokens, branch):
+        # A fork keeps its invocation frames on the suspended parent token.
+        candidates = []
+        caller = None
+        while branch in tokens:
+            for frame in reversed(tokens[branch].stack):
+                caller = caller or frame
+                for mapping, target in self.p.states[frame.state].coverage.items():
+                    if state.claim in target.claims:
+                        candidates.append((frame, mapping, target))
+            branch = branch.rpartition("/")[0]
+        if state.coverage:
+            selected = []
+            for ref, target in state.coverage.items():
+                matches = [item for item in candidates if item[1] == ref]
+                if not matches:
+                    matches = [item for item in candidates if item[2] == target]
+                if len(matches) != 1:
+                    raise WorkflowError(f"Check coverage {ref} must identify one active mapping")
+                selected.extend(matches)
+        else:
+            selected = candidates if len(candidates) == 1 else []
+        for frame, mapping, _ in selected:
+            self.j.add(event, "coverage", mapping)
+            frame.witnesses.add(event)
+        return selected or [(caller, None, None)]
+
+    def subject(self, claim, invocation, bindings, invoke, mapping=None, scope=None):
+        target = invoke.coverage[mapping] if mapping else invoke
+        scope = scope or self.p.one(claim, "scope", False)
+        return claim_proofs.Subject(
+            claim.value,
+            invocation.value,
+            bindings,
+            target.component.value if target else "",
+            target.revision.value if target else "",
+            invoke.implementation.value if invoke and invoke.implementation else "",
+            invoke.implementation_graph.value if invoke and invoke.implementation_graph else "",
+            mapping.value if mapping else "",
+            scope.value if scope else "",
+        )
+
+    def observe_claim(self, state, event, tokens, branch, outcome, conditions):
+        token = tokens[branch]
+        inputs = state.inputs or {key: key for key in token.data}
+        if not state.subject_ports <= inputs.keys():
+            raise WorkflowError(f"Check inputs omit a subject port of {state.claim}")
+        keys = (
+            {inputs[k] for k in state.subject_ports}
+            if state.subject_ports
+            else set(inputs.values())
+        )
+        bindings = tuple(token.binding(k) for k in sorted(keys))
+        independent = False
+        if state.independent:
+            # A reference has to be an actual separate input with pinned provenance.
+            # Never subtract conditions by name: a control or reference may share it.
+            reference = inputs.get("reference")
+            origins = token.deps.origins.get(reference, frozenset())
+            subject = token.deps.sources(keys)
+            code = {
+                BLOB + ref
+                for ref in (
+                    state.source,
+                    *state.modules.values(),
+                    *state.resources.values(),
+                    *_blob_references(state.parameters),
+                )
+            }
+            fixed = any(
+                self.p.states[step.value].kind == "Data"
+                for source in origins
+                if not source.startswith(BLOB)
+                for step in self.j.values(NamedNode(source), "state")
+            )
+            if (
+                reference
+                and reference not in keys
+                and fixed
+                and not state.external
+                and subject.isdisjoint(origins | code)
+            ):
+                independent = True
+                conditions = token.deps.active().union(
+                    *(
+                        token.deps.values.get(k, ())
+                        for name, k in inputs.items()
+                        if name not in state.subject_ports
+                    )
+                )
+        step = NamedNode(token.state)
+        scope = self.p.one(step, "scope", False)
+        assessed = self.p.one(step, "assessesInvocation", False, graph=self.p.header)
+        for frame, mapping, _ in self.witness(state, event, tokens, branch):
+            invoke = self.p.states[frame.state] if frame else None
+            invocation = frame.invocation if frame else self.j.root
+            if assessed is not None:
+                invoke = self.p.states[assessed.value]
+                if frame or invoke.kind != "Invoke":
+                    raise WorkflowError("An assessment must identify a completed invocation")
+                invocation = _one(
+                    {
+                        q.subject
+                        for q in self.j.db.quads_for_pattern(
+                            None, n("state"), assessed, self.j.root
+                        )
+                        if self.j.values(q.subject, "actionKey")
+                    },
+                    assessed,
+                    "invocation event",
+                )
+            subject = self.subject(state.claim, invocation, bindings, invoke, mapping, scope)
+            claim_proofs.record(
+                self.j,
+                claim_proofs.Proof(
+                    subject, event.value, outcome, conditions, state.premises, independent
+                ),
+            )
+
+    def assess_coverage(self, invoke, caller, token, outputs, event):
+        j = self.j
+        witnessed = {}
+        for instance in j.values(caller.invocation, "checkedInstance"):
+            for mapping in j.values(instance, "coverage"):
+                witnessed.setdefault((mapping, j.one(instance, "claim")), set()).add(instance)
+        # Internal material can be consumed without ever becoming a public output.
+        inputs = caller.deps.child(invoke.inputs)
+        internal = set().union(*invoke.upstream.values())
+        propagated = {}
+        deliveries = {}
+        for mapping, sources in invoke.upstream.items():
+            target = invoke.coverage[mapping]
+            j.add(event, "coverage", mapping)
+            conditions = set(invoke.coverage_conditions.get(mapping, ()))
+            for source in sources:
+                conditions.update(propagated[source])
+            for key in self.p.member_keys(invoke, mapping, "input"):
+                conditions.update(inputs.values.get(key, ()))
+            keys = self.p.member_keys(invoke, mapping, "output")
+            exposed = keys.intersection(outputs)
+            if not exposed and mapping not in internal:
+                exposed = set(outputs)
+            for key in keys | exposed:
+                conditions.update(token.deps.values.get(key, ()))
+            conditions.update(token.deps.active())
+            propagated[mapping] = conditions.copy()
+            for claim in target.claims:
+                record = _node(event.value, mapping.value, claim.value)
+                j.add(event, "coverageResult", record)
+                j.add(record, "coverage", mapping)
+                j.add(record, "claim", claim)
+                if (mapping, claim) not in witnessed:
+                    j.add(record, "unverified", claim)
+                    limits = conditions | {mapping.value}
+                    bindings = tuple(token.binding(k) for k in sorted(exposed))
+                    subject = self.subject(claim, caller.invocation, bindings, invoke, mapping)
+                    j.add(record, "claimInstance", claim_proofs.obligation(j, subject, limits))
+                else:
+                    limits = conditions.copy()
+                    for instance in witnessed[mapping, claim]:
+                        j.add(record, "claimInstance", instance)
+                        j.conditions(instance, conditions)
+                    for check in caller.witnesses:
+                        if (
+                            mapping in j.values(check, "coverage")
+                            and j.one(check, "claim") == claim
+                        ):
+                            limits.update(c.value for c in j.values(check, "condition"))
+                j.conditions(record, limits)
+                propagated[mapping].update(limits)
+            if propagated[mapping]:
+                for key in exposed:
+                    deliveries.setdefault(key, set()).update(propagated[mapping])
+        for key, limits in deliveries.items():
+            token.deps.write(key, limits)
+
     def advance(self, tokens, key, step):
         j = self.j
         t = tokens[key]
         s = self.p.states[t.state]
+        t.deps.controls.pop(t.state, None)
         event = NamedNode(t.action) if t.action else self.event(t.state, key, step)
         target = s.edges.get("next")
         if s.kind == "Guard":
+            t.deps.branch(s, t.data, s.converge)
             target = s.edges["then" if _guard(s, t.data) else "else"]
         elif s.kind == "Loop":
             count = t.loops.get(t.state, 0)
+            if s.guard and count < s.iterations:
+                t.deps.branch(s, t.data, target)
             if count < s.iterations and (not s.guard or _guard(s, t.data)):
                 t.loops[t.state] = count + 1
                 target = s.edges["body"]
@@ -1134,14 +1716,29 @@ class Machine:
                 j.add(event, "coverage", mapping)
             if not self.materials_match(s.input_ports.items(), t.data, event, s.inputs):
                 return "rejected"
+            if not resources.acquire(j, self.p, t.state, event):
+                return "rejected"
             local = _inputs(s, t.data).copy()
-            t.stack.append(Frame(t.state, t.data, t.loops, t.passed, t.external))
-            t.external = t.external or bool(s.external)
+            t.stack.append(
+                Frame(t.state, t.data, t.loops, t.passed, t.external, t.deps, invocation=event)
+            )
+            t.deps = t.deps.child(s.inputs)
+            t.deps.guard("", s.conditions)
+            t.external = t.external or bool(s.external) or resources.physical(self.p, t.state)
             t.data, t.loops, t.passed, target = local, {}, set(), s.edges["entry"]
         elif s.kind == "Final":
             if not t.stack:
+                if not resources.deliver(j, self.p, event):
+                    return "rejected"
                 if not self.materials_match(self.p.result_ports, t.data, event):
                     return "rejected"
+                claim_proofs.require_current(
+                    j, j.root, {k: t.binding(k) for k in self.p.results if k in t.data}
+                )
+                if active := t.deps.active():
+                    for name in self.p.results or t.data:
+                        if name in t.data:
+                            t.deps.write(name, active | t.deps.values.get(name, frozenset()))
                 return "completed"
             caller = t.stack[-1]
             invoke = self.p.states[caller.state]
@@ -1152,20 +1749,57 @@ class Machine:
                 for name in missing:
                     j.add(event, "missingCheck", NamedNode(name))
                 return "rejected"
-            if invoke.coverage:
-                witnessed = {self.p.states[check].claim for check in t.passed}
-                for mapping, claims in invoke.coverage.items():
-                    j.add(event, "coverage", mapping)
-                    for claim in claims - witnessed:
-                        j.add(event, "unverified", claim)
+            resources.release(j, caller.state, event)
             t.stack.pop()
-            caller.data.update(_outputs(invoke, t.data))
+            outputs = _outputs(invoke, t.data)
+            mapping = invoke.outputs or {k: k for k in outputs}
+            claim_proofs.require_current(j, caller.invocation, {k: t.binding(k) for k in mapping})
+            if invoke.coverage:
+                self.assess_coverage(invoke, caller, t, mapping, event)
+            active = t.deps.active()
+            for local, dest in mapping.items():
+                if invoke.outputs or invoke.inputs or local in t.deps.written:
+                    caller.deps.write(
+                        dest,
+                        active | t.deps.values.get(local, frozenset()),
+                        t.deps.origins.get(local, frozenset()),
+                    )
+                elif local in t.deps.values:
+                    caller.deps.values[dest] = t.deps.values[local]
+            checked = {
+                j.one(node, "claim")
+                for node in j.values(caller.invocation, "checkedInstance")
+                if not j.values(node, "coverage")
+            }
+            # Assessment plans check the returned, renamed values in the caller.
+            checked.update(
+                self.p.states[q.subject.value].claim
+                for q in self.p.quads.quads_for_object(NamedNode(caller.state))
+                if q.predicate == n("assessesInvocation")
+                and q.graph_name == self.p.header
+                and q.subject.value in self.p.states
+            )
+            unknown = invoke.claims - checked
+            if unknown:
+                for claim in unknown:
+                    j.add(event, "claim", claim)
+                    ports = {_key(p) for p in self.p.values(claim, n("portName"))}
+                    keys = sorted(set(mapping) & ports if ports else mapping)
+                    bindings = tuple(t.binding(k) for k in keys)
+                    subject = self.subject(claim, caller.invocation, bindings, invoke)
+                    conditions = active.union(*(t.deps.values.get(k, ()) for k in keys))
+                    claim_proofs.obligation(j, subject, conditions, optional=True)
+                j.conditions(event, active.union(*(t.deps.values.get(k, ()) for k in mapping)))
+            t.deps = caller.deps
+            caller.data.update(outputs)
             t.passed.update(caller.passed)
             t.external = caller.external
             t.data, t.loops, target = caller.data, caller.loops, invoke.edges["next"]
         elif s.kind == "Fork":
             for i, branch in enumerate(s.branches):
-                tokens[f"{key}/{i:08d}"] = Token(branch, t.data.copy(), external=t.external)
+                tokens[f"{key}/{i:08d}"] = Token(
+                    branch, t.data.copy(), external=t.external, deps=t.deps.child()
+                )
             t.joining, target = True, s.edges["join"]
         elif s.kind == "Join":
             if not t.joining:
@@ -1173,6 +1807,7 @@ class Machine:
                 return
             _merge(tokens, key)
         elif s.kind == "External":
+            context = _inputs(s, t.data)
             self.actions.charge(event)
             request = _node(event.value, "request")
             t.request = request.value
@@ -1180,10 +1815,19 @@ class Machine:
             j.add(request, "action", event)
             j.add(request, "state", NamedNode(t.state))
             j.add(request, "resultKey", Literal(s.result_key))
-            if s.question:
-                j.add(request, "question", Literal(s.question))
-            if s.answer_port:
+            j.add(request, "question", Literal(s.question))
+            j.add(request, "context", _literal(context))
+            j.conditions(request, t.deps.inputs(s))
+            j.add(request, "acceptanceBasis", Literal(s.acceptance_basis))
+            j.add(request, "onUnable", Literal(s.on_unable))
+            for role in s.respondent_roles:
+                j.add(request, "respondentRole", Literal(role))
+            j.add(request, "portGraph", s.answer_port.graph)
+            j.add(request, "portName", Literal(s.answer_port.name))
+            j.add(request, "concept", NamedNode(s.answer_concept))
+            if isinstance(s.answer_port.node, NamedNode):
                 j.add(request, "answerPort", s.answer_port.node)
+            j.artifacts(event, USED, context)
             j.add(event, GENERATED, request)
             return
         elif s.kind == "Data":
@@ -1196,10 +1840,17 @@ class Machine:
                 value = {"@id": iri}
             j.artifacts(event, GENERATED, {s.result_key: value}, self.save_blob)
             t.data[s.result_key] = value
+            t.deps.write(s.result_key, t.deps.active(), {event.value, iri})
         elif s.kind in {"Check", "Bound"}:
             values = _inputs(s, t.data)
+            conditions = t.deps.inputs(s)
+            j.conditions(event, conditions)
             j.artifacts(event, USED, values)
-            if s.source:
+            if s.connection is not None:
+                result = mappings.apply(values, s.connection)
+                if not self.materials_match(s.output_ports.items(), result, event):
+                    return "rejected"
+            elif s.source:
                 # Resolve all parameter blobs before creating an action intent. A
                 # missing local model/resource must not leave a pending attempt.
                 refs = {s.source, *s.modules.values(), *s.resources.values()}
@@ -1235,24 +1886,14 @@ class Machine:
                 j.add(event, TYPE, n("CheckEvidence"))
                 j.add(event, "grade", Literal(grade))
                 j.add(event, "evidenceKind", Literal(evidence_kind))
+                outcome = {True: "pass", False: "fail", None: "unknown"}[result]
                 if s.claim is not None:
                     j.add(event, "claim", s.claim)
                     j.add(event, USED, s.checker)
-                    # A fork leaves its caller frames on the suspended parent token.
-                    branch = key
-                    while branch in tokens:
-                        for frame in tokens[branch].stack:
-                            for mapping, claims in self.p.states[frame.state].coverage.items():
-                                if s.claim in claims:
-                                    j.add(event, "coverage", mapping)
-                        branch = branch.rpartition("/")[0]
+                    self.observe_claim(s, event, tokens, key, outcome, conditions)
                 for basis in s.evidence:
                     j.add(event, USED, basis)
-                j.add(
-                    event,
-                    "outcome",
-                    Literal({True: "pass", False: "fail", None: "unknown"}[result]),
-                )
+                j.add(event, "outcome", Literal(outcome))
                 if result is not None:
                     j.add(event, "passed", Literal(result))
                 if result is not True:
@@ -1262,44 +1903,68 @@ class Machine:
                 outputs = _outputs(s, result)
                 outputs = {port: self.persist_value(value) for port, value in outputs.items()}
                 j.artifacts(event, GENERATED, outputs, self.save_blob)
+                origins = t.deps.sources(s.inputs.values() if s.inputs else t.data) | {event.value}
+                if s.source:
+                    origins |= {BLOB + ref for ref in refs}
                 t.data.update(outputs)
+                for name in outputs:
+                    t.deps.write(name, conditions, origins)
         t.state = target
 
     def answer(self, tokens, answer, status):
-        if not isinstance(answer, dict) or set(answer) != {"request", "value"}:
-            raise WorkflowError("Answer must contain request and value")
+        answer = _answer(answer)
         j = self.j
         request = _iri(answer["request"])
-        value = _literal(answer["value"])
-        receipt = j.one(request, "answerValue", False)
+        if Quad(request, TYPE, n("Handoff"), j.root) not in j.db:
+            raise WorkflowError("Answer does not identify a request in this execution")
+        action = j.one(request, "action")
+        receipt = self.actions.receipt(action)
+        payload = _literal(answer)
         if receipt is not None:
-            if receipt != value:
+            if j.one(receipt, "value") != payload:
                 raise WorkflowError("Conflicting replay of an answered request")
-            return False
+            return None
         if status in {"completed", "rejected"}:
             raise WorkflowError("Cannot answer a terminal execution")
         for key, t in tokens.items():
-            if t.request == request.value:
-                s = self.p.states[t.state]
-                if s.answer_port:
-                    material_values.point_port(s.answer_port, s.answer_port, answer["value"])
-                t.request = None
-                t.data[s.result_key] = _value(value)
-                event = self.event(t.state, key, request.value)
-                j.add(event, USED, request)
-                j.artifacts(event, GENERATED, {s.result_key: t.data[s.result_key]}, self.save_blob)
-                j.add(request, "answerValue", value)
-                action = j.one(request, "action", False)
-                if action is not None:
-                    j.add(action, "receipt", event)
-                    j.add(event, TYPE, n("ActionReceipt"))
-                    j.add(event, "value", value)
-                    j.add(event, "observed", Literal(False))
-                t.state = s.edges["next"]
-                return True
+            if t.request != request.value:
+                continue
+            s = self.p.states[t.state]
+            if answer["role"] not in s.respondent_roles:
+                raise WorkflowError("Respondent role is not permitted for this request")
+            if "value" in answer:
+                value = answer["value"]
+                ref = _blob_value(value)
+                material_values.point_port(
+                    s.answer_port, s.answer_port, _raw(self.load_blob, ref) if ref else value
+                )
+            t.request = None
+            event = self.event(t.state, key, request.value)
+            j.add(event, USED, request)
+            j.add(action, "receipt", event)
+            j.add(event, TYPE, n("ActionReceipt"))
+            j.add(event, "value", payload)
+            j.add(event, "observed", Literal(False))
+            j.add(event, "respondent", _iri(answer["respondent"]))
+            j.add(event, "respondentRole", Literal(answer["role"]))
+            j.add(event, "basis", Literal(answer["basis"]))
+            if "unable" in answer:
+                j.add(event, "unable", Literal(answer["unable"]))
+                return "rejected" if s.on_unable == "reject" else "running"
+            conditions = t.deps.inputs(s).union(answer["conditions"])
+            if answer["role"] == "ai":
+                conditions |= {request.value}
+            j.conditions(event, conditions)
+            t.deps.write(
+                s.result_key, conditions, t.deps.sources(s.inputs.values()) | {event.value}
+            )
+            t.data[s.result_key] = deepcopy(value)
+            j.artifacts(event, GENERATED, {s.result_key: value}, self.save_blob)
+            t.state = s.edges["next"]
+            return "running"
         raise WorkflowError("Answer does not identify an outstanding request")
 
-    def finish(self, status):
+    def finish(self, status, root):
         j = self.j
         evidence = {
             q.subject for q in j.db.quads_for_pattern(None, TYPE, n("CheckEvidence"), j.root)
@@ -1313,6 +1978,7 @@ class Machine:
         missing.update(o.value for _, p, o in j.facts if p == n("missingCheck"))
         if missing and status == "completed":
             status = "rejected"
+        resources.close(j, status)
         judgment = _node(j.root.value, "judgment")
         j.add(j.root, "judgment", judgment)
         j.add(judgment, TYPE, n("Judgment"))
@@ -1320,12 +1986,29 @@ class Machine:
             j.add(judgment, "evidence", e)
         for m in missing:
             j.add(judgment, "missingCheck", NamedNode(m))
+        decisions = claim_proofs.judge(j, judgment, self.p.acceptance)
         gaps = self.p.values(self.p.header, n("unverified"), self.p.header)
         gaps.update(q.object for q in j.db.quads_for_pattern(None, n("unverified"), None, j.root))
         gaps.update(o for _, pred, o in j.facts if pred == n("unverified"))
+        limits = set(self.p.conditions)
+        for subject, decision in decisions.items():
+            if self.p.acceptance and subject.claim not in self.p.acceptance:
+                continue
+            if decision.verdict not in ("pass", "conditional"):
+                gaps.add(NamedNode(subject.claim))
+            limits.update(decision.conditions)
+        if not self.p.acceptance:
+            limits.update(c.value for e in evidence for c in j.values(e, "condition"))
+            limits.update(
+                c.value for e, pred, c in j.facts if pred == n("condition") and e in evidence
+            )
+            limits.update(c for cs in j.claim_conditions().values() for c in cs)
+            for key in self.p.results or root.data:
+                limits.update(root.deps.values.get(key, ()))
         for gap in gaps:
             j.add(judgment, "unverified", gap)
-        if status == "rejected" or (evidence and not gaps):
+        j.conditions(judgment, limits)
+        if status == "rejected" or (evidence and not gaps and not limits):
             j.add(judgment, "accepted", Literal(status == "completed"))
         return status
 
@@ -1349,7 +2032,7 @@ def run(
 
     inputs is the initial data object. Retries may omit it or repeat it exactly.
     load_blob('sha256:...') returns bytes. Optional save_blob(bytes) returns that digest.
-    answer={'request': request_iri, 'value': json_value} can be replayed safely.
+    An attributed handoff answer can be replayed with its full basis and conditions.
     max_steps is a cumulative ceiling, which can be raised on a subsequent call.
     max_actions bounds external dispatch attempts and handoffs (default 1000).
     deadline is an absolute ISO-8601 timestamp with timezone for starting them.
@@ -1367,7 +2050,7 @@ def run(
         raise WorkflowError("max_steps must be a positive integer")
     if inputs is not None and not isinstance(inputs, dict):
         raise WorkflowError("inputs must be an object")
-    with _EXECUTION_LOCKS[hash(execution) % len(_EXECUTION_LOCKS)]:
+    with _EXECUTION_LOCKS[hash(execution) % len(_EXECUTION_LOCKS)], resources.guard(dataset, plan):
         p = Program(dataset, plan, execution)
         fingerprint = p.fingerprint()
         j = Journal(dataset, execution)
@@ -1408,17 +2091,43 @@ def run(
             for graph in p.graphs:
                 j.add(execution, "usesGraph", graph)
             tokens = {"root": Token(p.entry, json.loads(_json(inputs or {})), external=p.external)}
+            tokens["root"].deps.guard("", p.conditions)
             steps, status = 0, "running"
             if not machine.materials_match(p.initial_ports, tokens["root"].data, execution):
-                status = machine.finish("rejected")
+                status = machine.finish("rejected", tokens["root"])
+            elif p.previous is not None or p.stage_sources:
+                prior_plan = p.one(plan, "previousStagePlan", False, graph=p.header)
+                history = {}
+                sources = {source for source, _ in p.stage_sources.values()}
+                if p.previous is not None:
+                    sources.add(p.previous)
+                for source in sources:
+                    prior = Journal(dataset, source)
+                    expected = prior_plan if source == p.previous else None
+                    history[source] = prior.completed(expected or prior.one(source, "executesPlan"))
+                    j.add(execution, USED, source)
+                for key, (source, original) in p.stage_sources.items():
+                    previous = history[source]
+                    if original not in previous.data or _json(previous.data[original]) != _json(
+                        inputs[key]
+                    ):
+                        raise WorkflowError(f"Inherited data differs from execution at {key}")
+                    if original in previous.deps.values:
+                        tokens["root"].deps.values[key] = previous.deps.values[original]
+                    tokens["root"].deps.origins[key] = previous.deps.origins.get(
+                        original, frozenset()
+                    ) | {source.value}
             j.commit(tokens, steps, status)
 
         if observed_action is not None:
             if answer is not None:
                 raise WorkflowError("Supply one handoff answer or one observed action")
             machine.observe(tokens, observed_action)
-        if answer is not None and machine.answer(tokens, answer, status):
-            status = "recheck_required" if is_revoked() else "running"
+        if answer is not None and (outcome := machine.answer(tokens, answer, status)):
+            if outcome == "rejected":
+                status = machine.finish(outcome, tokens["root"])
+            else:
+                status = "recheck_required" if is_revoked() else "running"
             j.commit(tokens, steps, status, status if status == "recheck_required" else None)
         reason = None
         unresolved = None
@@ -1456,7 +2165,7 @@ def run(
                 break
             steps += 1
             if status in {"completed", "rejected"}:
-                status = machine.finish(status)
+                status = machine.finish(status, tokens["root"])
             if paused and status == "running":
                 status = "recheck_required"
                 j.commit(tokens, steps, status, status)
@@ -1475,11 +2184,20 @@ def run(
         judgment = j.one(execution, "judgment", False)
         if judgment is not None:
             result["judgment"] = judgment.value
+            result["claim_results"] = claim_proofs.report(j, judgment)
+            if conditions := j.values(judgment, "condition"):
+                result["conditions"] = sorted(c.value for c in conditions)
             if gaps := j.values(judgment, "unverified"):
                 result["unverified"] = sorted(item.value for item in gaps)
             accepted = j.one(judgment, "accepted", False)
             if accepted is not None:
                 result["accepted"] = _value(accepted)
+        result["output_conditions"] = {
+            k: sorted(v)
+            for k, v in tokens["root"].deps.values.items()
+            if not p.results or k in p.results
+        }
+        result["claim_conditions"] = {k: sorted(v) for k, v in j.claim_conditions(judgment).items()}
         native = j.one(execution, "nativeStatus", False)
         if native is not None:
             result["native_status"] = native.value
@@ -1488,22 +2206,13 @@ def run(
             result["material_mismatch"] = mismatch.value
         requests = [t.request for _, t in sorted(tokens.items()) if t.request]
         if requests:
-            result["handoffs"] = []
-            for token in tokens.values():
-                if token.request:
-                    state = p.state(token.state)
-                    result["handoffs"].append(
-                        {
-                            "request": token.request,
-                            "state": token.state,
-                            "key": state.result_key,
-                            "question": state.question or state.result_key,
-                            "concept": state.answer_concept,
-                        }
-                    )
-            result["handoffs"].sort(key=lambda item: item["request"])
-        if reason:
-            result["reason"] = reason
+            result["handoffs"] = sorted(
+                (_handoff(j, t, p.states[t.state]) for t in tokens.values() if t.request),
+                key=lambda item: item["request"],
+            )
+        conflict = j.one(execution, "resourceConflict", False)
+        if conflict or reason:
+            result["reason"] = conflict.value if conflict else reason
         if unresolved:
             result["action_key"] = unresolved
             requests.insert(0, unresolved)
@@ -1513,25 +2222,15 @@ def run(
 
 
 def completed_outputs(dataset: Store, execution_iri, plan_iri, *, load_blob=None):
-    """Read accepted, completed plan outputs without replacing blob IRIs in the snapshot."""
+    """Read completed deliveries with their own conditions, preserving pinned blob IRIs."""
     execution, plan = _iri(execution_iri), _iri(plan_iri)
     journal = Journal(dataset, execution)
-    if journal.head is None:
-        raise WorkflowError("Execution has no checkpoint")
-    if journal.one(journal.head, "status") != Literal("completed"):
-        raise WorkflowError("Execution is not completed")
-    if journal.one(execution, "executesPlan") != plan:
-        raise WorkflowError("Execution belongs to a different plan")
-    if journal.one(execution, "status") != Literal("completed"):
-        raise WorkflowError("Execution is not terminal and completed")
-    judgment = journal.one(execution, "judgment", False)
-    if judgment is None or journal.one(judgment, "accepted", False) != Literal(True):
-        raise WorkflowError("Execution has no accepted judgment")
+    root = journal.completed(plan)
     program = Program(dataset, plan, execution)
     fingerprint = Literal(program.fingerprint())
     if journal.one(execution, "revision") != fingerprint:
         raise WorkflowError("Execution is pinned to a different plan revision")
-    data = journal.tokens()["root"].data
+    data = root.data
     result = {}
     for binding in sorted(program.values(plan, n("resultBinding"), program.header), key=str):
         required = _iri(program.one(binding, "concept", graph=program.header)).value
@@ -1550,6 +2249,7 @@ def completed_outputs(dataset: Store, execution_iri, plan_iri, *, load_blob=None
         material = program.one(binding, "material", False, graph=program.header)
         item = {
             "value": value,
+            "conditions": sorted(root.deps.values.get(key, ())),
             "data_key": key,
             "actual_concept": actual,
             "required_concept": required,

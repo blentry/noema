@@ -18,11 +18,18 @@ from .validation import component_classes, validate_graph
 
 
 MANIFEST = "library.json"
-INDEXED = n("indexedLibraryRevision")
-ABSENT = n("absentLibraryRevision")
-BLOB = "urn:noema:blob:"
+FORMAT = 2
+SHAREABLE = {"knowledge", "ontology", "model"}
 PINS = {
-    n(p) for p in ("usesGraph", "componentGraph", "implementationGraph", "shapesGraph", "portGraph")
+    n(p)
+    for p in (
+        "usesGraph",
+        "componentGraph",
+        "implementationGraph",
+        "shapesGraph",
+        "portGraph",
+        "requiredGraph",
+    )
 }
 BUILTINS = {m["graph"] for m in ontology.modules()}
 
@@ -35,21 +42,44 @@ def _digest(raw):
     return "sha256:" + sha256(raw).hexdigest()
 
 
+def _review(graph, digest, candidates):
+    return _digest(_json({"graph": graph, "digest": digest, "reuse_candidates": candidates}))
+
+
+def _admission(graph, digest, candidates, decision):
+    fields = {"author", "choice", "reason", "boundary", "evidence_limits"}
+    if (
+        not isinstance(decision, dict)
+        or set(decision) != fields
+        or any(not isinstance(value, str) or not value.strip() for value in decision.values())
+        or decision["choice"] not in ws.AUTHOR_CHOICES
+    ):
+        raise ValueError("Invalid author decision for library admission")
+    NamedNode(decision["author"])
+    if not isinstance(candidates, list) or any(
+        not isinstance(row, dict) or not row.get("component") or row.get("graph") in (None, graph)
+        for row in candidates
+    ):
+        raise ValueError(f"Invalid admission candidates for {graph}")
+    record = {
+        "review": _review(graph, digest, candidates),
+        "reuse_candidates": candidates,
+        "decision": decision,
+    }
+    return {**record, "digest": _digest(_json({"graph": graph, "digest": digest, **record}))}
+
+
+def _requires_decision(rows, classes):
+    return any(
+        q.predicate == n("implements") or (q.predicate == RDF_TYPE and q.object in classes)
+        for q in rows
+    )
+
+
 def _tag(iri):
     leaf = re.split(r"[:/#]", iri.rstrip("/#"))[-1]
     slug = re.sub(r"[^\w.-]+", "-", leaf).strip(".-")[:48] or "revision"
     return slug + "-" + sha256(iri.encode()).hexdigest()[:16]
-
-
-def _refs(quads):
-    refs = set()
-    for q in quads:
-        for term in (q.subject, q.object):
-            if isinstance(term, NamedNode) and term.value.startswith(BLOB):
-                refs.add(term.value[len(BLOB) :])
-        if isinstance(q.object, Literal) and q.object.datatype == bundle._JSON:
-            refs.update(bundle._files(json.loads(q.object.value)))
-    return refs
 
 
 def _pins(quads, imports):
@@ -111,7 +141,6 @@ class FileLibrary:
         self.manifest = root / MANIFEST
         self.snapshot = self.manifest.read_bytes() if self.manifest.is_file() else None
         self.entries = {}
-        self.unavailable = set()
         if self.snapshot is None:
             if root.exists() and (not root.is_dir() or any(root.iterdir())):
                 raise ValueError(f"Expected {self.manifest} in existing nonempty library directory")
@@ -120,16 +149,22 @@ class FileLibrary:
         if (
             not isinstance(document, dict)
             or type(document.get("format")) is not int
-            or document["format"] != 1
+            or document["format"] != FORMAT
             or not isinstance(document.get("revisions"), list)
         ):
-            raise ValueError(f"Invalid file library v1 manifest {self.manifest}")
+            raise ValueError(f"Invalid file library v{FORMAT} manifest {self.manifest}")
         if self.manifest.is_symlink():
             raise ValueError(f"Expected a regular manifest: {self.manifest}")
         for entry in document["revisions"]:
             graph = NamedNode(entry["graph"]).value
-            if graph in self.entries or entry["kind"] not in ws.KINDS:
+            if graph in self.entries or entry["kind"] not in SHAREABLE:
                 raise ValueError(f"Invalid or repeated library revision {graph}")
+            if "admission" in entry:
+                record = entry["admission"]
+                if not isinstance(record, dict) or record != _admission(
+                    graph, entry["digest"], record.get("reuse_candidates"), record.get("decision")
+                ):
+                    raise ValueError(f"Invalid admission checksum for {graph}")
             self.entries[graph] = entry
 
     def check_snapshot(self):
@@ -205,7 +240,7 @@ class FileLibrary:
             dependencies[iri] = [
                 q for q in rows if q.predicate in PINS or q.predicate == ontology.OWL_IMPORTS
             ]
-            refs = _refs(rows)
+            refs = bundle.blob_refs(rows)
             blobs = entry["materials"]
             if {blob["digest"] for blob in blobs} != refs or len(blobs) != len(refs):
                 raise ValueError(f"Library material list differs for {iri}")
@@ -223,15 +258,12 @@ class FileLibrary:
                         Quad(graph, ws.DIGEST, Literal(entry["digest"]), ws.REGISTRY),
                     ]
                 )
-                record = NamedNode(iri + "/author-decision")
-                if any(staged.quads_for_pattern(None, n("authorDecision"), record, graph)):
-                    staged.extend(bundle._review_metadata(staged, graph, record))
                 new[graph] = entry["digest"]
         for iri, pins in dependencies.items():
             for dep in _pins(pins, imports):
                 if dep not in self.entries and dep not in BUILTINS:
                     raise ValueError(f"Missing library dependency {dep} of {iri}")
-        if new:
+        if new or any("admission" not in entry for entry in self.entries.values()):
             bundle._check_identities(staged, new, store)
             for graph in new:
                 bundle._validate_registration(staged, graph, new)
@@ -241,21 +273,16 @@ class FileLibrary:
                     staged.extend(store.quads_for_pattern(None, None, None, graph))
             scope = set(map(NamedNode, self.entries)) | {NamedNode(g) for g in BUILTINS}
             classes = component_classes(staged, scope, ws.COMPONENT)
-            for graph in new:
+            for graph in current:
                 rows = Dataset(staged.quads_for_pattern(None, None, None, graph))
-                roots = {q.subject for q in rows if q.predicate == RDF_TYPE and q.object in classes}
-                if roots and any(
-                    not any(
-                        staged.quads_for_pattern(
-                            root,
-                            n("authorDecision"),
-                            NamedNode(graph.value + "/author-decision"),
-                            graph,
-                        )
-                    )
-                    for root in roots
+                if (
+                    _requires_decision(rows, classes)
+                    and "admission" not in self.entries[graph.value]
                 ):
-                    raise ValueError(f"Missing publication review for {graph}")
+                    raise ValueError(f"Missing admission for {graph}")
+                if graph not in new:
+                    continue
+                roots = {q.subject for q in rows if q.predicate == RDF_TYPE and q.object in classes}
                 validate_graph(staged, graph, rows, ws.COMPONENT, roots)
         self.check_snapshot()
         for ref, raw in objects.items():
@@ -265,47 +292,44 @@ class FileLibrary:
             additions.extend(staged.quads_for_pattern(None, None, None, graph))
             additions.extend(bundle._registry(staged, graph))
         indexed = {
-            q.object for q in store.quads_for_pattern(ws.REGISTRY, INDEXED, None, ws.REGISTRY)
+            q.object for q in store.quads_for_pattern(ws.REGISTRY, ws.INDEXED, None, ws.REGISTRY)
         }
         absent = indexed - current
-        self.unavailable = {g.value for g in absent}
         for graph in current - indexed:
-            additions.append(Quad(ws.REGISTRY, INDEXED, graph, ws.REGISTRY))
+            additions.append(Quad(ws.REGISTRY, ws.INDEXED, graph, ws.REGISTRY))
         store.extend(additions)
-        for q in list(store.quads_for_pattern(ws.REGISTRY, ABSENT, None, ws.REGISTRY)):
+        for q in list(store.quads_for_pattern(ws.REGISTRY, ws.ABSENT, None, ws.REGISTRY)):
             if q.object not in absent:
                 store.remove(q)
             else:
                 absent.remove(q.object)
-        store.extend(Quad(ws.REGISTRY, ABSENT, graph, ws.REGISTRY) for graph in absent)
+        store.extend(Quad(ws.REGISTRY, ws.ABSENT, graph, ws.REGISTRY) for graph in absent)
 
-    def prepare(self, store, workspace, roots, *, draft=None):
+    def prepare(self, store, workspace, root):
         """Collect only declared revision pins and the byte references in those graphs."""
         entries, files = {}, {}
-        pending = list(roots)
+        pending = [root]
         imports = ontology.ImportIndex(store)
+        classes = component_classes(store, ws.semantic_graphs(store), ws.COMPONENT)
         while pending:
             graph = pending.pop()
             iri = graph.value
             if iri in entries or iri in BUILTINS:
                 continue
-            if iri in self.unavailable and not (draft and draft[0] == graph):
-                raise ValueError(f"Missing library revision {iri}")
-            if draft and draft[0] == graph:
-                _, kind, rows = draft
-            else:
-                kind_row = next(store.quads_for_pattern(graph, ws.KIND, None, ws.REGISTRY), None)
-                if not kind_row or kind_row.object.value not in ws.KINDS:
-                    raise ValueError(f"Missing shareable library dependency {iri}")
-                kind = kind_row.object.value
-                rows = Dataset(store.quads_for_pattern(None, None, None, graph))
+            kind_row = next(store.quads_for_pattern(graph, ws.KIND, None, ws.REGISTRY), None)
+            if not kind_row or kind_row.object.value not in SHAREABLE:
+                raise ValueError(f"Missing shareable library dependency {iri}")
+            kind = kind_row.object.value
+            rows = Dataset(store.quads_for_pattern(None, None, None, graph))
+            digest = ws.fingerprint(rows)
+            if Quad(graph, ws.DIGEST, Literal(digest), ws.REGISTRY) not in store:
+                raise ValueError(f"Graph checksum mismatch for {graph}")
             pending.extend(NamedNode(g) for g in _pins(rows, imports))
             if iri in self.entries:
-                entry = self.entries[iri]
-                if draft is None and ws.fingerprint(rows) != entry["digest"]:
-                    raise ValueError(f"Library revision conflicts with incoming graph {iri}")
-                entries[iri] = entry
+                entries[iri] = self.entries[iri]
                 continue
+            if graph != root and _requires_decision(rows, classes):
+                raise ValueError(f"Admit component or implementation dependency first: {iri}")
             owners = sorted(
                 {
                     q.subject.value
@@ -322,7 +346,7 @@ class FileLibrary:
             ordered = parse(ws.canonical_bytes(rows), format=RdfFormat.N_QUADS)
             files[path] = _json(json.loads(serialize(ordered, format=RdfFormat.JSON_LD)))
             materials = []
-            for ref in sorted(_refs(rows)):
+            for ref in sorted(bundle.blob_refs(rows)):
                 raw = ws.read_blob(workspace, ref)
                 source = workspace / "object-names" / ref[7:]
                 name = source.read_text() if source.exists() else "material"
@@ -334,7 +358,7 @@ class FileLibrary:
                 "graph": iri,
                 "kind": kind,
                 "path": path,
-                "digest": ws.fingerprint(rows),
+                "digest": digest,
                 "file_digest": _digest(files[path]),
                 "materials": materials,
             }
@@ -348,7 +372,7 @@ class FileLibrary:
             self.root.mkdir(parents=True, exist_ok=True)
             if any(self.root.iterdir()):
                 raise ValueError(f"Expected an empty library at {self.root}")
-            _atomic_file(self.manifest, _json({"format": 1, "revisions": []}))
+            _atomic_file(self.manifest, _json({"format": FORMAT, "revisions": []}))
         elif self.manifest.read_bytes() != self.snapshot:
             raise ValueError(f"Library changed during publication: {self.manifest}")
         created = []
@@ -356,7 +380,7 @@ class FileLibrary:
 
         new_manifest = _json(
             {
-                "format": 1,
+                "format": FORMAT,
                 "revisions": sorted(
                     (self.entries | added).values(), key=lambda item: item["graph"]
                 ),
@@ -391,36 +415,47 @@ def _paths(entry):
     return [entry["path"], *(item["path"] for item in entry["materials"])]
 
 
-def publication(library, store, workspace, quads, kind, **options):
-    batch = []
-    result = ws.publish(store, quads, kind, save=batch.extend, **options)
-    graph = NamedNode(result["graph"])
-    inline = result.get("review") or any(q.predicate == n("implements") for q in quads)
-    if kind != "knowledge" or not inline:
-        store.extend(batch)
-        return result
-    if batch:
-        rows = Dataset(q for q in batch if q.graph_name == graph)
-    elif store.contains_named_graph(graph):
-        rows = Dataset(store.quads_for_pattern(None, None, None, graph))
+def admit(library, store, workspace, graph, *, preview=False, review=None, decision=None):
+    """Freeze a reviewed declaration and its materials without amending the revision."""
+    from .governance import unavailable_graphs
+    from .library_graph import related
+
+    node = NamedNode(graph)
+    if preview and (review is not None or decision is not None):
+        raise ValueError("Preview does not accept an author decision or review")
+    if not preview and (review is None or decision is None):
+        raise ValueError("Admission requires a preview review and author decision")
+    if not ws.sources(store, node) or graph in unavailable_graphs(store):
+        raise ValueError(f"Unknown or unavailable revision: {graph}")
+    entries, files = library.prepare(store, workspace, node)
+    if graph not in entries:
+        raise ValueError(f"Not a shareable revision: {graph}")
+    entry = entries[graph]
+    digest = entry["digest"]
+    if graph in library.entries:
+        if "admission" not in entry:
+            raise ValueError(f"Already included as an auxiliary dependency: {graph}")
+        record = entry["admission"]
+        candidates = record["reuse_candidates"]
+        current = record["review"]
+        if not preview and (review != current or decision != record["decision"]):
+            raise ValueError("Admission replay requires the original review and author decision")
     else:
-        rows = quads
-    if graph.value in library.unavailable:
-        raise ValueError(
-            f"Revision {graph.value} is absent from the current library; restore it or publish a new revision"
-        )
-    entries, files = library.prepare(store, workspace, [graph], draft=(graph, kind, rows))
-    result["library_files"] = sorted(
-        {MANIFEST, *(p for entry in entries.values() for p in _paths(entry))}
-    )
-    if not result.get("preview"):
-        undo = library.commit(entries, files)
-        try:
-            store.extend(
-                [*batch, *(Quad(ws.REGISTRY, INDEXED, NamedNode(g), ws.REGISTRY) for g in entries)]
-            )
-        except BaseException:
-            if undo:
-                undo()
-            raise
-    return result
+        rows = Dataset(store.quads_for_pattern(None, None, None, node))
+        candidates = related(store, rows)
+        current = _review(graph, digest, candidates)
+    result = {
+        "graph": graph,
+        "kind": entry["kind"],
+        "digest": digest,
+        "review": current,
+        "reuse_candidates": candidates,
+        "library_files": sorted({MANIFEST, *(p for e in entries.values() for p in _paths(e))}),
+    }
+    if preview or review != current:
+        return {**result, "preview": True, "status": "preview" if preview else "review_changed"}
+    if graph not in library.entries:
+        record = _admission(graph, digest, candidates, decision)
+        entry["admission"] = record
+        library.commit(entries, files)
+    return {**result, "admission": record}

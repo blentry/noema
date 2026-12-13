@@ -28,6 +28,16 @@ BOUNDS = {
     "max_actions": {"type": "integer", "minimum": 0},
     "deadline": STRING,
 }
+ANSWER = {
+    "type": "object",
+    "properties": {
+        "request": STRING, "respondent": STRING, "role": {"enum": ["author", "ai"]},
+        "basis": STRING, "conditions": STRINGS, "value": {}, "unable": STRING,
+    },
+    "required": ["request", "respondent", "role", "basis", "conditions"],
+    "oneOf": [{"required": ["value"]}, {"required": ["unable"]}],
+    "additionalProperties": False,
+}
 ROUTE_SCOPE = {
     "goal": STRING,
     "knowledge_graphs": STRINGS,
@@ -50,6 +60,26 @@ CALL = {
     },
     "additionalProperties": False,
 }
+PORT_REF = {
+    "type": "object",
+    "properties": {"graph": STRING, "port": STRING, "name": STRING},
+    "required": ["graph", "port"],
+    "additionalProperties": False,
+}
+POSITION = {
+    "type": "object", "required": ["concept"], "additionalProperties": False,
+    "properties": {
+        **{key: STRING for key in """concept name hasUnit unitCode quantityKind role subjectType
+           subjectInstance subjectResource subjectVariable frame positiveDirection property environment
+           geometry protocol resource resourceState valueType encoding requiredComponent requiredGraph
+           differentFromPort sameSourceAs""".split()},
+        "min": {"type": "number"}, "max": {"type": "number"},
+        "requireActivity": {"type": "boolean"}, "fields": {"type": "array", "items": OBJECT},
+    },
+}
+SUPPLY = {"oneOf": [PORT_REF, {**POSITION, "properties": {
+    **POSITION["properties"], "execution": STRING, "key": STRING, "value": {},
+}, "oneOf": [{"required": ["value"]}, {"required": ["execution", "key"]}]}]}
 ACTIONS = {
     "open-project": ("Open the engineering directory and list its task notes.", {}, []),
     "export-bundle": ("Copy pinned roots, dependencies and materials to a local directory.",
@@ -73,19 +103,54 @@ ACTIONS = {
     "publish": (
         "Publish one JSON-LD named graph. Pass document or an absolute file path. "
         "The outer @id is the revision IRI and @graph contains the nodes. A goal node "
-        "has @type n:Goal and n:requires pointing to an output concept. For a component "
-        "use preview=true first, then send review and decision with the same draft. "
-        "For component revisions, library_files lists paths relative to the component library.",
-        {"file": STRING, "document": DOCUMENT, "kind": KIND, "preview": {"type": "boolean"}, "review": STRING, "decision": DECISION},
+        "has @type n:Goal and n:requires pointing to an output concept. Project registration "
+        "does not modify the shared library.",
+        {"file": STRING, "document": DOCUMENT, "kind": KIND},
         ["kind"],
     ),
+    "admit": (
+        "Add a registered revision to the library. Preview first, then submit its review and decision.",
+        {"graph": STRING, "preview": {"type": "boolean"}, "review": STRING, "decision": DECISION},
+        ["graph"],
+    ),
+    "deliver": (
+        "Materialize the named implementation and its pinned resources. This does not run it.",
+        {"graph": STRING, "implementation": STRING, "directory": STRING},
+        ["graph", "implementation", "directory"],
+    ),
+    "draft-component": (
+        "Draft reusable knowledge from spec (component, version, inputs, outputs, promise, scope, "
+        "verification, optional execution), or extract a checked from_plan into a draft spec.",
+        {"spec": OBJECT, "from_plan": STRING, "component": STRING, "version": STRING,
+         "open_steps": {"type": "array", "uniqueItems": True,
+                        "items": {"type": "integer", "minimum": 0}}}, [],
+    ),
     "discover": (
-        "Find components by an output concept or label and inspect the matching evidence.",
+        "Find knowledge by output concept or label. Inspect ports, relations, implementation "
+        "and evidence gaps. A partial match is not a runnable plan.",
         {"output": STRING, "query": STRING, "ontology_graphs": STRINGS},
         [],
     ),
+    "draft-goal": (
+        "Draft a native goal from required concepts or pinned ports and independently known "
+        "supplies. Give repeated positions distinct name IRIs. Supply {concept,value} for actual "
+        "JSON, {concept,execution,key} for an earlier delivery or {graph,port} for a named source "
+        "contract. Optional pareto selection requires minimize or maximize metric IRIs. "
+        "Review gaps, then publish the document as goal. Does not publish or execute.",
+        {
+            "goal": STRING,
+            "requires": {"type": "array", "minItems": 1, "items": {"oneOf": [STRING, PORT_REF, POSITION]}},
+            "available": {"type": "array", "items": SUPPLY},
+            "minimize": STRINGS,
+            "maximize": STRINGS,
+            "selection": {"enum": ["pareto"]},
+            "revises": STRING, "simulation": {"type": "boolean"}, "acceptance": STRINGS,
+        },
+        ["goal", "requires"],
+    ),
     "propose": (
-        "Search for candidate call sequences for a published goal.",
+        "Search for complete routes and report non-executable partial contributions. "
+        "Only an explicitly authorized, conclusive choice can be selected automatically.",
         ROUTE_SCOPE,
         ["goal"],
     ),
@@ -104,11 +169,12 @@ ACTIONS = {
         ["plan", "execution"],
     ),
     "resume": (
-        "Resume an execution at its saved checkpoint.",
+        "Resume a checkpoint. For a declared handoff use its request, an allowed role, "
+        "respondent IRI, basis, conditions and either the value or an unable reason.",
         {
             "plan": STRING,
             "execution": STRING,
-            "answer": OBJECT,
+            "answer": ANSWER,
             "observed_action": OBJECT,
             **BOUNDS,
         },
@@ -154,6 +220,9 @@ def tool_schema(action):
     if action in {"blob", "publish"}:
         keys = ("file", "ref") if action == "blob" else ("file", "document")
         schema["oneOf"] = [{"required": [key]} for key in keys]
+    if action == "draft-component":
+        schema["oneOf"] = [{"required": [key]} for key in ("from_plan", "spec")]
+        schema["dependentRequired"] = {k: ["from_plan"] for k in ("open_steps", "component", "version")}
     return schema
 
 

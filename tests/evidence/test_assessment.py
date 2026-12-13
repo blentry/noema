@@ -1,5 +1,6 @@
 """Published qualification and runtime evidence tests."""
 
+from pathlib import Path
 import unittest
 
 from pyoxigraph import Literal, NamedNode, Quad, RdfFormat
@@ -64,7 +65,8 @@ class AssessmentTests(CaseFixture, unittest.TestCase):
                 write_blob(directory, raw)
             result = _handle(
                 self.db,
-                directory,
+                None,
+                Path(directory),
                 "assess",
                 {"case": ex("case").value, "graphs": [self.graph.value]},
             )
@@ -94,7 +96,8 @@ class AssessmentTests(CaseFixture, unittest.TestCase):
                 write_blob(directory, raw)
             result = _handle(
                 self.db,
-                directory,
+                None,
+                Path(directory),
                 "assess",
                 {"case": ex("case").value, "graphs": [self.graph.value]},
             )
@@ -116,7 +119,8 @@ class AssessmentTests(CaseFixture, unittest.TestCase):
                 write_blob(directory, raw)
             result = _handle(
                 self.db,
-                directory,
+                None,
+                Path(directory),
                 "assess",
                 {"case": ex("case").value, "graphs": [self.graph.value]},
             )
@@ -225,6 +229,35 @@ class AssessmentTests(CaseFixture, unittest.TestCase):
         size = len(self.db)
         self.assertEqual(result, self.result())
         self.assertEqual(len(self.db), size)
+
+    def test_projected_output_is_derived_before_claim_and_oracle_evaluation(self):
+        self.source("target", b'def run(v,p): return {"report": {"value": 2 * v["x"]}}')
+        self.source("criterion", b'def check(v,p): return v["y"] == 6')
+        self.turtle("""
+            :component n:outputPort :report .
+            :report n:portName "report" ; n:concept :Report .
+            :out n:projectFrom :report ; n:pointer "/value" .
+            :claim n:portName "y" .
+        """)
+        result = self.result()
+        self.assertTrue(result["positive"], result)
+        (item,) = result["claim_results"]
+        self.assertEqual((item["claim"], item["verdict"]), (ex("claim").value, "pass"))
+        self.assertEqual(item["bindings"][0]["data_key"], "output/y")
+        self.turtle(':out n:valueType "integer" ; n:max 5 .')
+        rejected = self.result()
+        self.assertEqual((rejected["status"], rejected["code"]), ("failed", "interface_mismatch"))
+
+    def test_circular_claims_have_no_qualification_even_if_both_checks_pass(self):
+        self.turtle("""
+            :goal n:acceptance :other . :claim n:premise :other .
+            :other n:scope :scope ; n:checker :criterion ; n:minGrade 2 ;
+                n:evidenceKind "test" ; n:premise :claim .
+        """)
+        result = self.result()
+        self.assertEqual((result["status"], result["positive"]), ("blocked", False))
+        self.assertEqual(len(result["claim_results"]), 2)
+        self.assertEqual({c["verdict"] for c in result["claim_results"]}, {"unknown"})
 
     def test_missing_selected_revision_and_unrelated_graph_do_not_supply_a_case(self):
         with self.assertRaises(ValueError):

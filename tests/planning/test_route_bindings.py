@@ -7,7 +7,7 @@ from pyoxigraph import Literal, NamedNode, Quad, Store
 from noema.route import check_plan, propose
 from noema.workflow import run
 from tests.support.planning import RouteFixture, call, iri, n
-from tests.support.vocabulary import reviewed_publish
+from noema.graph_workspace import publish
 
 
 class RouteTests(RouteFixture):
@@ -48,9 +48,9 @@ class RouteTests(RouteFixture):
         for g in [goal, *available]:
             quads = list(self.db.quads_for_pattern(None, None, None, g))
             kind = "goal" if g == goal else "knowledge"
-            publication = reviewed_publish(registry, quads, kind)
+            publication = publish(registry, quads, kind)
             self.assertEqual(
-                reviewed_publish(registry, quads, kind)["digest"], publication["digest"]
+                publish(registry, quads, kind)["digest"], publication["digest"]
             )
         self.assertEqual(published(registry, "knowledge"), sorted(g.value for g in available))
         self.db = registry
@@ -180,15 +180,24 @@ class RouteTests(RouteFixture):
         self.assertEqual(ready["candidates"][0]["steps"][0]["implementation_graph"], impl.value)
 
     def test_scoped_evidence_gates_planning_and_pins_the_witness(self):
-        from noema.graph_workspace import KIND, REGISTRY, fingerprint
+        from noema.assessment import assess
 
-        raw = [b'{"x":1}', b'{ "x": 1 }']
-        refs = ["sha256:" + sha256(b).hexdigest() for b in raw]
+        blobs = {}
+
+        def save(raw):
+            key = "sha256:" + sha256(raw).hexdigest()
+            blobs[key] = raw
+            return key
+
+        refs = [save(b'{"x":1}'), save(b'{ "x": 1 }')]
+        target = save(b'def run(d,p): return {"value": d["sample"]["x"]}')
+        checker = save(b'def check(d,p): return d["value"] == 1')
+        oracle = save(b'def check(d,p): return d["value"] == p["reference"]')
         context = """
             n:component :c ; n:componentGraph :release ; n:claim :claim ; n:target "realization" ;
             n:realization "python" ; n:axis "verification" ; n:evidenceKind "test"
         """
-        goal = self.goal("n:requires :answer ; n:requiresEvidence :need")
+        goal = self.goal("n:available :sample ; n:requires :answer ; n:requiresEvidence :need")
         self.load(
             "goal",
             f"""
@@ -200,40 +209,29 @@ class RouteTests(RouteFixture):
         release = self.load(
             "release",
             f"""
-            :c a n:Component ; n:version "1" ; n:provides :answer ; n:entry :done .
+            :c a n:Component ; n:version "1" ; n:provides :answer ; n:entry :target ;
+                n:requires :sample ; n:inputPort :p ; n:outputPort :value .
+            :value n:concept :answer ; n:portName "value" .
+            :target a n:Bound ; n:source <urn:noema:blob:{target}> ; n:next :done ;
+                n:realization "python" .
             :done a n:Final . :p n:portName "sample" ; n:concept :sample .
             :tested a n:FixedValueScope ; n:version "1" ; n:material :fixed .
             :fixed n:port :p ; n:mediaType "application/json" ; n:source <urn:noema:blob:{refs[1]}> .
+            :case a n:QualificationCase ; n:component :c ; n:componentGraph :release ;
+                n:version "1" ; n:target "realization" ; n:realization "python" ;
+                n:scope :tested ; n:goal :test ; n:checker :oracle ; n:oracle :reference ;
+                n:axis "verification" ; n:expectedOutcome "pass" .
+            :test n:scope :tested ; n:outputPort :value ; n:acceptance :claim .
+            :claim n:checker :checker ; n:minGrade 2 ; n:evidenceKind "test" .
+            :checker n:source <urn:noema:blob:{checker}> .
+            :oracle n:source <urn:noema:blob:{oracle}> ; n:function "check" .
+            :reference n:mediaType "application/json" ; n:source <urn:noema:blob:{save(b'1')}> .
         """,
         )
-        digest = fingerprint(self.db.quads_for_pattern(None, None, None, release))
-        assessment = self.load(
-            "assessment",
-            f"""
-            @prefix prov: <http://www.w3.org/ns/prov#> .
-            :assessment a n:Assessment ; n:status "passed" ; n:claimJudgment :observed ;
-                n:caseJudgment :outcome ; n:judgment :outcome, :observed ;
-                n:execution :trial ; prov:used :trial ; n:usesGraph :release .
-            :release n:graphDigest "{digest}" .
-            :observed {context} ; n:version "1" ; n:implementation :c ; n:implementationGraph :release ; n:implementationVersion "1" ; n:scopeVersion "1" ; n:scope :tested ; n:verdict "pass" ;
-                n:positive true ; n:grade 2 ; n:expectedOutcome "pass" .
-            :observed a n:Judgment ; prov:wasGeneratedBy :assessment .
-        """,
-        )
-        self.db.add(Quad(assessment, KIND, Literal("assessment"), REGISTRY))
-        self.load(
-            "trial",
-            ':trial n:status "completed" ; n:executesPlan :trialPlan ; n:judgment :accepted . :accepted n:accepted true .',
-        )
-        self.db.add(
-            Quad(
-                assessment,
-                n("graphDigest"),
-                Literal(fingerprint(self.db.quads_for_pattern(None, None, None, assessment))),
-                REGISTRY,
-            )
-        )
-        load = dict(zip(refs, raw)).__getitem__
+        load = blobs.__getitem__
+        trial = assess(self.db, iri("case"), [release], load_blob=load, save_blob=save)
+        self.assertTrue(trial["positive"], trial)
+        assessment = NamedNode(trial["assessment_graph"])
         for graphs, reader in [([release], load), ([release, assessment], None)]:
             graph, report = propose(self.db, goal, graphs, load_blob=reader, search_budget=1)
             self.assertEqual(report["status"], "unknown")
@@ -247,26 +245,36 @@ class RouteTests(RouteFixture):
         (decision,) = report["evidence_decisions"]
         self.assertEqual(
             (report["status"], decision["status"], decision["judgment"]),
-            ("ready", "pass", iri("observed").value),
+            ("ready", "pass", trial["judgment"]),
         )
         root = NamedNode(report["plan_graph"])
         (node,) = (
             q.object for q in graph if q.subject == root and q.predicate == n("evidenceDecision")
         )
         for predicate, value in [
-            ("requirement", "need"),
-            ("requirementGraph", "goal"),
-            ("assessmentGraph", "assessment"),
-            ("judgment", "observed"),
-            ("scope", "wanted"),
+            ("requirement", iri("need")),
+            ("requirementGraph", goal),
+            ("assessmentGraph", assessment),
+            ("judgment", NamedNode(trial["judgment"])),
+            ("scope", iri("wanted")),
         ]:
-            self.assertIn(Quad(node, n(predicate), iri(value), root), graph)
+            self.assertIn(Quad(node, n(predicate), value, root), graph)
         self.assertIn(Quad(root, n("evidenceGraph"), assessment, root), graph)
         self.assertFalse(self.db.contains_named_graph(root))
         retry, result = check_plan(
             self.db, goal, [release, assessment], candidate=[call("c", "release")], load_blob=load
         )
         self.assertEqual((set(retry), result), (set(graph), report))
+        other = self.load("other", """
+            :replacement a n:Component ; n:version "1" ; n:provides :answer ; n:entry :end .
+            :end a n:Final .
+        """)
+        _, unrelated = check_plan(
+            self.db, goal, [assessment, release, other],
+            candidate=[call("replacement", "other")], load_blob=load,
+        )
+        self.assertEqual(unrelated["status"], "blocked")
+        self.assertIn("evidence_target_absent", [d["reason"] for d in unrelated["near_matches"]])
         second = Quad(iri("g"), n("requiresEvidence"), iri("unproved"), goal)
         self.db.add(second)
         _, mixed = propose(self.db, goal, [release, assessment], load_blob=load)

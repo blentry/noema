@@ -17,27 +17,44 @@ from tests.support.workflow import BLOB, EXEC, KNOWLEDGE, N, PLAN, PREFIX, PROV,
 from noema.workflow import WorkflowError, run
 
 
+HANDOFF = '''n:question "What is the reading?" ; n:respondentRole "author" ;
+    n:acceptanceBasis "Read the instrument log" ; n:onUnable "reject" ;
+    n:answerPort [ n:concept :Reading ; n:portName "reading" ]'''
 
 
-
-
-
-
-
+def reply(request, value):
+    return {
+        "request": request,
+        "respondent": "urn:test:operator",
+        "role": "author",
+        "basis": "Instrument log, line 2",
+        "conditions": [],
+        "value": value,
+    }
 
 class GraphWorkflowTests(unittest.TestCase):
     def test_handoff_reports_question_and_validates_answer_before_consuming_it(self):
         db = chart("""
             :start a n:External ; n:question "Which calibration profile?" ;
+                n:respondentRole "author" ; n:acceptanceBasis "Calibration sheet" ;
+                n:onUnable "reject" ; n:input [ n:portName "serial" ; n:dataKey "id" ] ;
                 n:answerPort :port ; n:resultKey "profile" ; n:next :done .
             :port n:concept :Profile ; n:portName "profile" ; n:valueType "integer" ;
                 n:min 0 ; n:max 2 . :done a n:Final .
         """)
-        waiting = run(db, PLAN, EXEC)
+        waiting = run(db, PLAN, EXEC, inputs={"id": 12, "other": "unrelated"})
         (handoff,) = waiting["handoffs"]
         self.assertEqual(handoff["concept"], "urn:test:Profile")
         self.assertEqual(handoff["question"], "Which calibration profile?")
-        answer = {"request": handoff["request"], "value": 3}
+        self.assertEqual(handoff["context"], {"serial": 12})
+        self.assertEqual(handoff["respondent_roles"], ["author"])
+        self.assertEqual(handoff["acceptance_basis"], "Calibration sheet")
+        self.assertEqual(handoff["on_unable"], "reject")
+        self.assertEqual(handoff["answer_port"]["port"], "urn:test:port")
+        self.assertEqual(handoff["answer_port"]["facets"][""], {
+            "valueType": "integer", "min": "0", "max": "2",
+        })
+        answer = reply(handoff["request"], 3)
         with self.assertRaisesRegex(ValueError, "bounds"):
             run(db, PLAN, EXEC, answer=answer)
         self.assertEqual(run(db, PLAN, EXEC)["handoffs"], [handoff])
@@ -87,9 +104,9 @@ class GraphWorkflowTests(unittest.TestCase):
             db.remove(term)
 
     def test_invoke_resolves_the_named_component_revision(self):
-        db = chart("""
+        db = chart(f"""
             :start a n:Invoke ; n:invokes :component ; n:usesGraph :rev2 ; n:next :end .
-            :component n:entry :wrong . :wrong a n:External ; n:resultKey "wrong"; n:next :end .
+            :component n:entry :wrong . :wrong a n:External ; {HANDOFF} ; n:resultKey "wrong"; n:next :end .
             :end a n:Final .
         """)
         db.load(
@@ -189,11 +206,11 @@ def increment(inputs, parameters, *, action_key):
     def test_fork_join_with_simultaneous_handoffs_and_disk_recovery(self):
         with TemporaryDirectory() as folder:
             db = chart(
-                """
+                f"""
                 :start a n:Fork ; n:branch :left, :right ; n:join :join .
-                :left a n:External ; n:resultKey "a"; n:next :join .
+                :left a n:External ; {HANDOFF} ; n:resultKey "a"; n:next :join .
                 :right a n:Invoke ; n:invokes :sub ; n:next :join .
-                :sub n:entry :ask . :ask a n:External ; n:resultKey "b"; n:next :returned .
+                :sub n:entry :ask . :ask a n:External ; {HANDOFF} ; n:resultKey "b"; n:next :returned .
                 :returned a n:Final . :join a n:Join ; n:next :check .
                 :check a n:Check ; n:guardKey "a"; n:equals 2 ; n:next :final .
                 :final a n:Final .
@@ -211,15 +228,15 @@ def increment(inputs, parameters, *, action_key):
             db = Store(folder)
 
             a, b = waiting["requests"]
-            second = {"request": b, "value": 8}
+            second = reply(b, 8)
             resume = run(db, PLAN, EXEC, answer=second)
             self.assertEqual(resume["requests"], [a])
             before = len(db)
             self.assertEqual(run(db, PLAN, EXEC, answer=second), resume)
             self.assertEqual(len(db), before)
             with self.assertRaisesRegex(WorkflowError, "Conflicting"):
-                run(db, PLAN, EXEC, answer={"request": b, "value": 9})
-            first = {"request": a, "value": 2}
+                run(db, PLAN, EXEC, answer=reply(b, 9))
+            first = reply(a, 2)
             final = run(db, PLAN, EXEC, answer=first)
             self.assertEqual(final["data"], {"a": 2, "b": 8})
             self.assertTrue(final["accepted"])
@@ -251,9 +268,9 @@ def increment(inputs, parameters, *, action_key):
         self.assertIsNone(run(db, PLAN, EXEC)["accepted"])
 
     def test_failed_branch_cannot_be_revived_by_answering_another_branch(self):
-        db = chart("""
+        db = chart(f"""
             :start a n:Fork ; n:branch :a, :b ; n:join :j .
-            :a a n:External ; n:resultKey "value"; n:next :j .
+            :a a n:External ; {HANDOFF} ; n:resultKey "value"; n:next :j .
             :b a n:Check ; n:guardKey "value"; n:equals true ; n:next :j .
             :j a n:Join ; n:next :done . :done a n:Final .
         """)
@@ -261,7 +278,7 @@ def increment(inputs, parameters, *, action_key):
         rejected = run(db, PLAN, EXEC)
         self.assertEqual(rejected["status"], "rejected")
         with self.assertRaisesRegex(WorkflowError, "terminal"):
-            run(db, PLAN, EXEC, answer={"request": limited["request"], "value": True})
+            run(db, PLAN, EXEC, answer=reply(limited["request"], True))
         self.assertEqual(run(db, PLAN, EXEC), rejected)
 
     def test_validates_all_scoped_paths_before_first_action(self):
@@ -304,7 +321,7 @@ def increment(inputs, parameters, *, action_key):
                 self.assertFalse(db.contains_named_graph(NamedNode(EXEC)))
 
     def test_execution_identity_graph_collision_and_immutable_pins(self):
-        db = chart(":start a n:External ; n:resultKey 'result' ; n:next :done . :done a n:Final .")
+        db = chart(f":start a n:External ; {HANDOFF} ; n:resultKey 'result' ; n:next :done . :done a n:Final .")
         with self.assertRaisesRegex(WorkflowError, "collides"):
             run(db, PLAN, KNOWLEDGE)
         db.add_graph(NamedNode("urn:test:unrelated"))
@@ -600,8 +617,8 @@ def run(inputs, params, *, action_key):
     def test_handoff_budget_and_absolute_deadline_persist_on_reopen(self):
         with TemporaryDirectory() as directory:
             db = chart(
-                """:start a n:External; n:resultKey "first"; n:next :second .
-                       :second a n:External; n:resultKey "second"; n:next :end . :end a n:Final .""",
+                f""":start a n:External; {HANDOFF} ; n:resultKey "first"; n:next :second .
+                       :second a n:External; {HANDOFF} ; n:resultKey "second"; n:next :end . :end a n:Final .""",
                 db=Store(directory),
             )
             deadline = "2000-01-01T00:00:02Z"
@@ -624,7 +641,7 @@ def run(inputs, params, *, action_key):
                     PLAN,
                     EXEC,
                     deadline="1999-12-31T19:00:02-05:00",
-                    answer={"request": first["request"], "value": 4},
+                    answer=reply(first["request"], 4),
                 )
                 self.assertEqual(limited["status"], "limit")
                 self.assertEqual(limited["reason"], "deadline")
@@ -681,12 +698,12 @@ class StageResumeTests(unittest.TestCase):
     def test_revoked_answer_is_durable_before_the_next_handoff(self):
         with TemporaryDirectory() as directory:
             db = chart(
-                """:start a n:External; n:resultKey "x"; n:next :second .
-                :second a n:External; n:resultKey "y"; n:next :end . :end a n:Final .""",
+                f""":start a n:External; {HANDOFF} ; n:resultKey "x"; n:next :second .
+                :second a n:External; {HANDOFF} ; n:resultKey "y"; n:next :end . :end a n:Final .""",
                 db=Store(directory),
             )
             waiting = run(db, PLAN, EXEC)
-            answer = {"request": waiting["request"], "value": 3}
+            answer = reply(waiting["request"], 3)
             paused = run(db, PLAN, EXEC, answer=answer, revoked=lambda: True)
             self.assertEqual(
                 (paused["status"], paused["reason"], paused["actions_used"]),

@@ -20,6 +20,7 @@ class LocalProtocolTests(ProtocolCase):
         execution = self.result("run", plan=plan["plan_graph"], execution=BASE + "reuse-run")
         self.assertEqual(execution["status"], "completed")
         self.assertEqual(execution["data"][BASE + "Report"], 17)
+        self.assertEqual(self.result("discover", output=BASE + "Report")["history"], [])
         self.assertEqual(
             {quad for quad in self.graph(REGISTRY.value) if quad.object.value == "knowledge"},
             {quad for quad in registry_before if quad.object.value == "knowledge"},
@@ -29,7 +30,7 @@ class LocalProtocolTests(ProtocolCase):
         pinned = sorted(module["graph"] for module in modules())
         self.assertEqual(self.result("inspect")["graphs"], pinned)
         self.assertEqual(self.result("discover")["candidates"], [])
-        self.assertFalse((self.workspace / "objects").exists())
+        self.assertFalse((self.project_workspace / "objects").exists())
         published = self.publish(component("probe"))
         (card,) = self.result("discover")["candidates"]
         self.assertEqual(card["graph"], published["graph"])
@@ -39,11 +40,12 @@ class LocalProtocolTests(ProtocolCase):
 
     def test_preview_republish_and_collision_are_atomic(self):
         first = component("probe")
-        preview = self.publish(first, preview=True)
-        self.assertTrue(preview["preview"])
-        self.assertNotIn(preview["graph"], self.result("inspect")["graphs"])
+        self.assertIn(
+            "error", self.request("publish", document=first, kind="knowledge", preview=True)
+        )
         published = self.publish(first)
-        self.assertEqual(published["review"], preview["review"])
+        preview = self.result("admit", graph=published["graph"], preview=True)
+        self.assertEqual(published["digest"], preview["digest"])
         exported = self.result("inspect", graph=published["graph"])["document"]
         replay = self.publish(exported)
         self.assertEqual(replay["digest"], published["digest"])
@@ -95,7 +97,7 @@ class LocalProtocolTests(ProtocolCase):
                     n:field [ n:pointer "/value" ; n:valueType "number" ; n:min 0 ; n:max 100 ] .
             """,
         )
-        preview = self.publish(proposal, preview=True)
+        preview = self.preview_admission(proposal)
         (card,) = preview["reuse_candidates"]
         self.assertEqual(card["claim"], [BASE + "original-claim"])
         (comparison,) = card["interface_comparisons"]
@@ -112,7 +114,7 @@ class LocalProtocolTests(ProtocolCase):
         self.assertEqual(
             {w["requested"] for w in card["witnesses"]}, {BASE + "Report", BASE + "Audit"}
         )
-        self.assertNotIn(preview["graph"], self.result("inspect")["graphs"])
+        self.assertIn(preview["graph"], self.result("inspect")["graphs"])
 
     def test_publication_marks_facet_conflicts_as_interface_differences(self):
         self.publish(
@@ -131,7 +133,7 @@ class LocalProtocolTests(ProtocolCase):
                     n:concept :Report ; n:unitCode "K" ; n:role "difference" ] .
             """,
         )
-        (card,) = self.publish(proposal, preview=True)["reuse_candidates"]
+        (card,) = self.preview_admission(proposal)["reuse_candidates"]
         (comparison,) = card["interface_comparisons"]
         self.assertEqual(comparison["status"], "difference")
         (output,) = [item for item in comparison["outputs"] if "facets" in item]
@@ -168,7 +170,7 @@ class LocalProtocolTests(ProtocolCase):
                     n:inputPort [ a n:Port ; n:portName "capture" ; n:concept :Child ] .
             """,
         )
-        (card,) = self.publish(proposal, preview=True)["reuse_candidates"]
+        (card,) = self.preview_admission(proposal)["reuse_candidates"]
         (comparison,) = card["interface_comparisons"]
         chosen = comparison["inputs"][0]
         self.assertEqual(chosen["candidate"], BASE + "Parent")
@@ -184,7 +186,7 @@ class LocalProtocolTests(ProtocolCase):
             "remote-meter",
             properties=":remote-meter n:scope :remote-lab .",
         )
-        (card,) = self.publish(proposal, preview=True)["reuse_candidates"]
+        (card,) = self.preview_admission(proposal)["reuse_candidates"]
         (comparison,) = card["interface_comparisons"]
         self.assertEqual(comparison["status"], "unknown")
         scopes = {item["proposal"]: item["status"] for item in comparison["scope"]}

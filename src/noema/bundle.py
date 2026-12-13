@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from pyoxigraph import Literal, NamedNode, Quad, Store
 
 from . import graph_workspace as ws, ontology
+from .governance import comparison_nodes
 from .knowledge import n
 from .rdf import RDF, RDF_TYPE
 
@@ -32,7 +33,8 @@ _PINS = {
         "execution",
         "shapesGraph",
         "portGraph",
-        "comparedRevision",
+        "requiredGraph",
+        "fromExecution",
     )
 }
 _PROV = "http://www.w3.org/ns/prov#"
@@ -57,6 +59,18 @@ def _files(value):
         yield value[len(_BLOB) :]
 
 
+def blob_refs(quads):
+    """Collect material pins from RDF terms and embedded JSON values."""
+    refs = set()
+    for q in quads:
+        for term in (q.subject, q.object):
+            if isinstance(term, NamedNode) and term.value.startswith(_BLOB):
+                refs.add(term.value[len(_BLOB) :])
+        if isinstance(q.object, Literal) and q.object.datatype == _JSON:
+            refs.update(_files(json.loads(q.object.value)))
+    return refs
+
+
 def _closure(store, roots, recipient_imports=None):
     bundled = {NamedNode(m["graph"]): m for m in ontology.modules()}
     known = set(store.named_graphs())
@@ -77,13 +91,15 @@ def _closure(store, roots, recipient_imports=None):
         # Premises copy asserted triples from other graphs. The reasoning result
         # carries the authoritative source pins for that copy.
         premises = graph.value.startswith("urn:noema:graph:premises:")
-        for q in store.quads_for_pattern(None, None, None, graph):
+        ignored = set()
+        if Quad(graph, ws.KIND, Literal("plan"), ws.REGISTRY) in store:
+            ignored = comparison_nodes(store, graph)
+        rows = [
+            q for q in store.quads_for_pattern(None, None, None, graph) if q.subject not in ignored
+        ]
+        blobs.update(blob_refs(rows))
+        for q in rows:
             obj = q.object
-            for term in (q.subject, obj):
-                if isinstance(term, NamedNode) and term.value.startswith(_BLOB):
-                    blobs.add(term.value[len(_BLOB) :])
-            if isinstance(obj, Literal) and obj.datatype == _JSON:
-                blobs.update(_files(json.loads(obj.value)))
             if premises:
                 continue
             if q.predicate == ontology.OWL_IMPORTS:
@@ -135,27 +151,6 @@ def _one(store, subject, predicate, graph):
     return rows[0].object
 
 
-def _review_metadata(store, graph, record):
-    draft = ws.fingerprint(
-        q
-        for q in store.quads_for_pattern(None, None, None, graph)
-        if q.subject != record and q.predicate != n("authorDecision")
-    )
-    decision = {
-        key: _one(store, record, n(key), graph).value
-        for key in ("choice", "reason", "boundary", "evidence_limits")
-    }
-    decision["author"] = _one(store, record, NamedNode(_PROV + "wasAttributedTo"), graph).value
-    snapshot = _one(store, record, n("reviewCandidates"), graph)
-    review = _digest((draft + "\n" + snapshot.value).encode())
-    if _one(store, record, n("reviewDigest"), graph) != Literal(review):
-        raise ValueError(f"Review digest differs from published draft for {graph}")
-    return {
-        Quad(graph, n("draftDigest"), Literal(draft), ws.REGISTRY),
-        Quad(graph, n("decisionDigest"), ws._decision_digest(decision), ws.REGISTRY),
-    }
-
-
 def _validate_registration(store, graph, digests):
     rows = _registry(store, graph)
     kinds = {q.object for q in rows if q.predicate == ws.KIND}
@@ -182,12 +177,12 @@ def _validate_registration(store, graph, digests):
         if graph.value.startswith(("urn:noema:graph:", "urn:noema:ontology:", "urn:noema:shapes:")):
             raise ValueError(f"Reserved publication name {graph}")
         expected.add(Quad(graph, ws.DIGEST, Literal(digests[graph]), ws.REGISTRY))
-        record = NamedNode(graph.value + "/author-decision")
-        reviewed = any(store.quads_for_pattern(None, n("authorDecision"), record, graph))
-        if reviewed or any(store.quads_for_pattern(None, RDF_TYPE, ws.COMPONENT, graph)):
-            if kind != "knowledge" or not reviewed:
-                raise ValueError(f"Missing component publication review for {graph}")
-            expected.update(_review_metadata(store, graph, record))
+        if any(store.quads_for_pattern(None, n("authorDecision"), None, graph)):
+            raise ValueError(f"Unexpected embedded author decision for {graph}")
+        if kind != "knowledge" and any(
+            store.quads_for_pattern(None, RDF_TYPE, ws.COMPONENT, graph)
+        ):
+            raise ValueError(f"Invalid component declaration purpose for {graph}")
     elif kind == "assessment" and assessment and n("Assessment") in types:
         base, sep, suffix = graph.value.rpartition("/result/")
         status = _one(store, graph, n("status"), graph)
@@ -226,11 +221,7 @@ def _check_identities(staged, graphs, existing):
                     raise ValueError(f"Conflicting terminal assessments for {q.subject}")
         if Quad(graph, ws.KIND, Literal("knowledge"), ws.REGISTRY) not in staged:
             continue
-        roots = {
-            q.subject
-            for predicate in (n("authorDecision"), n("implements"))
-            for q in staged.quads_for_pattern(None, predicate, None, graph)
-        }
+        roots = {q.subject for q in staged.quads_for_pattern(None, ws.VERSION, None, graph)}
         for root in roots:
             for version in staged.quads_for_pattern(root, ws.VERSION, None, graph):
                 for db in (staged, existing):
@@ -301,12 +292,7 @@ def _decode_registry(graph, rows):
         prop = NamedNode(predicate)
         if prop == _TERMINAL and value == graph.value:
             row = Quad(NamedNode(subject), prop, graph, ws.REGISTRY)
-        elif subject == graph.value and prop in {
-            ws.KIND,
-            ws.DIGEST,
-            n("draftDigest"),
-            n("decisionDigest"),
-        }:
+        elif subject == graph.value and prop in {ws.KIND, ws.DIGEST}:
             row = Quad(graph, prop, Literal(value), ws.REGISTRY)
         else:
             raise ValueError(f"Invalid registry metadata for {graph}")
@@ -329,25 +315,16 @@ def _commit_graphs(store, pending, empty):
     store.update(";".join([*creates, "INSERT DATA {" + data + "}"]))
 
 
-def import_bundle(store, workspace, source, *, register_library=None):
-    """Register a verified delivery while the caller holds the workspace writer lock.
-
-    register_library(staged) sees the entire delivery on every import, with all
-    materials readable in workspace. It owns cleanup if registration raises.
-    It may return an undo callable for its new writes if the RDF commit fails.
-    """
+def import_bundle(store, workspace, source):
+    """Register a verified delivery in this project only, even on reimport."""
     try:
-        staged, pending, empty, missing, result = _prepare_import(store, workspace, Path(source).resolve())
+        pending, empty, missing, result = _prepare_import(store, workspace, Path(source).resolve())
     except (KeyError, TypeError) as error:
         raise ValueError(f"Malformed bundle manifest: {error}") from error
     with ExitStack() as rollback:
         for ref, raw in missing.items():
             rollback.callback(ws._blob_path(workspace, ref).unlink, missing_ok=True)
             ws.write_blob(workspace, raw)
-        if register_library is not None:
-            undo = register_library(staged)
-            if callable(undo):
-                rollback.callback(undo)
         _commit_graphs(store, pending, empty)
         rollback.pop_all()
     return result
@@ -397,6 +374,8 @@ def _prepare_import(store, workspace, directory):
         raise ValueError("Bundle graph or ontology dependency closure differs from manifest")
     for graph in graphs:
         _validate_registration(staged, graph, digests)
+        if any(staged.quads_for_pattern(graph, ws.KIND, None, ws.REGISTRY)):
+            pending.append(Quad(ws.REGISTRY, ws.PROJECT, graph, ws.REGISTRY))
     _check_identities(staged, graphs, store)
     for name in modules:
         graph = NamedNode(name)
@@ -425,4 +404,4 @@ def _prepare_import(store, workspace, directory):
         "graphs": len(graphs),
         "blobs": len(files),
     }
-    return staged, pending, empty, missing, result
+    return pending, empty, missing, result

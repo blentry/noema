@@ -1,32 +1,92 @@
-# Noema
+<h1 align="center">Noema</h1>
 
-在工程目录打开 Codex，说出“用 Noema”和你想解决的问题。你可以从一个模糊的目标开始，比如“用 Noema，帮我看看这套装置为什么抖”。Codex 会读工程和相关任务笔记，查已有组件，先完成有依据的工作。涉及设计取舍时，它会与你商定判据。
+<p align="center"><strong>在本机把工程知识组合成可执行、可复查的研发路线。</strong></p>
 
-## 首次接入
+<p align="center">
+  <strong>核心</strong> ·
+  <a href="https://github.com/blentry/noema-components">组件库</a> ·
+  <a href="https://github.com/blentry/noema-tui">终端查看器设计</a>
+</p>
 
-在 Noema 仓库目录运行下面的命令。需要 Python 3.12、uv 和 Java 17。
+<p align="center">
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#工作方式">工作方式</a> ·
+  <a href="docs/architecture/README.md">架构</a> ·
+  <a href="docs/architecture/local-interfaces.md">MCP 接口</a> ·
+  <a href="tests/README.md">测试</a>
+</p>
+
+在工程目录打开 Codex，告诉它你想解决的问题。你和 AI 负责澄清需求、提出方案、决定验收标准。Noema 通过本地 MCP 服务查找可用知识，核查组件能否配合，执行选定的路线，并记录每个结论的依据。
+
+> 用 Noema 比较一下，这套储能装置启用后，电费真的比停用时低吗？先告诉我还缺哪些数据。
+
+这个问题里，调度计划上的功率、逆变器允许的功率和电网实际收到的功率可能不同。要回答电费问题，需要用同一计费点的两条功率轨迹结算。[储能对照案例](https://github.com/blentry/noema-components/tree/main/authoring/earth/storage-economic-comparison)展示了这个区别如何改变结论。
+
+## 快速开始
+
+需要 **Python 3.12**、**uv**、**Java 17** 和 **Codex CLI**。以下命令在 `noema` 仓库根目录执行。
 
 ```bash
 uv sync --locked
+```
+
+选一种方式注册服务。核心可以独立使用，也可以直接读取同级目录中的官方组件库。
+
+**使用官方组件库**
+
+```bash
+git clone https://github.com/blentry/noema-components.git ../noema-components
+codex mcp add noema -- "$PWD/.venv/bin/noema-mcp" --library "$PWD/../noema-components"
+```
+
+<details>
+<summary>仅使用核心，从自己的工程知识开始</summary>
+
+```bash
 codex mcp add noema -- "$PWD/.venv/bin/noema-mcp"
 ```
 
-然后在你的工程目录启动新的 Codex 会话。工程身份与任务笔记放在工程的 `.noema/`，跟着目录一起移动。多个工程共用个人工作区与组件文件库。工作区保存计划、执行和证据。组件由作者提供，文件库可以从空清单开始，也可以使用已有目录。
+省略 `--library` 时使用本机默认库。库可以为空。用 `draft-component` 起草知识，`publish` 登记后即可在当前工程中使用。[组件制作指南](docs/architecture/knowledge-and-reuse.md)
 
-## 三项内核职责
+</details>
 
-| 职责 | 作者能用它回答什么 |
-| --- | --- |
-| **知识工作区** | 库里已有哪份组件能满足需求？检索、预览并记录作者的复用或发布决定，按版本和文件摘要保存主张、实现、来源及适用边界。 |
-| **核查路线** | 这些具体修订能按给定顺序完成目标吗？`propose` 找候选，`check-plan` 核查作者或外部 AI 选择的调用及端口绑定；需要时另查给定范围内的最优性。 |
-| **执行与证据** | 这次实际执行了什么，又能支持哪项主张？`run` 执行已核查计划并保存检查、产物和回执；`assess` 用固定用例评估指定范围。结果及其依据可以打成离线包移交。 |
+在你的工程目录启动新的 Codex 会话。接入官方库后，可以用下面的问题验证检索，无需先安装领域求解器：
 
-作者或外部 AI 负责把实际需求写成目标，选择组件的边界并提供领域判据。机器可以查图中的类型、单位、端口、资源和检查记录。证据不足时，已核查的可行路线可以用于探索；结果的 `unverified` 保留具体缺口。[组件作者指南](docs/architecture/knowledge-and-reuse.md) · [路线核查](docs/architecture/planning-and-composition.md)
+> 用 Noema 找一个能从加速度求轮周力的模型。它需要哪些参数？如果小车行驶中持续卸料，还能用吗？
 
-## 本机开发
+应能找到纵向受力模型，并看到它要求**质量恒定**。计算需要相应实现声明的运行环境，详见[组件库离线说明](https://github.com/blentry/noema-components/blob/main/docs/qualification/offline.md)。
 
-```bash
-uv run --locked python -m tests
+## 工作方式
+
+```mermaid
+flowchart LR
+    G[工程目标] --> P[候选路线]
+    K[组件与已有成果] --> P
+    P -->|选择并核查| R[可执行计划]
+    R --> X[运行与检查]
+    X --> E[交付物与证据]
+    E -->|核对适用范围| K
 ```
 
-[架构总览](docs/architecture/README.md) · [本机 MCP 接口](docs/architecture/local-interfaces.md) · [组件文件库规范](docs/architecture/file-library.md) · [领域术语](CONTEXT.md) · [测试组织与运行](tests/README.md)
+组件是一份带有适用条件和验证责任的知识。它可以独立完成一个目标，也可以成为另一条路线中的一步。多项工作可以交给同一个求解器，但每项主张仍需各自的依据。
+
+| 你关心的问题 | 常用 MCP 工具 | 得到什么 |
+| --- | --- | --- |
+| 已经有哪些工作可以利用？ | `open-project` · `discover` | 工程笔记、候选修订、实现和历史交付 |
+| 现有材料够不够？ | `draft-goal` · `propose` | 各个位置的可用来源、候选路线和缺口 |
+| 选定方案能否执行？ | `check-plan` · `run` · `resume` | 固定的调用与绑定、运行记录和恢复点 |
+| 哪些结论有证据支持？ | `assess` · `inspect` · `impact` | 逐项判断、适用范围、条件和变更影响 |
+| 怎样留给下一次使用？ | `draft-component` · `publish` · `admit` | 可编辑的草稿、工程修订和独立的入库决定 |
+
+> [!IMPORTANT]
+> `ready` 表示计划可以执行，`completed` 表示运行已完成。判断目标是否达成，要看 `accepted` 和 `claim_results`。证据不足时，保留尚未核实的条件。
+
+## 工程与交付
+
+工程目录的 `.noema/` 保存身份和任务笔记。个人工作区按工程 UUID 分别保存知识、计划、执行和证据。共享组件库提供正式收录的修订。
+
+- **移交实现**：`deliver` 按声明还原入口、资源、依赖和许可。拿到文件不代表已经运行或验证。
+- **移交研究结果**：`export-bundle` 和 `import-bundle` 传递固定修订、材料与证据，供另一个工程复核。
+- **维护核心**：运行 `uv run --locked python -m tests`，检查行为、源代码包、wheel 和安装后的 MCP 服务。
+
+[领域术语](CONTEXT.md) · [组合与选路](docs/architecture/planning-and-composition.md) · [执行与恢复](docs/architecture/execution-and-recovery.md) · [证据与判断](docs/architecture/evidence-and-assessment.md) · [文件库格式](docs/architecture/file-library.md)

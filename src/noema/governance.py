@@ -17,7 +17,7 @@ from hashlib import sha256
 
 from pyoxigraph import Dataset, Literal, NamedNode, Quad, Store
 
-from .graph_workspace import KIND, REGISTRY
+from .graph_workspace import ABSENT, DIGEST, KIND, PROJECT, REGISTRY, fingerprint
 from .ontology import ImportIndex, OWL_IMPORTS
 from .rdf import NOEMA, RDF_TYPE
 
@@ -56,43 +56,85 @@ def _event(dataset, node):
     return quads, result, previous
 
 
-def disposition(dataset: Store, graph, state, reason, request_iri):
+def _revision_ledger(dataset, graph):
+    marker = next(dataset.quads_for_pattern(graph, DIGEST, None, REGISTRY), None)
+    digest = (
+        marker.object.value
+        if marker
+        else fingerprint(dataset.quads_for_pattern(None, None, None, graph))
+    )
+    return NamedNode(_LEDGER.value + ":" + digest)
+
+
+def sync_dispositions(dataset, workspace):
+    """Project only exact local revisions from the workspace-wide event log."""
+    directory = workspace / "dispositions"
+    if not directory.exists():
+        return
+    log = Store(directory)
+    head = _n("currentDisposition")
+    for row in log.quads_for_pattern(None, head, None, None):
+        graph, event = row.subject, row.object
+        if not any(dataset.quads_for_pattern(graph, KIND, None, REGISTRY)):
+            continue
+        if row.graph_name != _revision_ledger(dataset, graph):
+            continue
+        link = Quad(graph, head, event, _LEDGER)
+        if link in dataset:
+            continue
+        pending = [link]
+        while event is not None and not dataset.contains_named_graph(event):
+            quads, _, event = _event(log, event)
+            pending.extend(quads)
+        for prior in list(dataset.quads_for_pattern(graph, head, None, _LEDGER)):
+            dataset.remove(prior)
+        dataset.extend(pending)
+
+
+def disposition(dataset: Store, graph, state, reason, request_iri, *, workspace=None):
     """Record active, unavailable, or withdrawn for a registered graph revision."""
     graph, request = _iri(graph), _iri(request_iri)
     if not isinstance(state, str) or state not in _STATES:
         raise ValueError("Expected active, unavailable, or withdrawn")
     if not isinstance(reason, str) or not reason.strip():
         raise ValueError("A disposition needs a nonempty reason")
+    if not any(dataset.quads_for_pattern(graph, KIND, None, REGISTRY)):
+        raise ValueError(f"Unknown publication {graph.value}")
+    ledger = _revision_ledger(dataset, graph) if workspace else _LEDGER
+    log = Store(workspace / "dispositions") if workspace else dataset
     node = NamedNode("urn:noema:graph:disposition:" + sha256(request.value.encode()).hexdigest())
     head = _n("currentDisposition")
     sequence = _n("sequence")
     # RDF term serialization also quotes the free-text reason for SPARQL.
     # The absent-event guard and the head read are inside the write transaction.
-    dataset.update(f"""
-        DELETE {{ GRAPH {_LEDGER} {{ {graph} {head} ?prior }} }}
+    log.update(f"""
+        DELETE {{ GRAPH {ledger} {{ {graph} {head} ?prior }} }}
         INSERT {{
-            GRAPH {_LEDGER} {{ {graph} {head} {node} }}
+            GRAPH {ledger} {{ {graph} {head} {node} }}
             GRAPH {node} {{
                 {node} a {_n("Disposition")} ; {_n("publication")} {graph} ;
+                    {_n("ledger")} {ledger} ;
                     {_n("request")} {request} ; {_n("state")} {_n(state)} ;
                     {_n("reason")} {Literal(reason)} ; {sequence} ?next ;
                     {_n("previous")} ?prior .
             }}
         }}
         WHERE {{
-            GRAPH {REGISTRY} {{ {graph} {KIND} ?kind }}
             FILTER NOT EXISTS {{ GRAPH {node} {{ ?s ?p ?o }} }}
             OPTIONAL {{
-                GRAPH {_LEDGER} {{ {graph} {head} ?prior }}
+                GRAPH {ledger} {{ {graph} {head} ?prior }}
                 GRAPH ?prior {{ ?prior {sequence} ?seq }}
             }}
             BIND(COALESCE(?seq, 0) + 1 AS ?next)
         }}
     """)
-    if not dataset.contains_named_graph(node):
-        raise ValueError(f"Unknown publication {graph.value}")
-    quads, receipt, _ = _event(dataset, node)
-    if (receipt["graph"], receipt["state"], receipt["reason"], receipt["request"]) != (
+    quads, receipt, _ = _event(log, node)
+    if Quad(node, _n("ledger"), ledger, node) not in quads or (
+        receipt["graph"],
+        receipt["state"],
+        receipt["reason"],
+        receipt["request"],
+    ) != (
         graph.value,
         state,
         reason,
@@ -120,6 +162,19 @@ def _published(dataset):
     }
 
 
+def comparison_nodes(dataset, plan):
+    """Candidate descriptions survive export but do not pin unselected revisions."""
+
+    def objects(subject, prop):
+        return {q.object for q in dataset.quads_for_pattern(subject, _n(prop), None, plan)}
+
+    def with_wires(choices):
+        return choices | {wire for choice in choices for wire in objects(choice, "connection")}
+
+    candidates = objects(plan, "candidate") | objects(plan, "partialCandidate")
+    return with_wires(candidates) - with_wires(objects(plan, "selected"))
+
+
 class _GraphUses:
     def __init__(self, dataset):
         self.published = _published(dataset)
@@ -140,7 +195,18 @@ class _GraphUses:
 
         # Publication declarations can have a stable subject distinct from the
         # graph IRI. Computed graphs put their authoritative pins on the root.
-        declaration_pins = {_n(p) for p in ("usesGraph", "componentGraph", "shapesGraph")}
+        declaration_pins = {
+            _n(p)
+            for p in (
+                "usesGraph",
+                "componentGraph",
+                "implementationGraph",
+                "shapesGraph",
+                "portGraph",
+                "requiredGraph",
+                "fromExecution",
+            )
+        }
         stage_pins = {_n(p) for p in ("rootGoalGraph", "previousExecution", "previousStagePlan")}
         root_pins = {_n(p) for p in ("executesPlan", "goalGraph", "semanticBasis")}
         for predicate in declaration_pins | stage_pins | root_pins:
@@ -192,7 +258,8 @@ class _GraphUses:
             PREFIX n: <{NOEMA}>
             SELECT DISTINCT ?pin WHERE {{
                 GRAPH {plan} {{
-                    {{ {plan} n:evidenceGraph|n:selected/n:usesGraph ?pin }}
+                    {{ {plan} n:evidenceGraph|n:selected/n:usesGraph|n:stageInput/n:fromExecution ?pin }}
+                    UNION {{ {plan} n:selected/n:connection/n:usesGraph ?pin }}
                     UNION {{ {plan} n:evidenceDecision/(n:assessmentGraph|n:requirementGraph) ?pin }}
                     UNION {{
                         {plan} n:entry/(n:next|n:then|n:else|n:body|n:branch|n:join|n:invokes/n:entry)* ?call .
@@ -238,7 +305,11 @@ def _path_to_root(parents, node):
 
 def _inactive_roots(dataset):
     roots = {source for source, (_, state) in _heads(dataset).items() if state != _n("active")}
-    roots.update(q.object for q in dataset.quads_for_pattern(REGISTRY, _n("absentLibraryRevision"), None, REGISTRY))
+    roots.update(
+        q.object
+        for q in dataset.quads_for_pattern(REGISTRY, ABSENT, None, REGISTRY)
+        if Quad(REGISTRY, PROJECT, q.object, REGISTRY) not in dataset
+    )
     return roots
 
 
@@ -299,9 +370,18 @@ def impact(dataset: Store, graph):
         if heads[g][1] != _n("active")
     ]
     for graph in sorted(dependencies, key=str):
-        if Quad(REGISTRY, _n("absentLibraryRevision"), graph, REGISTRY) in dataset:
-            blockers.append({"graph": graph.value, "state": "absent", "event": None,
-                             "path": _path_to_root(dependencies, graph)})
+        if (
+            Quad(REGISTRY, ABSENT, graph, REGISTRY) in dataset
+            and Quad(REGISTRY, PROJECT, graph, REGISTRY) not in dataset
+        ):
+            blockers.append(
+                {
+                    "graph": graph.value,
+                    "state": "absent",
+                    "event": None,
+                    "path": _path_to_root(dependencies, graph),
+                }
+            )
     executions = [g for g in affected if uses.kinds[g] == "execution"]
     runs = []
     for run in executions:

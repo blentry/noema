@@ -28,7 +28,7 @@ class PlanningScopeTests(ProtocolCase):
         selected = proposal["candidates"][0]
         selected_graph = selected["calls"][0]["graph"]
         losing_graph = next(graph for graph in (losing, winning) if graph != selected_graph)
-        with open_workspace(self.workspace) as dataset:
+        with open_workspace(self.project_workspace) as dataset:
             optimal_scope = checked_semantic_scope(
                 dataset,
                 goal,
@@ -60,7 +60,7 @@ class PlanningScopeTests(ProtocolCase):
             reason="losing candidate retired",
             request=BASE + "withdraw-losing",
         )
-        with open_workspace(self.workspace) as dataset:
+        with open_workspace(self.project_workspace) as dataset:
             scope = checked_semantic_scope(
                 dataset,
                 goal,
@@ -95,7 +95,7 @@ class PlanningScopeTests(ProtocolCase):
             reason="selected candidate retired",
             request=BASE + "withdraw-selected",
         )
-        with open_workspace(self.workspace) as dataset:
+        with open_workspace(self.project_workspace) as dataset:
             scope = checked_semantic_scope(
                 dataset,
                 goal,
@@ -175,7 +175,7 @@ class PlanningScopeTests(ProtocolCase):
             ),
             "model",
         )["graph"]
-        with open_workspace(self.workspace) as dataset:
+        with open_workspace(self.project_workspace) as dataset:
             scope = checked_semantic_scope(
                 dataset,
                 goal,

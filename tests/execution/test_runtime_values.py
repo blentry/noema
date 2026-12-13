@@ -113,7 +113,10 @@ class RuntimeValueTests(CaseFixture, unittest.TestCase):
             ":chart a n:Plan ; n:goal :goal ; n:goalGraph :goal-graph ; "
             "n:usesGraph :goal-graph ; n:entry :ask ; "
             "n:resultBinding [ n:concept :number ; n:dataKey :specific ] . "
-            ":ask a n:External ; n:resultKey :specific ; n:next :end ."
+            ':ask a n:External ; n:resultKey :specific ; n:next :end ; '
+            'n:question "What was measured?" ; n:respondentRole "author" ; '
+            'n:acceptanceBasis "Recorded reading" ; n:onUnable "reject" ; '
+            'n:answerPort [ n:concept :number ; n:portName "reading" ; n:valueType "object" ] .'
         )
         for i, value in enumerate(({"v": 3}, {}, {"v": 2})):
             execution = ex(f"answer-{i}")
@@ -122,7 +125,10 @@ class RuntimeValueTests(CaseFixture, unittest.TestCase):
                 self.db,
                 ex("chart"),
                 execution,
-                answer={"request": pending["request"], "value": value},
+                answer={
+                    "request": pending["request"], "value": value, "role": "author",
+                    "respondent": ex("operator").value, "basis": "Log entry 1", "conditions": [],
+                },
             )
             self.assertEqual(result["status"], "completed" if value == {"v": 2} else "rejected")
 

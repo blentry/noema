@@ -8,6 +8,7 @@ import unittest
 from pyoxigraph import NamedNode, RdfFormat, Store
 
 from noema.api import dispatch
+from noema.project import project_id, project_workspace
 from noema.rdf import NOEMA
 
 
@@ -53,13 +54,6 @@ DECISION = {
 }
 
 
-def reviewed_publish(db, quads, kind):
-    from noema.graph_workspace import publish
-
-    preview = publish(db, quads, kind, preview=True)
-    return publish(db, quads, kind, review=preview.get("review"), decision=DECISION)
-
-
 class ProtocolCase(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()
@@ -67,8 +61,14 @@ class ProtocolCase(unittest.TestCase):
         self.base = Path(directory.name)
         self.workspace = self.base / "workspace"
 
+    @property
+    def project_workspace(self):
+        return project_workspace(self.workspace, project_id(self.base))
+
     def request(self, action, **parameters):
-        return dispatch(self.workspace, {"project_root": str(self.base), "action": action, **parameters})
+        return dispatch(
+            self.workspace, {"project_root": str(self.base), "action": action, **parameters}
+        )
 
     def result(self, action, **parameters):
         reply = self.request(action, **parameters)
@@ -87,12 +87,14 @@ class ProtocolCase(unittest.TestCase):
         return self.publish_input(kind=kind, document=doc, **options)
 
     def publish_input(self, *, kind, **options):
-        if kind == "knowledge" and not options.get("preview") and "review" not in options:
-            preview = self.result("publish", kind=kind, **{**options, "preview": True})
-            if preview.get("review"):
-                options["review"] = preview["review"]
-                options.setdefault("decision", DECISION)
         return self.result("publish", kind=kind, **options)
+
+    def preview_admission(self, doc):
+        return self.result("admit", graph=self.publish(doc)["graph"], preview=True)
+
+    def admit(self, graph, decision=DECISION):
+        preview = self.result("admit", graph=graph, preview=True)
+        return self.result("admit", graph=graph, review=preview["review"], decision=decision)
 
     def goal(self, properties="n:requires :Report", *, name="goal"):
         return self.publish(

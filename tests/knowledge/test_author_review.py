@@ -6,10 +6,8 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 import sys
 
-from pyoxigraph import Literal, NamedNode
-
 from noema.graph_workspace import REGISTRY
-from tests.support.vocabulary import BASE, PREFIXES, ProtocolCase, component, document
+from tests.support.vocabulary import BASE, ProtocolCase, component, document
 
 
 FIRST_DECISION = {
@@ -46,58 +44,55 @@ def draft(name, claim, label, *, label_property="prefLabel", subject="probe cali
 
 
 class AuthorReviewTests(ProtocolCase):
-    def mcp_publish(self, *, error=False, **parameters):
-        async def publish():
+    def mcp_admit(self, *, error=False, **parameters):
+        async def admit():
             server = StdioServerParameters(
-                command=sys.executable, args=["-m", "noema.mcp_server", "--workspace", str(self.workspace)]
+                command=sys.executable,
+                args=["-m", "noema.mcp_server", "--workspace", str(self.workspace)],
             )
             async with stdio_client(server) as streams, ClientSession(*streams) as session:
                 await session.initialize()
-                response = await session.call_tool("publish", {"project_root": str(self.base), **parameters})
+                response = await session.call_tool(
+                    "admit", {"project_root": str(self.base), **parameters}
+                )
                 self.assertEqual(response.isError, error, response.content)
                 return response.structuredContent
 
-        reply = asyncio.run(asyncio.wait_for(publish(), timeout=60))
-        self.assertEqual(reply["action"], "publish", reply)
+        reply = asyncio.run(asyncio.wait_for(admit(), timeout=60))
+        self.assertEqual(reply["action"], "admit", reply)
         if error:
             self.assertEqual(reply["error"]["code"], "invalid_request", reply)
             return reply["error"]
         return reply["result"]
 
     def assert_decision(self, publication, component, review, decision, *, compared=()):
-        graph = NamedNode(publication["graph"])
-        subject = NamedNode(BASE + component)
-        rdf = self.graph(graph.value)
-
-        def objects(resource, predicate, prefix="n"):
-            return {
-                quad.object
-                for quad in rdf.quads_for_pattern(
-                    resource, NamedNode(PREFIXES[prefix] + predicate), None, graph
-                )
-            }
-
-        records = objects(subject, "authorDecision")
-        self.assertEqual(len(records), 1)
-        (record,) = records
-        self.assertIn(NamedNode(PREFIXES["n"] + "AuthorDecision"), objects(record, "type", "rdf"))
-        self.assertEqual(
-            objects(record, "wasAttributedTo", "prov"), {NamedNode(decision["author"])}
+        graph = publication["graph"]
+        manifest = json.loads((self.workspace / "library/library.json").read_bytes())
+        self.assertEqual(manifest["format"], 2)
+        entry = next(e for e in manifest["revisions"] if e["graph"] == graph)
+        self.assertEqual(entry["digest"], publication["digest"])
+        record = entry["admission"]
+        self.assertEqual(record, publication["admission"])
+        self.assertEqual(record["review"], review)
+        self.assertEqual(record["decision"], decision)
+        self.assertEqual(record["reuse_candidates"], publication["reuse_candidates"])
+        self.assertEqual({row["graph"] for row in record["reuse_candidates"]}, set(compared))
+        self.assertFalse(
+            self.ask(graph, f":{component} n:authorDecision|n:provides|n:entry ?value .")
         )
-        self.assertEqual(objects(record, "reviewDigest"), {Literal(review)})
-        (snapshot,) = objects(record, "reviewCandidates")
-        self.assertEqual(json.loads(snapshot.value), publication["reuse_candidates"])
-        self.assertEqual(objects(record, "comparedRevision"), set(map(NamedNode, compared)))
-        for field in ("choice", "reason", "boundary", "evidence_limits"):
-            self.assertEqual(objects(record, field), {Literal(decision[field])})
-        self.assertEqual(objects(subject, "provides"), set())
-        self.assertEqual(objects(subject, "entry"), set())
 
     def assert_stale_review(self, first, second, *, matched_facet=None, matched_label=None):
-        initial_graphs = self.result("inspect")["graphs"]
         self.assertEqual(self.result("discover")["candidates"], [])
-        first_read = self.result("publish", **first, preview=True)
-        second_read = self.mcp_publish(**second, preview=True)
+        peer = self.base / "peer"
+        peer.mkdir()
+        first = {
+            "graph": self.result("publish", project_root=str(peer), **first)["graph"],
+            "project_root": str(peer),
+        }
+        second = {"graph": self.result("publish", **second)["graph"]}
+        initial_graphs = self.result("inspect")["graphs"]
+        first_read = self.result("admit", **first, preview=True)
+        second_read = self.mcp_admit(**second, preview=True)
         for preview in (first_read, second_read):
             self.assertTrue(preview["preview"])
             self.assertTrue(preview["review"])
@@ -105,12 +100,12 @@ class AuthorReviewTests(ProtocolCase):
         self.assertEqual(self.result("inspect")["graphs"], initial_graphs)
 
         first_request = {**first, "review": first_read["review"], "decision": FIRST_DECISION}
-        first_release = self.result("publish", **first_request)
+        first_release = self.result("admit", **first_request)
         after_first = self.result("inspect")["graphs"]
         registry_after_first = set(self.graph(REGISTRY.value))
 
         second_request = {**second, "review": second_read["review"], "decision": SECOND_DECISION}
-        changed = self.mcp_publish(**second_request)
+        changed = self.mcp_admit(**second_request)
         self.assertEqual(changed["status"], "review_changed", changed)
         self.assertNotEqual(changed["review"], second_read["review"])
         (candidate,) = changed["reuse_candidates"]
@@ -129,7 +124,7 @@ class AuthorReviewTests(ProtocolCase):
             "reason": "The existing procedure covers the bench fixture. This one covers a clamp.",
         }
         second_request.update(review=changed["review"], decision=revised_decision)
-        second_release = self.mcp_publish(**second_request)
+        second_release = self.mcp_admit(**second_request)
         self.assert_decision(first_release, "first", first_read["review"], FIRST_DECISION)
         self.assert_decision(
             second_release,
@@ -139,15 +134,16 @@ class AuthorReviewTests(ProtocolCase):
             compared=(first_release["graph"],),
         )
 
+        self.result("inspect")
         inspected = (REGISTRY.value, first_release["graph"], second_release["graph"])
         before_retry = {graph: set(self.graph(graph)) for graph in inspected}
         graph_names = self.result("inspect")["graphs"]
         for release, retry in (
-            (first_release, self.result("publish", **first_request)),
-            (second_release, self.mcp_publish(**second_request)),
+            (first_release, self.result("admit", **first_request)),
+            (second_release, self.mcp_admit(**second_request)),
         ):
             self.assertEqual(retry, release)
-        self.assertEqual(self.mcp_publish(**second, preview=True), {**changed, "status": "preview"})
+        self.assertEqual(self.mcp_admit(**second, preview=True), {**changed, "status": "preview"})
         self.assertEqual(self.result("inspect")["graphs"], graph_names)
         self.assertEqual({graph: set(self.graph(graph)) for graph in inspected}, before_retry)
 
@@ -221,7 +217,8 @@ class AuthorReviewTests(ProtocolCase):
         (by_concept,) = self.result("discover", query=BASE + "Capture")["candidates"]
         self.assertEqual(by_concept["graph"], broad_release["graph"])
 
-        preview = self.mcp_publish(**narrow, preview=True)
+        narrow = {"graph": self.result("publish", **narrow)["graph"]}
+        preview = self.mcp_admit(**narrow, preview=True)
         (candidate,) = preview["reuse_candidates"]
         self.assertEqual(candidate["graph"], broad_release["graph"])
         self.assertIn("inputPort", candidate["matched_facets"])
@@ -234,7 +231,7 @@ class AuthorReviewTests(ProtocolCase):
         )
         self.assertEqual(witness["path"][0][-1], hierarchy)
 
-        narrow_release = self.mcp_publish(
+        narrow_release = self.mcp_admit(
             **narrow, review=preview["review"], decision=SECOND_DECISION
         )
         wider_proposal = draft(
@@ -246,7 +243,8 @@ class AuthorReviewTests(ProtocolCase):
             :wider n:inputPort [ a n:Port ; n:portName "any capture" ; n:concept :Capture ] .
         """,
         )
-        candidates = self.mcp_publish(**wider_proposal, preview=True)["reuse_candidates"]
+        graph = self.result("publish", **wider_proposal)["graph"]
+        candidates = self.mcp_admit(graph=graph, preview=True)["reuse_candidates"]
         reverse = next(row for row in candidates if row["graph"] == narrow_release["graph"])
         (comparison,) = reverse["interface_comparisons"]
         (input_port,) = comparison["inputs"]
@@ -257,26 +255,27 @@ class AuthorReviewTests(ProtocolCase):
             "first", "first-claim", "Electrical shielding", subject="electrical shielding"
         )
         second = draft("second", "second-claim", "Probe calibration")
-        first_read = self.result("publish", **first, preview=True)
-        second_read = self.mcp_publish(**second, preview=True)
+        first = {"graph": self.result("publish", **first)["graph"]}
+        first_read = self.result("admit", **first, preview=True)
+        second = {"graph": self.result("publish", **second)["graph"]}
+        second_read = self.mcp_admit(**second, preview=True)
         self.assertEqual(first_read["reuse_candidates"], [])
         self.assertEqual(second_read["reuse_candidates"], [])
 
-        self.result("publish", **first, review=first_read["review"], decision=FIRST_DECISION)
-        published = self.mcp_publish(
-            **second, review=second_read["review"], decision=SECOND_DECISION
-        )
+        self.result("admit", **first, review=first_read["review"], decision=FIRST_DECISION)
+        published = self.mcp_admit(**second, review=second_read["review"], decision=SECOND_DECISION)
         self.assertEqual(published["review"], second_read["review"])
         self.assertEqual(published["reuse_candidates"], [])
         self.assert_decision(published, "second", second_read["review"], SECOND_DECISION)
 
     def test_replay_requires_original_review_and_decision_even_for_exported_rdf(self):
         first = draft("first", "first-claim", "Probe calibration")
-        preview = self.mcp_publish(**first, preview=True)
+        graph = self.result("publish", **first)["graph"]
+        preview = self.mcp_admit(graph=graph, preview=True)
         review = preview["review"]
         credentials = {"review": review, "decision": FIRST_DECISION}
-        published = self.result("publish", **first, **credentials)
-        graph = published["graph"]
+        published = self.result("admit", graph=graph, **credentials)
+        self.result("inspect")
         exported = self.result("inspect", graph=graph)["document"]
         state = {iri: set(self.graph(iri)) for iri in (graph, REGISTRY.value)}
 
@@ -284,6 +283,7 @@ class AuthorReviewTests(ProtocolCase):
             ("draft", first),
             ("published RDF", {**first, "document": exported}),
         ):
+            self.assertEqual(self.result("publish", **payload)["digest"], published["digest"])
             rejected = {
                 "missing review": {"decision": FIRST_DECISION},
                 "wrong review": {**credentials, "review": "sha256:" + "0" * 64},
@@ -295,9 +295,9 @@ class AuthorReviewTests(ProtocolCase):
             }
             for case, invalid in rejected.items():
                 with self.subTest(document=document_kind, case=case):
-                    reply = self.request("publish", **payload, **invalid)
+                    reply = self.request("admit", graph=graph, **invalid)
                     self.assertEqual(reply.get("error", {}).get("code"), "invalid_request", reply)
-            self.assertEqual(self.mcp_publish(**payload, **credentials), published)
+            self.assertEqual(self.mcp_admit(graph=graph, **credentials), published)
         self.assertEqual({iri: set(self.graph(iri)) for iri in state}, state)
 
     def test_preview_is_stable_across_mcp_processes_with_anonymous_ports_and_fields(self):
@@ -326,43 +326,46 @@ class AuthorReviewTests(ProtocolCase):
             """,
             ),
         }
-        first = self.result("publish", **proposal, preview=True)
+        proposal = {"graph": self.result("publish", **proposal)["graph"]}
+        first = self.result("admit", **proposal, preview=True)
         for _ in range(3):
-            self.assertEqual(self.mcp_publish(**proposal, preview=True), first)
+            self.assertEqual(self.mcp_admit(**proposal, preview=True), first)
         (candidate,) = first["reuse_candidates"]
         (comparison,) = candidate["interface_comparisons"]
         self.assertEqual(comparison["status"], "difference")
         fields = [row["facets"].get("reason") for row in comparison["outputs"] if "facets" in row]
         self.assertIn("missing field /a", fields)
-        published = self.mcp_publish(**proposal, review=first["review"], decision=SECOND_DECISION)
+        published = self.mcp_admit(**proposal, review=first["review"], decision=SECOND_DECISION)
         self.assertEqual(published["review"], first["review"])
         self.assertEqual(published["reuse_candidates"], first["reuse_candidates"])
-        self.assertEqual(self.mcp_publish(**proposal, preview=True), first)
+        self.assertEqual(self.mcp_admit(**proposal, preview=True), first)
 
     def test_incomplete_or_invalid_review_leaves_library_empty(self):
         first = draft("first", "first-claim", "Probe calibration")
+        first = {"graph": self.result("publish", **first)["graph"]}
         before = self.result("inspect")["graphs"]
-        preview = self.result("publish", **first, preview=True)
+        preview = self.result("admit", **first, preview=True)
         review = preview["review"]
         self.assertTrue(review)
         self.assertEqual(self.result("inspect")["graphs"], before)
 
-        missing_review = self.request("publish", **first, decision=FIRST_DECISION)
+        missing_review = self.request("admit", **first, decision=FIRST_DECISION)
         self.assertEqual(missing_review["error"]["code"], "invalid_request", missing_review)
-        self.mcp_publish(**first, review=review, error=True)
+        self.mcp_admit(**first, review=review, error=True)
         for field in FIRST_DECISION:
             with self.subTest(missing_field=field):
                 incomplete = {key: value for key, value in FIRST_DECISION.items() if key != field}
-                reply = self.request("publish", **first, review=review, decision=incomplete)
+                reply = self.request("admit", **first, review=review, decision=incomplete)
                 self.assertEqual(reply["error"]["code"], "invalid_request", reply)
         for invalid in ({"author": "relative-author"}, {"choice": "unknown"}):
             with self.subTest(invalid=invalid):
                 reply = self.request(
-                    "publish",
+                    "admit",
                     **first,
                     review=review,
                     decision={**FIRST_DECISION, **invalid},
                 )
                 self.assertEqual(reply["error"]["code"], "invalid_request", reply)
         self.assertEqual(self.result("inspect")["graphs"], before)
-        self.assertEqual(self.result("discover")["candidates"], [])
+        self.assertFalse((self.workspace / "library/library.json").exists())
+        self.assertEqual(self.result("discover")["candidates"][0]["sources"], ["project"])

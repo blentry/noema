@@ -17,11 +17,17 @@ def shared_workspace():
 def project_root(value):
     root = Path(value)
     if not root.is_absolute() or not root.is_dir():
-        raise ValueError("project_root must be the absolute path of an existing engineering directory")
+        raise ValueError(
+            "project_root must be the absolute path of an existing engineering directory"
+        )
     return root.resolve()
 
 
-def open_project(root):
+def project_workspace(workspace, project_id):
+    return Path(workspace) / "projects" / str(UUID(project_id))
+
+
+def project_id(root):
     directory = root / ".noema"
     directory.mkdir(exist_ok=True)
     marker = directory / "project.json"
@@ -42,10 +48,15 @@ def open_project(root):
     identifier = UUID(identity["id"])
     if identifier.urn != identity["id"]:
         raise ValueError(f"Invalid project UUID in {marker}")
-    notes = directory / "tasks"
+    return identifier.urn
+
+
+def open_project(root):
+    identifier = project_id(root)
+    notes = root / ".noema" / "tasks"
     notes.mkdir(exist_ok=True)
     return {
-        "project_id": identifier.urn,
+        "project_id": identifier,
         "project_root": str(root),
         "tasks_dir": str(notes),
         "tasks": sorted(path.name for path in notes.glob("*.md") if path.is_file()),

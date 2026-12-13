@@ -1,6 +1,5 @@
 """Each published revision and the plans that use it remain independently inspectable."""
 
-from tests.support.vocabulary import reviewed_publish
 from concurrent.futures import ThreadPoolExecutor
 from tempfile import TemporaryDirectory
 import unittest
@@ -87,21 +86,25 @@ class GovernanceViewsTests(ProtocolCase):
             )
         )
         proposed = component("alternative", properties=":alternative n:requires :Missing .")
-        preview = self.publish(proposed, preview=True)
+        preview = self.preview_admission(proposed)
         (card,) = preview["reuse_candidates"]
         self.assertEqual(
             (card["component"], card["graph"], card["evidence"]),
             (BASE + "instrument", old["graph"], [BASE + "checked"]),
         )
         self.assertEqual(card["witnesses"][0]["path"], [])
-        self.assertNotIn(preview["graph"], self.result("inspect")["graphs"])
+        self.assertIn(preview["graph"], self.result("inspect")["graphs"])
 
     def test_paused_execution_records_answer_then_requires_active_prerequisites(self):
         revision = self.publish(
             component(
                 "meter",
                 states="""
-                    :meter-entry-1 a n:External ; n:resultKey :Report ; n:next :end .
+                    :meter-entry-1 a n:External ; n:resultKey :Report ; n:next :end ;
+                        n:question "Read the meter" ; n:respondentRole "author" ;
+                        n:acceptanceBasis "Instrument reading" ; n:onUnable "reject" ;
+                        n:answerPort :reading .
+                    :reading a n:Port ; n:portName "meter" ; n:concept :Report ; n:valueType "number" .
                     :end a n:Final .
                 """,
             )
@@ -113,7 +116,10 @@ class GovernanceViewsTests(ProtocolCase):
         self.result(
             "disposition", graph=revision, state="withdrawn", reason="recall", request=BASE + "stop"
         )
-        paused = self.result("resume", **job, answer={"request": waiting["request"], "value": 3})
+        paused = self.result("resume", **job, answer={
+            "request": waiting["request"], "value": 3, "respondent": BASE + "observer",
+            "role": "author", "basis": "Local reading", "conditions": [],
+        })
         self.assertEqual((paused["status"], paused["reason"]), ("recheck_required",) * 2)
         self.assertEqual(self.result("resume", **job)["status"], "recheck_required")
         self.assertTrue(self.ask(job["execution"], "?receipt a n:ActionReceipt ."))
@@ -137,7 +143,7 @@ def release(db, name, pins=()):
         {declarations}
     """,
     )
-    return reviewed_publish(db, jsonld(graph), "knowledge")["graph"]
+    return publish(db, jsonld(graph), "knowledge")["graph"]
 
 
 def load(db, graph, body):

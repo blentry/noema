@@ -83,7 +83,7 @@ class RouteTests(RouteFixture):
         self.assertEqual(set(choices), {iri("a").value, iri("b").value})
         self.assertEqual(
             {d["reason"] for d in report["near_matches"]},
-            {"constraint_violation", "missing_or_ambiguous_metric", "unknown_aggregation"},
+            {"constraint_violation", "missing_or_ambiguous_metric"},
         )
         selected = choices[iri("b").value]
         graph, result = check_plan(
@@ -444,7 +444,7 @@ class RouteTests(RouteFixture):
             (proven["status"], proven["optimality_status"]), ("ready", "non_dominated"), proven
         )
 
-    def test_default_key_search_does_not_prove_optimality_when_aliases_preserve_supply(self):
+    def test_position_search_finds_the_cheaper_point_and_difference_route(self):
         goal = self.goal("n:requires :answer ; n:minimize :cost")
         revision = self.load(
             "revision",
@@ -470,10 +470,13 @@ class RouteTests(RouteFixture):
             max_calls=3,
             optimality=True,
         )
-        self.assertEqual((result["status"], result["optimality_status"]), ("ready", "unknown"))
-        self.assertIn(
-            "incomplete_data_key_search", {row["reason"] for row in result["near_matches"]}
-        )
+        self.assertEqual((result["status"], result["optimality_status"]), ("ready", "dominated"))
+        _, proposal = propose(self.db, goal, [revision], max_calls=3)
+        best = proposal["candidates"][0]
+        self.assertEqual(best["metrics"], {iri("cost").value: "3"})
+        self.assertEqual(len(set(best["steps"][-1]["input_keys"].values())), 2)
+        _, checked = check_plan(self.db, goal, [revision], candidate=best["calls"])
+        self.assertEqual(checked["selected"], best["id"])
 
         _, aliased = check_plan(
             self.db,

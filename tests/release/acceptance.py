@@ -59,6 +59,7 @@ async def main(directory, binaries):
                           "statement": "Return seven", "verificationMethod": "Compare with seven"},
                 "provides": {"@id": BASE + "value"},
                 "outputPort": {
+                    "@id": BASE + "answer-port",
                     "@type": "Port",
                     "portName": "answer",
                     "concept": {"@id": BASE + "value"},
@@ -69,6 +70,11 @@ async def main(directory, binaries):
             {
                 "@id": BASE + "ask",
                 "@type": "External",
+                "question": "What value was recorded?",
+                "answerPort": {"@id": BASE + "answer-port"},
+                "respondentRole": "author",
+                "acceptanceBasis": "Compare to the fixture log",
+                "onUnable": "reject",
                 "resultKey": "answer",
                 "next": {"@id": BASE + "check"},
             },
@@ -82,12 +88,7 @@ async def main(directory, binaries):
             {"@id": BASE + "done", "@type": "Final"},
         ],
     )
-    goal = graph(
-        "goal",
-        [{"@id": BASE + "goal", "@type": "Goal", "requires": {"@id": BASE + "value"}}],
-    )
     (first / "knowledge.json").write_text(json.dumps(knowledge), encoding="utf-8")
-    (second / "goal.json").write_text(json.dumps(goal), encoding="utf-8")
     source = b"native wheel smoke\x00\xff"
     (first / "sample.bin").write_bytes(source)
     (second / "sample.bin").write_bytes(b"second project")
@@ -97,25 +98,33 @@ async def main(directory, binaries):
         assert not (await a("discover"))["candidates"]
         assert set((await a("inspect"))["graphs"]) == {module["graph"] for module in modules()}
         draft = {"kind": "knowledge", "file": str(first / "knowledge.json")}
-        preview = await a("publish", **draft, preview=True)
+        publication = await a("publish", **draft)
+        assert not (await b("discover"))["candidates"]
+        preview = await a("admit", graph=publication["graph"], preview=True)
         preview_files = preview["library_files"]
         assert preview["preview"] and isinstance(preview_files, list) and preview_files
         assert all(isinstance(name, str) and not Path(name).is_absolute() for name in preview_files)
-        release = await a("publish", **draft, review=preview["review"], decision={
+        release = await a("admit", graph=publication["graph"], review=preview["review"], decision={
             "author": BASE + "author", "choice": "create", "reason": "Check cross-project reuse",
             "boundary": "Synthetic fixture", "evidence_limits": "One handoff"})
         assert release["library_files"] == preview_files
         assert all((workspace / "library" / name).is_file() for name in preview_files)
-        goal_ref = await b("publish", kind="goal", file=str(second / "goal.json"))
         ref = (await a("blob", file=str(first / "sample.bin")))["ref"]
         other = (await b("blob", file=str(second / "sample.bin")))["ref"]
         assert ref == "sha256:" + sha256(source).hexdigest() and other != ref
-        assert b64decode((await b("blob", ref=ref))["data_base64"]) == source
+        assert b64decode((await a("blob", ref=ref))["data_base64"]) == source
+        await b("blob", ref=ref, expect_error=True)
         candidate, = (await b("discover", output=BASE + "value"))["candidates"]
         assert candidate["graph"] == release["graph"]
+        output, = candidate["ports"]["output"]
+        request = await b("draft-goal", goal=BASE + "goal",
+                          requires=[{"graph": output["graph"], "port": output["port"]}])
+        assert request["missing_values"] == [] and request["inputs"] == {}
+        goal_ref = await b("publish", kind="goal", document=request["document"])
         proposal = await b("propose", goal=goal_ref["graph"])
         assert proposal["status"] == "proposed" and "entry" not in proposal
         candidate, = proposal["candidates"]
+        assert proposal["selected"] is None
         assert candidate["calls"] == [{"component": BASE + "component", "graph": release["graph"]}]
         route = await b("check-plan", goal=goal_ref["graph"], candidate=candidate["calls"])
         assert route["status"] == "ready"
@@ -124,8 +133,10 @@ async def main(directory, binaries):
         assert waiting["status"] == "waiting"
 
     async with connect(binary, workspace, second) as b:
-        completed = await b("resume", plan=route["plan_graph"], execution=execution,
-                            answer={"request": waiting["request"], "value": 7})
+        completed = await b("resume", plan=route["plan_graph"], execution=execution, answer={
+            "request": waiting["request"], "value": 7, "role": "author",
+            "respondent": BASE + "author", "basis": "Fixture log, line 1", "conditions": [],
+        })
         inspected = await b("inspect", graph=execution)
         error = await b("inspect", graph=BASE + "absent", expect_error=True)
         assert error["code"] == "invalid_request"

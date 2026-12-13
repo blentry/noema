@@ -31,6 +31,9 @@ from .rdf import NOEMA as NAMESPACE, RDF_TYPE as TYPE
 REGISTRY = NamedNode("urn:noema:graph:publications")
 DIGEST = NamedNode(NAMESPACE + "graphDigest")
 KIND = NamedNode(NAMESPACE + "graphPurpose")
+PROJECT = n("projectRevision")
+INDEXED = n("indexedLibraryRevision")
+ABSENT = n("absentLibraryRevision")
 COMPONENT = NamedNode(NAMESPACE + "Component")
 VERSION = NamedNode(NAMESPACE + "version")
 KINDS = {"knowledge", "goal", "ontology", "model"}
@@ -70,6 +73,18 @@ def available_graphs(dataset, kind):
 
     inactive = unavailable(dataset)
     return [graph for graph in published(dataset, kind) if graph not in inactive]
+
+
+def project_executions(dataset):
+    """Only native journals of checked plans, never case runs or authored lookalikes."""
+    return sorted(
+        q.subject.value
+        for q in dataset.quads_for_pattern(None, n("executesPlan"), None, None)
+        if q.subject == q.graph_name
+        and Quad(q.subject, TYPE, n("WorkflowRun"), q.subject) in dataset
+        and not any(dataset.quads_for_pattern(q.subject, KIND, None, REGISTRY))
+        and Quad(q.object, KIND, Literal("plan"), REGISTRY) in dataset
+    )
 
 
 def semantic_graphs(dataset):
@@ -123,81 +138,21 @@ def export_graph(dataset, graph):
     return json.loads(serialize(quads, format=RdfFormat.JSON_LD))
 
 
-def _validate_decision(decision):
-    fields = {"author", "choice", "reason", "boundary", "evidence_limits"}
+def sources(dataset, graph):
+    """Registration and current library membership are independent facts."""
+    result = []
+    if Quad(REGISTRY, PROJECT, graph, REGISTRY) in dataset:
+        result.append("project")
     if (
-        not isinstance(decision, dict)
-        or set(decision) != fields
-        or any(not isinstance(value, str) or not value.strip() for value in decision.values())
+        Quad(REGISTRY, INDEXED, graph, REGISTRY) in dataset
+        and Quad(REGISTRY, ABSENT, graph, REGISTRY) not in dataset
     ):
-        raise ValueError(
-            "Author decision requires author, choice, reason, boundary and evidence_limits"
-        )
-    if decision["choice"] not in AUTHOR_CHOICES:
-        raise ValueError(f"Expected an author decision from {AUTHOR_CHOICES}")
-    return NamedNode(decision["author"])
+        result.append("library")
+    return result
 
 
-def _decision_digest(decision):
-    return Literal(sha256(json.dumps(decision, sort_keys=True).encode()).hexdigest())
-
-
-def _author_record(name, record, roots, review, decision, author, candidate_json, candidates):
-    rows = [(root, n("authorDecision"), record) for root in roots]
-    rows.extend(
-        [
-            (record, TYPE, n("AuthorDecision")),
-            (record, NamedNode("http://www.w3.org/ns/prov#wasAttributedTo"), author),
-            (record, n("reviewDigest"), Literal(review)),
-            (record, n("reviewCandidates"), Literal(candidate_json)),
-        ]
-    )
-    rows.extend(
-        (record, n(key), Literal(value)) for key, value in decision.items() if key != "author"
-    )
-    rows.extend((record, n("comparedRevision"), NamedNode(c["graph"])) for c in candidates)
-    return [Quad(subject, prop, obj, name) for subject, prop, obj in rows]
-
-
-def _reviewed_result(result, review, candidates, status=None):
-    report = {**result, "review": review, "reuse_candidates": candidates}
-    if status is not None:
-        report.update(status=status, preview=True)
-    return report
-
-
-def _replay(dataset, name, result, stored, *, preview, review, decision):
-    if Quad(name, KIND, Literal(result["kind"]), REGISTRY) not in dataset:
-        raise ValueError("Graph was published with a different purpose")
-    draft = next(dataset.quads_for_pattern(name, n("draftDigest"), None, REGISTRY), None)
-    digest = result["digest"]
-    if draft is None and digest == stored:
-        return {**result, "preview": True, "reuse_candidates": []} if preview else result
-    if draft is None or digest not in {draft.object.value, stored}:
-        raise ValueError(f"Graph IRI already used: {name.value}")
-
-    record = NamedNode(name.value + "/author-decision")
-    saved_review = next(dataset.quads_for_pattern(record, n("reviewDigest"), None, name), None)
-    snapshot = next(dataset.quads_for_pattern(record, n("reviewCandidates"), None, name), None)
-    if saved_review is None or snapshot is None:
-        raise ValueError(f"Missing publication review record for {name.value}")
-    saved_review = saved_review.object.value
-    candidates = json.loads(snapshot.object.value)
-    if preview:
-        return _reviewed_result(
-            {**result, "digest": draft.object.value}, saved_review, candidates, "preview"
-        )
-    if (
-        review != saved_review
-        or decision is None
-        or (Quad(name, n("decisionDigest"), _decision_digest(decision), REGISTRY) not in dataset)
-    ):
-        raise ValueError("Publication replay requires the original review and author decision")
-    return _reviewed_result({**result, "digest": stored}, saved_review, candidates)
-
-
-def publish(dataset, quads, kind, *, preview=False, review=None, decision=None, save=None):
-    """Validate and atomically publish one immutable named graph and its identity."""
+def publish(dataset, quads, kind):
+    """Validate and register the original revision for use in this project."""
     if kind not in KINDS:
         raise ValueError("Unknown graph purpose")
     # Oxigraph normalizes lexical forms of native literals on insertion. Hash
@@ -210,17 +165,15 @@ def publish(dataset, quads, kind, *, preview=False, review=None, decision=None, 
         raise ValueError("Supply one nonempty named graph with an absolute IRI")
     digest = fingerprint(quads)
     result = {"graph": name.value, "digest": digest, "kind": kind}
+    local = Quad(REGISTRY, PROJECT, name, REGISTRY)
     existing = next(dataset.quads_for_pattern(name, DIGEST, None, REGISTRY), None)
     if existing:
-        return _replay(
-            dataset,
-            name,
-            result,
-            existing.object.value,
-            preview=preview,
-            review=review,
-            decision=decision,
-        )
+        if Quad(name, KIND, Literal(kind), REGISTRY) not in dataset:
+            raise ValueError("Graph was published with a different purpose")
+        if existing.object.value != digest:
+            raise ValueError(f"Graph IRI already used: {name.value}")
+        dataset.add(local)
+        return result
     if (
         name == REGISTRY
         or name.value.startswith(("urn:noema:graph:", "urn:noema:ontology:", "urn:noema:shapes:"))
@@ -247,6 +200,10 @@ def publish(dataset, quads, kind, *, preview=False, review=None, decision=None, 
     ):
         raise ValueError("Declare the ontology IRI in its graph")
     if kind == "knowledge":
+        if any(
+            q.predicate == n("authorDecision") or q.object == n("AuthorDecision") for q in quads
+        ):
+            raise ValueError("Author decisions belong to library admission, not a declaration")
         implementations = {
             q.subject for q in quads if q.predicate == NamedNode(NAMESPACE + "implements")
         }
@@ -257,40 +214,11 @@ def publish(dataset, quads, kind, *, preview=False, review=None, decision=None, 
                     if Quad(q.graph_name, KIND, Literal(kind), REGISTRY) in dataset:
                         raise ValueError(f"Component version already published: {root} {version}")
     validate_graph(dataset, name, quads, COMPONENT, roots)
-    metadata = []
-    if roots:
-        from .library_graph import related
-
-        record = NamedNode(name.value + "/author-decision")
-        if any(q.predicate == n("authorDecision") or q.subject == record for q in quads):
-            raise ValueError("Author decisions are bound to the reviewed draft at publication")
-        if not preview:
-            if review is None:
-                raise ValueError("A component requires a publication preview and author decision")
-            author = _validate_decision(decision)
-        candidates = related(dataset, quads)
-        candidate_json = json.dumps(candidates, sort_keys=True, ensure_ascii=False)
-        current = "sha256:" + sha256((digest + "\n" + candidate_json).encode()).hexdigest()
-        if preview or review != current:
-            status = "preview" if preview else "review_changed"
-            return _reviewed_result(result, current, candidates, status)
-        for row in _author_record(
-            name, record, roots, current, decision, author, candidate_json, candidates
-        ):
-            quads.add(row)
-        metadata = [
-            Quad(name, n("draftDigest"), Literal(digest), REGISTRY),
-            Quad(name, n("decisionDigest"), _decision_digest(decision), REGISTRY),
-        ]
-        result = _reviewed_result({**result, "digest": fingerprint(quads)}, current, candidates)
-    elif preview:
-        return {**result, "preview": True, "reuse_candidates": []}
-    persist = dataset.extend if save is None else save
-    persist(
+    dataset.extend(
         [
             *quads,
-            *metadata,
-            Quad(name, DIGEST, Literal(result["digest"]), REGISTRY),
+            local,
+            Quad(name, DIGEST, Literal(digest), REGISTRY),
             Quad(name, KIND, Literal(kind), REGISTRY),
         ]
     )
@@ -298,10 +226,10 @@ def publish(dataset, quads, kind, *, preview=False, review=None, decision=None, 
 
 
 @contextmanager
-def open_workspace(directory):
+def open_workspace(directory, *, lock_root=None):
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    with (directory / "workspace.lock").open("a+b") as lock:
+    with ((lock_root or directory) / "workspace.lock").open("a+b") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         dataset = Store(directory / "dataset")
         try:

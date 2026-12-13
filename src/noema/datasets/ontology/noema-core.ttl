@@ -4,7 +4,7 @@
 @prefix owl: <http://www.w3.org/2002/07/owl#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 
-n:ontology a owl:Ontology ; owl:versionInfo "2.0.0" .
+n:ontology a owl:Ontology ; owl:versionInfo "4.0.0" .
 
 n:Component a owl:Class ; rdfs:subClassOf obo:IAO_0000030 ;
     rdfs:comment "A reusable specification identified independently of a particular implementation or release."@en .
@@ -37,6 +37,35 @@ n:Vocabulary a owl:Class ; rdfs:subClassOf obo:IAO_0000030 .
 n:State a owl:Class ; rdfs:subClassOf obo:IAO_0000030 .
 n:Bound a owl:Class ; rdfs:subClassOf n:State .
 n:External a owl:Class ; rdfs:subClassOf n:State .
+n:Handoff a owl:Class ; rdfs:subClassOf obo:IAO_0000030 .
+n:answerPort a owl:ObjectProperty ; rdfs:range n:Port .
+n:respondentRole a owl:DatatypeProperty .
+n:acceptanceBasis a owl:DatatypeProperty .
+n:onUnable a owl:DatatypeProperty .
+n:selection a owl:DatatypeProperty .
+n:available a owl:ObjectProperty .
+n:availablePort a owl:ObjectProperty ; rdfs:range n:Port .
+n:requiredPort a owl:ObjectProperty ; rdfs:range n:Port .
+n:requireActivity a owl:DatatypeProperty .
+n:requiredComponent a owl:ObjectProperty ; rdfs:range n:Component .
+n:requiredGraph a owl:ObjectProperty .
+n:differentFromPort a owl:ObjectProperty ; rdfs:range n:Port .
+n:sameSourceAs a owl:ObjectProperty ; rdfs:range n:Port .
+n:projectFrom a owl:ObjectProperty ; rdfs:range n:Port .
+n:sourcePointer a owl:DatatypeProperty .
+n:ExactConversion a owl:Class ; rdfs:subClassOf obo:IAO_0000030 .
+n:ClaimProof a owl:Class ; rdfs:subClassOf n:InformationArtifact .
+n:independent a owl:DatatypeProperty .
+n:derivedPlan a owl:ObjectProperty ; rdfs:range n:Plan .
+n:fromExecution a owl:ObjectProperty ; rdfs:range n:WorkflowRun .
+n:fromKey a owl:ObjectProperty .
+n:revises a owl:ObjectProperty ; rdfs:subPropertyOf prov:wasRevisionOf .
+n:acceptance a owl:ObjectProperty ; rdfs:range n:Claim .
+n:premise a owl:ObjectProperty ; rdfs:range n:Claim .
+n:simulation a owl:DatatypeProperty .
+n:resourceState a owl:ObjectProperty .
+n:ImplementationMaterial a owl:Class ; rdfs:subClassOf n:InformationArtifact .
+n:delivery a owl:ObjectProperty ; rdfs:range n:ImplementationMaterial .
 n:Check a owl:Class ; rdfs:subClassOf n:State .
 n:Data a owl:Class ; rdfs:subClassOf n:State .
 n:Guard a owl:Class ; rdfs:subClassOf n:State .
@@ -59,6 +88,12 @@ n:replaces a owl:ObjectProperty ; rdfs:range n:Component .
 n:complements a owl:ObjectProperty ; rdfs:range n:Component .
 n:relatedComponent a owl:ObjectProperty ; rdfs:range n:Component .
 n:coverage a owl:ObjectProperty .
+n:internalBinding a owl:ObjectProperty .
+n:fromCoverage a owl:ObjectProperty .
+n:toCoverage a owl:ObjectProperty .
+n:sourcePort a owl:ObjectProperty ; rdfs:range n:Port .
+n:targetPort a owl:ObjectProperty ; rdfs:range n:Port .
+n:coverageResult a owl:ObjectProperty .
 n:scope a owl:ObjectProperty .
 n:evidence a owl:ObjectProperty .
 n:requires a owl:ObjectProperty .

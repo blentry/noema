@@ -85,16 +85,31 @@ class DatasetTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "already used"):
                 publish(store, jsonld(self.document), "goal")
 
-    def test_shacl_and_preview_precede_registry_writes(self):
-        proposal = jsonld(self.document)
-        publish(self.store, proposal, "goal", preview=True)
-        self.assertEqual(published(self.store, "goal"), [])
+    def test_shacl_precedes_registry_writes(self):
         self.document["@graph"][0].pop("requires")
         with self.assertRaisesRegex(ValueError, "SHACL"):
             publish(self.store, jsonld(self.document), "goal")
         self.assertEqual(published(self.store, "goal"), [])
         with self.assertRaises(ValueError):
             publish(self.store, Dataset(), "knowledge")
+
+    def test_internal_binding_requires_both_coverage_mappings_and_port_iris(self):
+        def ref(name):
+            return {"@id": "urn:test:" + name}
+
+        members = [{**ref(name), "component": ref(name + "-part"),
+                    "componentGraph": ref(name + "-revision"), "claim": ref(name + "-claim")}
+                   for name in ("first", "second")]
+        edge = {"fromCoverage": ref("first"), "toCoverage": ref("second"),
+                "sourcePort": ref("reading"), "targetPort": ref("sample")}
+        impl = {**ref("solver"), "coverage": members, "internalBinding": edge}
+        self.document["@graph"] = [impl]
+        publish(self.store, jsonld(self.document), "knowledge")
+        for field in edge:
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "SHACL"):
+                self.document["@id"] = "urn:test:malformed:" + field
+                impl["internalBinding"] = {k: v for k, v in edge.items() if k != field}
+                publish(self.store, jsonld(self.document), "knowledge")
 
     def test_digest_identifies_the_exported_numeric_literal(self):
         graph = "urn:fixture:literal"
@@ -132,7 +147,7 @@ class DatasetTests(unittest.TestCase):
         thing = {"@id": "urn:test:thing", "@type": [BFO + "0000015", BFO + "0000019"]}
         self.document["@graph"].append(thing)
         proposal = publish(self.store, jsonld(self.document), "goal")
-        response = _handle(self.store, None, "propose", {"goal": proposal["graph"]})
+        response = _handle(self.store, None, None, "propose", {"goal": proposal["graph"]})
         self.assertEqual(response["status"], "inconsistent")
         self.assertIn(proposal["graph"], response["semantic_check"]["source_graphs"])
         self.assertNotIn("plan_graph", response)

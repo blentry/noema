@@ -1,11 +1,11 @@
 # Noema 架构
 
-作者或外部 AI 提出目标，比较可复用的知识，选定路线并提供领域判据。Noema 在本机承担三项职责。
+作者或外部 AI 理解需求、创造方案并提出判据。Noema 在本机承担三项职责，目标可以明确授权它按给定指标选择路线。核心语义和结构校验采用 `4.0.0`，文件库清单采用 `format: 2`。
 
 | 内核职责 | 做什么 | 主要模块 |
 | --- | --- | --- |
 | **知识工作区** | 发布、检索、比较组件和修订，登记原始材料、作者决定及版本关系。按需导入本体与模型，追踪撤回影响，导出和导入带依赖的离线包。 | `file_library.py`、`graph_workspace.py`、`library_graph.py`、`ontology.py`、`knowledge.py`、`reasoning.py`、`validation.py`、`sysml.py`、`governance.py`、`bundle.py` |
-| **核查路线** | 从结构化目标提出候选，按固定图重新核查提交的调用和端口绑定；可按指标比较有界路线。把通过核查的路线保存为可执行计划。 | `route.py`、`planning_scope.py`、`selected_call.py`、`stages.py` |
+| **核查路线** | 从已有事实起草目标，搜索贡献与路线，按固定图重新核查提交的调用和端口绑定；可按指标比较有界路线。把通过核查的路线保存为可执行计划。 | `goal.py`、`route.py`、`planning_scope.py`、`selected_call.py`、`stages.py` |
 | **执行与证据** | 执行计划或恢复到上次检查点，记录实际调用、材料和产物。按主张、范围和判据保留检查结果与判断，供后续目标复用。 | `workflow.py`、`cwl.py`、`material_values.py`、`assessment.py`、`scope_evidence.py`、`verifiers/` |
 
 ```mermaid
@@ -14,7 +14,7 @@ flowchart LR
     P -->|候选| A[作者或外部 AI]
     A -->|选定调用与连接| P
     P -->|已核查计划| X[执行与证据]
-    X -->|已接受的交付物与范围证据| P
+    X -->|交付物、条件与范围证据| P
     X -->|可复查的执行与评估图| K
 ```
 
@@ -30,7 +30,9 @@ HermiT 负责检查本体一致性并给出分类结果。组件端口匹配会�
 
 ## 当前能力的边界
 
-- `discover` 通过概念、类型关系和标签查找候选。标签文本按包含关系匹配。
+- `discover` 通过概念、类型关系和标签查找候选，并列出同工程可核查的交付记录。标签文本按包含关系匹配。
+- 组件作者与工程使用者共用 [声明编译](../../src/noema/authoring.py)、[路线提炼](../../src/noema/extraction.py) 和 [实现移交](../../src/noema/delivery.py)。作者决定只在 `admit` 写入库清单。
+- [保义接线](../../src/noema/mappings.py)、[实物使用](../../src/noema/resources.py) 和 [逐项证明](../../src/noema/claim_proofs.py) 分别处理表示、现实变化和结论依据。不能由某一项代替另一项。
 - `propose` 搜索已结构化的目标和已发布知识。复杂需求解释、研发路线设计和领域方法由作者或外部 AI 提供。
 - 发布检查覆盖图结构，规划核查组件声明的条件。组件抽象质量、科学依据和长期复用价值需要独立的工程评价。
 - Noema 固定并调用具体实现。通用算法合成、代码融合和跨学科整体优化需要对应的组件、工具与检查方法。

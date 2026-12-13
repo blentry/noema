@@ -26,7 +26,12 @@ VALID = {
         "request": "urn:test:req:1",
     },
     "publish": {"kind": "knowledge", "document": []},
+    "draft-component": {"spec": {"component": "urn:test:c"}},
+    "admit": {"graph": "urn:test:c", "preview": True},
+    "deliver": {"graph": "urn:test:c", "implementation": "urn:test:impl", "directory": "/tmp/product"},
     "discover": {"output": "urn:test:output", "query": "sensor"},
+    "draft-goal": {"goal": "urn:test:g", "requires": ["urn:test:output"],
+                   "available": [{"concept": "urn:test:input", "value": {}}]},
     "propose": {"goal": "urn:test:g", "search_budget": 1},
     "check-plan": {
         "goal": "urn:test:g",
@@ -36,7 +41,8 @@ VALID = {
     "resume": {
         "plan": "urn:test:p",
         "execution": "urn:test:e",
-        "answer": {"request": "urn:test:q", "value": 0},
+        "answer": {"request": "urn:test:q", "value": 0, "respondent": "urn:test:engineer",
+                   "role": "author", "basis": "measured at rest", "conditions": []},
     },
     "inspect": {},
     "blob": {"file": "measurements.tsv"},
@@ -70,6 +76,8 @@ class ProtocolContracts(unittest.TestCase):
                 ("check-plan", {"goal": "urn:test:g"}),
                 ("check-plan", {"goal": "urn:test:g", "candidate": ["urn:test:choice"]}),
                 ("resume", {"plan": "urn:p"}),
+                ("resume", dict(VALID["resume"], answer={"request": "urn:test:q", "value": 0})),
+                ("resume", dict(VALID["resume"], answer=dict(VALID["resume"]["answer"], unable="missing"))),
                 ("run", dict(VALID["run"], max_steps=True)),
                 ("classify", {"graphs": ["urn:x", "urn:x"]}),
             ]:

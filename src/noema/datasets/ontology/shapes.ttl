@@ -21,10 +21,26 @@ n:GoalShape a sh:NodeShape ;
     sh:targetClass n:Goal ; sh:nodeKind sh:IRI ;
     sh:property [ sh:path n:requires ; sh:minCount 1 ; sh:nodeKind sh:IRI ] ;
     sh:property [ sh:path n:available ; sh:nodeKind sh:IRI ] ;
+    sh:property [ sh:path n:selection ; sh:in ("pareto") ; sh:maxCount 1 ] ;
+    sh:property [ sh:path n:revises ; sh:nodeKind sh:IRI ; sh:maxCount 1 ] ;
+    sh:property [ sh:path n:simulation ; sh:datatype xsd:boolean ; sh:maxCount 1 ] ;
+    sh:property [ sh:path n:acceptance ; sh:nodeKind sh:IRI ] ;
     sh:property [ sh:path n:requiresCheck ; sh:nodeKind sh:IRI ] .
+
+n:HandoffShape a sh:NodeShape ;
+    sh:targetClass n:External ;
+    sh:property [ sh:path n:question ; sh:datatype xsd:string ; sh:minLength 1 ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path n:answerPort ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path n:respondentRole ; sh:in ("author" "ai") ; sh:minCount 1 ] ;
+    sh:property [ sh:path n:acceptanceBasis ; sh:datatype xsd:string ; sh:minLength 1 ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path n:onUnable ; sh:in ("reject" "retry") ; sh:minCount 1 ; sh:maxCount 1 ] .
 
 n:PortShape a sh:NodeShape ;
     sh:targetClass n:Port ;
+    sh:property [ sh:path n:dataKey ; sh:nodeKind sh:IRI ; sh:maxCount 1 ] ;
+    sh:property [ sh:path n:requireActivity ; sh:datatype xsd:boolean ; sh:maxCount 1 ] ;
+    sh:property [ sh:path n:projectFrom ; sh:nodeKind sh:IRI ; sh:maxCount 1 ] ;
+    sh:property [ sh:path n:resourceState ; sh:nodeKind sh:IRI ; sh:maxCount 1 ] ;
     sh:property [ sh:path n:portName ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ; sh:minLength 1 ] ;
     sh:property [ sh:path n:concept ; sh:nodeKind sh:IRI ; sh:minCount 1 ; sh:maxCount 1 ] .
 
@@ -46,3 +62,10 @@ n:CoverageShape a sh:NodeShape ;
     sh:property [ sh:path n:component ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] ;
     sh:property [ sh:path n:componentGraph ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] ;
     sh:property [ sh:path n:claim ; sh:minCount 1 ; sh:nodeKind sh:IRI ] .
+
+n:InternalBindingShape a sh:NodeShape ;
+    sh:targetObjectsOf n:internalBinding ;
+    sh:property [ sh:path n:fromCoverage ; sh:minCount 1 ; sh:maxCount 1 ; sh:node n:CoverageShape ] ;
+    sh:property [ sh:path n:toCoverage ; sh:minCount 1 ; sh:maxCount 1 ; sh:node n:CoverageShape ] ;
+    sh:property [ sh:path n:sourcePort ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] ;
+    sh:property [ sh:path n:targetPort ; sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ] .

@@ -108,6 +108,55 @@ class RouteTests(RouteFixture):
 
 
 class StageAliasTests(ProtocolCase):
+    def test_conditional_delivery_survives_renaming_another_check_and_a_third_stage(self):
+        revision = BASE + "estimate/v1"
+        self.publish(document(revision, '''
+            :estimate a n:Component ; n:version "1" ; n:scope :bench ; n:claim :promise ;
+                n:provides :Estimate ; n:entry :ask ; n:outputPort :out .
+            :promise n:scope :bench ; n:statement "Estimate the reading" ;
+                n:verificationMethod "Compare to observations" .
+            :out a n:Port ; n:concept :Estimate ; n:portName "estimate" ; n:valueType "integer" .
+            :ask a n:External ; n:question "Which reading?" ; n:resultKey "estimate" ;
+                n:respondentRole "author" ; n:acceptanceBasis "Lab log" ; n:onUnable "reject" ;
+                n:answerPort :out ; n:next :end . :end a n:Final .
+        '''))
+        first = self.result("check-plan", goal=self.goal("n:requires :Estimate", name="first"),
+                            candidate=[{"component": BASE + "estimate", "graph": revision,
+                                        "outputs": {"estimate": BASE + "alias"}}])
+        job = {"plan": first["plan_graph"], "execution": BASE + "initial"}
+        waiting = self.result("run", **job)
+        conditions = ["Calibration pending"]
+        response = self.result("resume", **job, answer={
+            "request": waiting["request"], "respondent": BASE + "operator", "role": "author",
+            "basis": "Log entry 2", "conditions": conditions, "value": 7,
+        })
+        self.assertEqual(response["output_conditions"], {BASE + "alias": conditions})
+        self.assertEqual(response["claim_conditions"], {BASE + "promise": conditions})
+        self.assertIsNone(response["accepted"])
+        code = self.upload("derive.py", b"def run(d, p): return {'value': d['raw'] + 1}")
+        revision = BASE + "derive/v1"
+        self.publish(document(revision, f'''
+            :derive a n:Component ; n:version "1" ; n:scope :bench ; n:claim :computed ;
+                n:requires :Estimate ; n:provides :Computed ; n:entry :compute ;
+                n:inputPort [ n:concept :Estimate ; n:portName "raw" ] ;
+                n:outputPort [ n:concept :Computed ; n:portName "value" ] ; n:requiresCheck :verify .
+            :computed n:scope :bench ; n:statement "Offset reading" ; n:verificationMethod "Check sum" .
+            :compute a n:Bound ; n:source <urn:noema:blob:{code}> ; n:next :verify .
+            :verify a n:Check ; n:guardKey "value" ; n:equals 8 ; n:next :ok . :ok a n:Final .
+        '''))
+        previous = job["execution"]
+        for name, calls in (("second", [{"component": BASE + "derive", "graph": revision,
+                                         "inputs": {"raw": BASE + "alias"}}]), ("third", [])):
+            goal = self.goal("n:requires :Computed", name=name)
+            plan = self.result("check-plan", goal=goal, candidate=calls, previous_execution=previous)
+            self.assertEqual(plan["status"], "ready", plan)
+            previous = BASE + name + "-run"
+            result = self.result("run", plan=plan["plan_graph"], execution=previous)
+            self.assertEqual(result["status"], "completed", result)
+            self.assertEqual(result["data"][BASE + "Computed"], 8)
+            self.assertIsNone(result["accepted"])
+            self.assertEqual(result["output_conditions"], {BASE + "Computed": conditions})
+
     def test_stage_uses_predecessor_key_with_its_original_concept(self):
         raw = f"def run(inputs, parameters): return {{'{BASE}Concrete': 4, 'verified': True}}".encode()
         source = self.upload("stage.py", raw)

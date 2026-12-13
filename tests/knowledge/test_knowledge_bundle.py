@@ -4,7 +4,7 @@ from base64 import b64decode
 from hashlib import sha256
 import json
 from shutil import copytree
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from pyoxigraph import (
     CanonicalizationAlgorithm,
@@ -192,8 +192,6 @@ class KnowledgeBundleTests(ProtocolCase):
         for graph, predicate in (
             (self.revision, ws.KIND),
             (self.revision, ws.DIGEST),
-            (self.revision, n("decisionDigest")),
-            (self.revision, n("draftDigest")),
             (self.assessment["assessment_graph"], n("terminalAssessment")),
             (self.assessment["assessment_graph"], ws.DIGEST),
         ):
@@ -203,94 +201,117 @@ class KnowledgeBundleTests(ProtocolCase):
                 registry = entry["registry"]
                 entry["registry"] = [r for r in registry if r[1] != predicate.value]
                 self.assertLess(len(entry["registry"]), len(registry))
+                del manifest["digest"]
+                manifest["digest"] = bundle._manifest_digest(manifest)
                 path.write_text(json.dumps(manifest))
-                self.assertIn("error", self.request("import-bundle", directory=str(self.base / self.bundle.name)))
-                self.assertFalse((self.workspace / "objects").exists())
+                self.assertIn(
+                    "error",
+                    self.request("import-bundle", directory=str(self.base / self.bundle.name)),
+                )
+                self.assertFalse((self.project_workspace / "objects").exists())
         path.write_bytes(original)
         result = NamedNode(self.assessment["assessment_graph"])
         base = NamedNode(result.value.split("/result/")[0])
         wrong = Quad(base, n("terminalAssessment"), ex("other-outcome"), ws.REGISTRY)
-        with ws.open_workspace(self.workspace) as db:
+        with ws.open_workspace(self.project_workspace) as db:
             db.add(wrong)
         del db
-        self.assertIn("error", self.request("import-bundle", directory=str(self.base / self.bundle.name)))
-        with ws.open_workspace(self.workspace) as db:
+        self.assertIn(
+            "error", self.request("import-bundle", directory=str(self.base / self.bundle.name))
+        )
+        with ws.open_workspace(self.project_workspace) as db:
             self.assertFalse(db.contains_named_graph(result))
             self.assertIn(wrong, db)
 
-    def test_library_registration_sees_verified_assessment_and_materials_on_reimport(self):
+    def test_reimport_preserves_project_materials_without_admitting_them(self):
         self._export_bundle()
-        recipient = self.base / "recipient"
-        assessment = NamedNode(self.assessment["assessment_graph"])
-        with ws.open_workspace(recipient) as db:
-            def register(staged):
-                self.assertIn(self.revision, ws.published(staged, "knowledge"))
-                self.assertIn(self.assessment["assessment_graph"], ws.published(staged, "assessment"))
-                for ref, raw in self.expected_bytes.items():
-                    self.assertEqual(ws.read_blob(recipient, ref), raw)
-                self.assertEqual(db.contains_named_graph(assessment), already_imported)
+        self.workspace = self.base / "recipient"
+        for _ in range(2):
+            result = self.result("import-bundle", directory=str(self.bundle))
+            self.assertEqual(result["roots"], [self.assessment["assessment_graph"]])
+            self.assertFalse((self.workspace / "library").exists())
+            (card,) = self.result("discover", output=ex("number").value)["candidates"]
+            self.assertEqual(card["sources"], ["project"])
+            for ref, raw in self.expected_bytes.items():
+                self.assertEqual(ws.read_blob(self.project_workspace, ref), raw)
 
-            callback = Mock(side_effect=register)
-            for already_imported in (False, True):
-                result = bundle.import_bundle(db, recipient, self.bundle, register_library=callback)
-                self.assertEqual(result["roots"], [assessment.value])
-                self.assertTrue(db.contains_named_graph(assessment))
-            self.assertEqual(callback.call_count, 2)
-
-    def test_rejected_registration_and_failed_commit_preserve_existing_material(self):
+    def test_failed_commit_preserves_existing_material(self):
         self._export_bundle()
         recipient = self.base / "recipient"
         existing = self.expected_bytes[self.input_ref]
         ws.write_blob(recipient, existing)
-        marker = self.base / "registered"
-
-        def register(staged):
-            self.assertIn(self.revision, ws.published(staged, "knowledge"))
-            marker.touch(exist_ok=False)
-            return marker.unlink
-
         with ws.open_workspace(recipient) as db:
             baseline = set(db.named_graphs())
-            rejected = Mock(side_effect=ValueError("registration rejected"))
-            with self.assertRaisesRegex(ValueError, "registration rejected"):
-                bundle.import_bundle(db, recipient, self.bundle, register_library=rejected)
-            rejected.assert_called_once()
-            self.assertEqual(set(db.named_graphs()), baseline)
-            self.assertEqual({p.name for p in (recipient / "objects").iterdir()}, {self.input_ref[7:]})
 
             def fail_commit(*args):
-                self.assertTrue(marker.is_file())
+                for ref, raw in self.expected_bytes.items():
+                    self.assertEqual(ws.read_blob(recipient, ref), raw)
                 raise OSError("RDF commit failed")
 
             with patch.object(bundle, "_commit_graphs", side_effect=fail_commit):
                 with self.assertRaisesRegex(OSError, "RDF commit failed"):
-                    bundle.import_bundle(db, recipient, self.bundle, register_library=register)
+                    bundle.import_bundle(db, recipient, self.bundle)
             self.assertEqual(set(db.named_graphs()), baseline)
-            self.assertFalse(marker.exists())
-            self.assertEqual({p.name for p in (recipient / "objects").iterdir()}, {self.input_ref[7:]})
+            self.assertEqual(
+                {p.name for p in (recipient / "objects").iterdir()}, {self.input_ref[7:]}
+            )
             self.assertEqual(ws.read_blob(recipient, self.input_ref), existing)
 
-            # Invalid input never reaches the external writer, even with a matching local blob.
+            # The bundle itself must be valid even with a matching local blob.
             (self.bundle / "objects" / self.input_ref[7:]).write_bytes(b"damaged")
-            with self.assertRaisesRegex(ValueError, "Blob checksum"):
-                bundle.import_bundle(db, recipient, self.bundle, register_library=rejected)
-            rejected.assert_called_once()
+            with patch.object(bundle, "_commit_graphs") as commit:
+                with self.assertRaisesRegex(ValueError, "Blob checksum"):
+                    bundle.import_bundle(db, recipient, self.bundle)
+                commit.assert_not_called()
 
     def test_export_refuses_an_assessment_with_a_missing_dependency_digest(self):
         graph = NamedNode(self.assessment["assessment_graph"])
-        with ws.open_workspace(self.workspace) as db:
+        with ws.open_workspace(self.project_workspace) as db:
             pin = next(db.quads_for_pattern(NamedNode(self.program), ws.DIGEST, None, graph))
             db.remove(pin)
             db.remove(next(db.quads_for_pattern(graph, ws.DIGEST, None, ws.REGISTRY)))
             digest = ws.fingerprint(db.quads_for_pattern(None, None, None, graph))
             db.add(Quad(graph, ws.DIGEST, Literal(digest), ws.REGISTRY))
         del db
-        reply = self.request("export-bundle", roots=[graph.value], directory=str(self.base / self.bundle.name))
+        reply = self.request(
+            "export-bundle", roots=[graph.value], directory=str(self.base / self.bundle.name)
+        )
         self.assertIn("error", reply)
         self.assertFalse(self.bundle.exists())
 
 
 class PublicGraphBundleTests(ProtocolCase):
+    def test_plan_bundle_keeps_selected_pins_but_not_comparison_only_graphs(self):
+        plan = BASE + "plan"
+        revision = self.publish(component("chosen"))["graph"]
+        unrelated = self.publish(component("unused"))["graph"]
+        rows = ws.jsonld(
+            document(
+                plan,
+                f"""
+            :plan a n:Plan ; n:status n:ready ; n:entry :end ; n:selected :used ;
+                n:candidate :used, :alternative ; n:partialCandidate :partial .
+            :used n:usesGraph <{revision}> .
+            :alternative n:usesGraph <{unrelated}> ; n:connection :wire .
+            :wire n:usesGraph <{unrelated}> .
+            :partial n:componentGraph <{unrelated}> .
+            :end a n:Final .
+        """,
+            )
+        )
+        with ws.open_workspace(self.project_workspace) as db:
+            db.extend([*rows, Quad(NamedNode(plan), ws.KIND, Literal("plan"), ws.REGISTRY)])
+        del db
+        delivery = self.base / "delivery"
+        self.result("export-bundle", roots=[plan], directory=str(delivery))
+        manifest = json.loads((delivery / "manifest.json").read_bytes())
+        self.assertEqual({g["graph"] for g in manifest["graphs"]}, {plan, revision})
+        self.workspace = self.base / "recipient"
+        self.result("import-bundle", directory=str(delivery))
+        self.assertNotIn(unrelated, self.result("inspect")["graphs"])
+        self.assertTrue(self.ask(plan, f":alternative n:usesGraph <{unrelated}> ."))
+        self.assertEqual(self.result("impact", graph=revision)["plans"], [plan])
+
     def test_real_checked_execution_delivers_inline_input_and_semantic_proof(self):
         raw = b'def run(inputs, parameters): return {"value": inputs["number"] + 1}'
         source = self.upload("increment.py", raw)
@@ -314,7 +335,7 @@ class PublicGraphBundleTests(ProtocolCase):
         result = self.result("run", plan=plan, execution=execution, inputs=inputs)
         self.assertEqual(result["status"], "completed")
         ref = "sha256:" + sha256(b"7").hexdigest()
-        self.assertFalse((self.workspace / "objects" / ref[7:]).exists())
+        self.assertFalse((self.project_workspace / "objects" / ref[7:]).exists())
 
         self.result("export-bundle", roots=[execution], directory=str(self.base / "delivery"))
         self.workspace = self.base / "recipient"
@@ -376,7 +397,7 @@ class PublicGraphBundleTests(ProtocolCase):
         )["graph"]
         self.result("export-bundle", roots=[root], directory=str(self.base / "delivery"))
         self.workspace = self.base / "recipient"
-        objects = self.workspace / "objects"
+        objects = self.project_workspace / "objects"
         objects.mkdir(parents=True)
         existing = objects / refs[-1][7:]
         existing.write_bytes(b"damaged")
