@@ -1,37 +1,41 @@
-# 组件作者指南
+# Component authoring guide
 
-先用一句话说明：在什么条件下，交付什么，凭什么判断交付合格？三者决定组件的边界。方法、模型生成过程、成品实现、工具连接和独立验证手段都可以如此表达。同一份工作可以是这次的全部路线，也可以是下次调用的一步。
+Start with one sentence that states what the component delivers, the conditions under which it works and how to verify the result. Those three points define its boundary. You can describe a method, a model generator, a finished implementation, a tool integration or an independent verifier this way. The same component can supply an entire route for one goal and a single step for another.
 
-## 什么时候拆分
+## When to split a component
 
-只有出现**独立使用、替换、验证或组合**的实际需要才拆分。先指出具体使用者和会变的部分。例如，汽车从行驶工况反求轮周力，铁路从牵引力求加速度。可以共同调用一个过程，按实际质量与旋转等效质量生成纵向受力模型。模型交付变量、单位、关系、已绑定的参数、适用假设和来源。求解方向由下游决定；行程控制、轮周正功与电池能量的区别要保留。换用求解语言不改变受力关系，换成质量随时间变化的对象则要重审假设。
+Split a component only when someone needs to **use, replace, verify or combine a part independently**. Identify who will use that part and what they need to vary.
 
-用 `discover` 按输出概念、上游所需的中间结果或关键词检索。核对 `ports`、`claims`、`relations`、`entries`、`implementations`、`checks`、`assessments` 与 `gaps`。名称只提供线索。查到某个固定案例的判断时，还要核对结论、对象、范围和实现是否符合本次问题。当前评估记录用于发现，发布审查只比较知识修订和草稿。
+For example, an automotive application calculates the force required at the wheels to follow a drive cycle. A railway application calculates acceleration from tractive force. Both can call a common procedure that builds a longitudinal force balance model from the actual mass and the equivalent mass of rotating parts. The model exposes its variables, units, relations, bound parameters, assumptions and sources. Each application decides which variable to solve for. Keep trip control, positive mechanical work at the wheels and battery energy distinct. Changing the solver's programming language leaves the force balance intact. Applying the model to a vehicle whose mass varies over time requires revisiting the assumptions.
 
-`assessments` 中的 `positive` 表示该判断是否为正向证据。预期拒绝的案例也可得到 `verdict` 为 `pass`，此时 `expectedOutcome` 为 `reject`，`positive` 为假。用 `condition`、`stage`、`code` 追查原因。`no_claim_assessment` 表示没有主张评估，`no_positive_assessment` 表示有评估但没有正向证据。有正向证据也不意味着它覆盖全部主张或本次工况。
+Use `discover` to search by output concept, an intermediate result needed upstream or a keyword. Check `ports`, `claims`, `relations`, `entries`, `implementations`, `checks`, `assessments` and `gaps`. Names are clues. For a judgment from a fixed case, check whether the conclusion, subject, scope and implementation apply to your question. Discovery includes current assessments. The review for library admission compares only knowledge revisions and drafts.
 
-已有修订满足需求时，在候选调用中引用它。若交付承诺相同而实现不同，可为该组件修订发布独立实现。交付承诺或适用范围改变时，记录修订、细化、组合、替代、互补或新建的理由。
+In `assessments`, `positive` indicates whether a judgment provides positive evidence. A case designed to reject an input can receive a `verdict` of `pass` when `expectedOutcome` is `reject`. In that case `positive` is false. Trace the reason through `condition`, `stage` and `code`. The gap `no_claim_assessment` indicates that no claim assessment exists. `no_positive_assessment` means assessments exist but none provides positive evidence. Even a positive assessment may cover only some claims or different operating conditions.
 
-分离输入的标准是哪些事实会独立变化。停用储能的基线只消费负荷与馈线，不能把整份电池控制请求一并送给它，再凭某次恰好没读电价宣称与电价无关。独立可用的输出或投影需要具名、声明契约并接受检查。给判定方法写 `assertions` 时，要区分命题实参和用于证明的额外材料。两者都是运行依赖，后者不改变问题本身。[声明示例](inquiry.md)
+When an existing revision meets the need, reference it in the candidate call. If only the implementation differs, you can publish a standalone implementation for the same component revision. If the promised delivery or scope changes, document why you chose to revise, refine, compose, replace, complement or create a component.
 
-优先沿用已有的对象、信息、来源和量值词汇。确有领域差异时，在本地模型或本体里明确关系和约束，待多个使用者需要同一语义时再提炼共享词汇。[本体与互操作](ontology-and-interoperability.md)
+Separate inputs according to which facts can change independently. A baseline with storage disabled needs only the load and feeder data. If you pass the entire battery control request, a run that happens to ignore the tariff cannot establish independence from that tariff. Give each independently usable output or projection a name, a contract and a check. In a decision method's `assertions`, distinguish the proposition's arguments from extra materials used to prove it. Both are execution dependencies. Changing the extra materials leaves the question itself unchanged. See the [assertion example](inquiry.md).
 
-能确定的计算、接线、检查和恢复交给内核或固定实现。需要创作、调查或判断的整项工作可以设为 `External`，事先声明允许的答者、给出的上下文、交付端口、验收依据和无法完成时的处理。答复是带来源的材料，仍须经过检查。不要让 AI 扮演另一个身份为自己的输出作证。[交接与条件传播](execution-and-recovery.md)
+Reuse existing vocabulary for objects, information, provenance and quantities. Where domains differ, specify the relationships and constraints in a local model or ontology. Introduce shared terms once several consumers need the same semantics. See [Ontology and interoperability](ontology-and-interoperability.md).
 
-## 先在工程中试用
+Leave deterministic computation, wiring, checks and recovery to the core or a pinned implementation. For a task that requires creation, investigation or judgment, you can declare the whole task as `External`. Specify the permitted respondents, the context they receive, the delivery port, the basis for acceptance and what to do if they cannot complete it. A response is material with provenance and still needs checking. An AI must not assume a second identity to vouch for its own output. See [Handoffs and condition propagation](execution-and-recovery.md).
 
-组件用稳定 IRI 标识一项贡献。每次发布用独立的命名图和 `n:version`，用 `n:scope` 限定适用范围，至少用一个具名 `n:claim` 指向可以单独核验的主张。每条主张写明自身的 `n:scope`、陈述 `n:statement` 和核验方法 `n:verificationMethod`。方法说明让读者知道怎样检查。取得的证据另有自己的来源与身份。
+## Trying a component in a project
 
-一份安装规程可以先只写步骤适用的夹具、主张和核对方法，供人检索。需要机器调用时，再声明相应的输入输出、入口和必过检查。涉及量值时，把单位、量种、点值或差值、对象、坐标系、字段与必要的数值边界放在对应端口。对于要消耗的样品、须独占的设备和可反复读取的文件，分别声明资源条件。程序、参考文件和检查器按原始字节的 SHA-256 固定，来源和许可证随材料记录。
+Use a stable component IRI to identify a contribution. Give each revision its own named graph and `n:version`. Define its scope with `n:scope` and link at least one named, independently verifiable claim through `n:claim`. Each claim specifies its own `n:scope`, `n:statement` and `n:verificationMethod`. The method tells readers how to check the claim. The evidence obtained has its own provenance and identity.
 
-`draft-component` 接受 `spec`。以下例子还没有实现，可以发现并检查两个位置各自缺什么，但不能运行。`inputs` 中的 `name` 只在这个组件内命名；`role`、单位和对象约束要有独立依据。
+For example, you can make an installation procedure discoverable by documenting the fixtures its steps apply to, the claims it makes and how to check them. To make it executable, declare inputs, outputs, an entry point and mandatory checks. For quantities, specify the unit, quantity kind, whether the value represents a point or a difference, the subject, reference frame, fields and any necessary bounds on the relevant port.
+
+Declare resource conditions separately for samples that are consumed, equipment that requires exclusive use and files that can be read repeatedly. Pin programs, reference files and checkers by the SHA-256 of their raw bytes. Record the source and license with each material.
+
+`draft-component` accepts a `spec`. The example below has no implementation. Once registered, it is discoverable and you can check what each of the two input positions still needs. It cannot run yet. Each input `name` is local to the component. Supply an independent basis for `role`, units and constraints on the subject.
 
 ```json
 {"spec": {
   "component": "urn:bench:comparison", "version": "1",
-  "scope": "同一计费点、时间窗与买卖价，期末电量相同",
-  "promise": "比较两种策略的净购电费用",
-  "verification": "复核时钟和电量边界，再由送端功率独立积分",
+  "scope": "Same billing point, time window, purchase and sale prices, and final stored energy",
+  "promise": "Compare the net cost of electricity purchases under two strategies",
+  "verification": "Check time alignment and energy boundary conditions, then independently integrate power at the sending end",
   "inputs": [
     {"name": "baseline", "concept": "urn:bench:Bill", "role": "disabled"},
     {"name": "experiment", "concept": "urn:bench:Bill", "role": "enabled"}
@@ -40,19 +44,23 @@
 }}
 ```
 
-普通对象端口默认 JSON 对象和信息使用。其它类型可写 `valueType`、`encoding`、`resource`。`outputs` 中增加 `projectFrom: "report", pointer: "/value/model"` 可把已有报告中的模型作为独立交付，需声明该端口的概念和边界。字段名相似不是自动投影依据。`execution` 可写 `mode: "bound"`、`source`、`function` 和可选 `parameters`。`blob(file=绝对路径)` 返回的 `ref` 已是完整 `urn:noema:blob:sha256:…`，直接用作 `source` 或 `blob(ref=...)` 的实参。内嵌 `checker` 同样指定源码和函数，检查器接收具名输入和输出。其他流程用原生图。两种入口均通过相同的组件图与端口核查。
+Ports default to JSON objects used as information. Override `valueType`, `encoding` or `resource` as needed. To deliver the model inside an existing report independently, add a port to `outputs` with `projectFrom: "report", pointer: "/value/model"`. Declare the projected port's concept and constraints. Similar field names alone never create a projection.
 
-自动推进依赖 `effect` 声明。纯计算用 `pure`，外部读取用 `read`，外部写入用 `external`。`bound` 实现的执行步骤默认沿用组件声明，检查器要单独声明。通用运行器可声明 `delegated`，调用方在 `Invoke` 上声明本次任务的影响，并用 `delegatedSource` 固定入口材料。核查会沿可达流程展开子调用和检查器。声明缺失或未知时暂停自动执行。实物状态变化及外部写入需要显式活动要求。声明的真实性仍由作者负责。
+For a bound implementation, set `execution` to an object with `mode: "bound"`, `source`, `function` and optional `parameters`. The `ref` returned by `blob(file=absolute_path)` is already a complete `urn:noema:blob:sha256:...` IRI. Pass it unchanged as `source` or to `blob(ref=...)`. An embedded `checker` also specifies a source and function. It receives the named inputs and outputs. Use a native graph for other workflows. Both entry points undergo the same component graph and port checks.
 
-## 让使用者能填写输入
+Automatic execution relies on `effect` declarations. Use `pure` for computation, `read` for external reads and `external` for external writes. In a `bound` implementation the execution step inherits the component's declaration by default. Declare the checker's effect separately. A general-purpose runner can declare `delegated`. Its caller specifies the effect of the current job on `Invoke` and pins the entry material with `delegatedSource`.
 
-在端口 `schema` 中写自包含的 JSON Schema 2020-12 对象。用 `description` 交代填写方法，用 `required`、`properties`、`items` 等限定实际结构。一个端口可用本地 `#/$defs/...` 指针引用共用的子结构，禁止运行时从网络或文件系统查找未固定的引用。批量作者工具可将已验证摘要的共享结构内联。发布图的 `n:schema` 保存 `rdf:JSON`，随图固定版本。
+Noema checks all reachable calls and checkers, including nested calls. Missing or unknown effects pause automatic execution. Physical state changes and external writes require an explicit activity request. Authors remain responsible for the accuracy of their declarations.
+
+## Describing inputs for users
+
+Put a self-contained JSON Schema 2020-12 object in the port's `schema`. Explain how to supply the value in `description` and constrain its structure with `required`, `properties`, `items` and other schema keywords. A port can reference shared definitions through local `#/$defs/...` pointers. Runtime resolution of unpinned references from the network or file system is prohibited. Batch authoring tools can inline shared definitions after verifying their digests. The published graph stores `n:schema` as `rdf:JSON`, pinning the schema with the graph revision.
 
 ```json
 {
   "name": "window", "concept": "urn:bench:Window",
   "schema": {
-    "type": "object", "description": "从零时刻起，按相同采样间隔填写每拍有功，购电为正。",
+    "type": "object", "description": "Enter active power at regular intervals starting at time zero. Use positive values for imports from the grid.",
     "properties": {
       "period_s": {"type": "number", "minimum": 1},
       "power_kw": {"type": "array", "minItems": 1, "items": {"type": "number"}}
@@ -63,31 +71,39 @@
 }
 ```
 
-`fields` 指定参与接线的语义位置。编译器把对应位置的单一类型和闭区间上下界投影为 `valueType`、`min`、`max`，重复声明不一致会拒绝草稿。只有在每个合法值中都存在的字段才适合写入 `fields`。协议、对象、单位和方向由 RDF 契约约束。跨序列的时钟是否一致、是否满足守恒等由声明的领域程序核验。结构合格本身不能支持这些结论。
+`fields` identifies the positions whose semantics matter for wiring. At each position, the compiler maps a single declared type and inclusive lower and upper bounds to `valueType`, `min` and `max`. Inconsistent declarations of the same constraint cause the compiler to reject the draft. Include a field in `fields` only when it occurs in every valid value.
 
-`discover` 的每个候选给出 `effect` 和 `usage`。在 `usage.inputs`、`usage.outputs` 中按本地名查看结构和位置规则，在 `ports` 中核对语义约束。`usage.examples` 按固定案例列出 `case`、`basis` 和 `inputs`。将 `inputs` 中某个完整引用交给 `blob`，解码 `data_base64` 后即可看原件。案例和结构里的 `default` 都不会自动填入目标。实际采用的缺省规则应由明确声明的供应或固定实现给出，如允许显式结算价优先的 `preferGiven`。`no_input_schema` 表示有输入尚缺机器可核对的结构。
+The RDF contract constrains the protocol, subject, units and direction. Questions such as whether two time series share a clock or a conservation law holds require checks by the declared domain program. Structural validation alone cannot establish either conclusion.
 
-应用中可用 `usage.check_inputs(facts, component, values)` 逐个检查本地名对应的具体输入。`usage.issues(port)` 列出缺项，传入 `value` 则核对该值，显式 `null` 与未提供分别处理。探索和运行均通过 `material_values.point_port` 检查结构。错误里 `pointer` 定位实际值，`keyword` 指明约束，`schema_pointer` 在可用时定位声明。`/power_kw/2` 表示第三拍。示例和反例见[使用契约测试](../../tests/knowledge/test_usage.py)。
+Each `discover` candidate provides `effect` and `usage`. Look up the structure and position rules by local name in `usage.inputs` and `usage.outputs`. Check the semantic constraints in `ports`. For each fixed example, `usage.examples` lists `case`, `basis` and `inputs`. Pass a complete reference from `inputs` to `blob` and decode `data_base64` to inspect the original material.
 
-也可从 `from_plan` 或 `from_receipt` 提炼组件，明确开放的事实、方法或实现位置，查看固定依据与复核责任。原计划和原判断保持不变，无法随新情境沿用的证明须重新核对。
+Noema never fills in goal values from examples or a schema's `default`. Declare default behavior through an explicit supply or a pinned implementation. For example, `preferGiven` lets an explicitly supplied settlement price take precedence over the default. A `no_input_schema` gap means that at least one input lacks a machine-checkable schema.
 
-## 正式收录
+Applications can call `usage.check_inputs(facts, component, values)` to check concrete values keyed by local input name. `usage.issues(port)` lists missing inputs. `usage.issues(port, value)` checks the supplied value and distinguishes an explicit `null` from an omitted value. Exploration and execution both check structure through `material_values.point_port`.
 
-| 环节 | 要留下什么 |
+In an error, `pointer` locates the value, `keyword` identifies the constraint and `schema_pointer`, when available, points to the declaration. For example, `/power_kw/2` identifies the third sample. See the [usage contract tests](../../tests/knowledge/test_usage.py) for examples and counterexamples.
+
+You can also extract a component with `from_plan` or `from_receipt`. Specify which facts, methods or implementation choices to leave open. Review what remains pinned and what needs verification. The original plans and judgments remain unchanged. Recheck any proof that cannot carry over to the new context.
+
+## Admitting a revision to the library
+
+| Stage | What to record |
 | --- | --- |
-| 工程登记 | `publish` 提交 `kind: "knowledge"` 和 `document` 或 `file`，固定不可变图及材料身份。未收录也能在当前工程查找和验证。 |
-| 预览 | `admit` 提交 `graph` 和 `preview: true`。阅读 `reuse_candidates` 的具体修订、命中项和输入输出及范围比较；`review` 固定修订及这次比较结果。 |
-| 决定 | `decision.author` 填作者的绝对 IRI，`choice` 取 `create`、`revise`、`refine`、`compose`、`replace` 或 `complement`。`reason` 写为什么选它，`boundary` 写什么条件下可用及常见误用，`evidence_limits` 写还需补什么证据。 |
-| 正式收录 | 再向 `admit` 提交同一 `graph`、原样返回的 `review` 和完整 `decision`。收到 `review_changed` 时先核对新差异。决定独立保存在清单中，收录不改变知识图的摘要。 |
-| 后续演化 | 在新版本中更新主张、适用范围、端口或实现，保留所依据的材料和先前修订的身份。可用 `n:refines`、`n:replaces`、`n:complements` 或 `n:member` 说明与已有组件的关系。需停用某修订时，用 `disposition` 记录原因，`impact` 查受影响的计划与执行。 |
+| Project registration | Call `publish` with `kind: "knowledge"` and either `document` or `file`. This pins the immutable graph and material identities. You can discover and verify the revision in the current project before admission. |
+| Preview | Call `admit` with `graph` and `preview: true`. Review the revisions and matches in `reuse_candidates` and compare inputs, outputs and scopes. The `review` digest pins the revision and the comparison results. |
+| Decision | Set `decision.author` to the author's absolute IRI. For `choice`, use `create`, `revise`, `refine`, `compose`, `replace` or `complement`. Explain the choice in `reason`, the applicable conditions and common misuses in `boundary`, and the evidence still needed in `evidence_limits`. |
+| Admission | Call `admit` again with the same `graph`, the exact `review` returned by the preview and the complete `decision`. If you receive `review_changed`, examine the new differences first. The manifest stores the decision separately, leaving the knowledge graph digest unchanged. |
+| Later revisions | Update claims, scope, ports or implementations in a new version. Preserve the identities of the supporting materials and earlier revisions. Use `n:refines`, `n:replaces`, `n:complements` or `n:member` to describe relationships to existing components. To deactivate a revision, record the reason with `disposition` and use `impact` to identify affected plans and executions. |
 
-收录通过 `library_files` 列出文件库中的相对路径。交付修订时，将清单和对应文件一起交给接收者。[文件库规范](file-library.md) · [作者决定](../../src/noema/file_library.py) · [候选比较](../../src/noema/library_graph.py)
+The admission receipt lists paths relative to the library root in `library_files`. When transferring a revision, include the manifest and the corresponding files.
 
-## 组合和融合怎样署名
+[File library specification](file-library.md) · [Author decisions](../../src/noema/file_library.py) · [Candidate comparison](../../src/noema/library_graph.py)
 
-组合可以引用已有组件，流程用 `Invoke` 明确调用。融合实现可以通过一次实际调用兑现多项贡献。在选中的实现（自带入口时为组件）上，用 `n:coverage` 指向映射节点。用 `n:component`、`n:componentGraph` 和 `n:claim` 逐项指定被覆盖的组件、修订图和主张。
+## Attributing work in composite and joint implementations
 
-每项映射至少列出成员修订已声明的一条主张。一个联合求解器可以直接交付总结果。若中间读数仅供下一项使用，用下列关系声明内部连接，无须落盘一份中间报告：
+A composition can reference existing components and call them explicitly with `Invoke`. When you fuse several operations into a joint implementation, a single call can fulfill several components' claims. Use `n:coverage` on the selected implementation to point to each mapping node. Put it on the component itself when the component provides its own entry point. Each mapping identifies the component, revision graph and covered claims through `n:component`, `n:componentGraph` and `n:claim`.
+
+Each mapping must name at least one claim declared by the member revision. A joint solver can deliver the overall result directly. If only the next member needs an intermediate reading, declare the internal connection as shown below. The solver can then pass the reading without writing an intermediate report to disk.
 
 ```turtle
 :solver n:coverage :measure, :summarize ; n:internalBinding [
@@ -95,12 +111,23 @@
     n:toCoverage :summarize ; n:targetPort :sample ] .
 ```
 
-两端口分别在各自映射的修订里解析。内核检查类型、单位、对象和数值边界。内部传递只适用于信息；需消耗或独占的资源、未连接的接口、仍要对外交付的量及其约束必须保留。核查同时纳入成员要求的副作用与必过检查。若同一检查承担多项责任，用 `n:coverage` 逐项指定。只有实际发生的调用才有执行记录。[联合实现测试](../../tests/planning/test_joint_implementation.py) · [证据与评估](evidence-and-assessment.md)
+Noema resolves each port in the revision named by its mapping and checks types, units, subjects and numeric bounds. Internal bindings apply only to information. Preserve consumable and exclusive resources, unconnected interfaces, quantities still required as external deliveries and their constraints. Verification also covers the members' required side effects and mandatory checks. If one check fulfills multiple obligations, identify each with `n:coverage`. Execution records reflect only the calls that actually ran.
 
-## 如何判断复用有效
+[Joint implementation tests](../../tests/planning/test_joint_implementation.py) · [Evidence and assessment](evidence-and-assessment.md)
 
-选一个未参与制作的新任务，在相同交付条件和独立判据下比较。分别记录已有知识的查找与调用、新组件制作、组件外建模与实现、接线、验证、返工及无法归类的成本。区分读过、改写、直接执行和只用了通用运行器。先核对交付质量，再列出扣除制件后仍然手写的重复工作、新问题特有的工作和未测项。调用次数或单次计时不能替代这份对照。
+## Evaluating reuse
 
-## 移交离线知识包
+Choose a task that played no part in developing the component. Compare results under the same delivery requirements and independent evaluation criteria. Track the costs of finding and invoking existing knowledge, building new components, modeling and implementing outside components, wiring, verification and rework. Record unclassified costs separately. Distinguish reading a component, adapting it, running it directly and using only a general-purpose runner.
 
-把要交付的评估图、执行图或计划图的 IRI 放进 `export-bundle.roots`，选择尚不存在的目标目录。目录里的 `manifest.json` 列出根图、依赖图、图摘要、固定本体模块及原始材料的摘要；`graphs/` 和 `objects/` 分别保存图和材料。将整个目录复制给装有同一固定本体模块的工作区，用 `import-bundle` 校验依赖闭包、模块、图身份、登记信息和材料字节。成功后可用 `inspect` 复查判断、用 `blob` 取回原件。重复导入相同内容保持幂等。导入回执说明交付内容通过完整性校验，原判断的适用范围随包保留。[离线包实现](../../src/noema/bundle.py) · [离线移交测试](../../tests/knowledge/test_knowledge_bundle.py)
+Check delivery quality first. After accounting for component development separately, list the repeated work still done by hand, the work specific to the new task and anything left unmeasured. Call counts or a single timing measurement cannot establish the value of reuse on their own.
+
+## Transferring an offline bundle
+
+1. Put the IRIs of the assessment, execution or plan graphs you want to transfer in `export-bundle.roots`. Choose a destination directory that does not yet exist.
+2. Check `manifest.json` in the exported directory. It lists the root graphs, dependency graphs, graph digests, pinned ontology modules and digests of the original materials. `graphs/` contains the graphs and `objects/` contains the materials.
+3. Copy the entire directory to a workspace with the same pinned ontology modules. Use `import-bundle` to verify the dependency closure, modules, graph identities, registration records and material bytes.
+4. After import, use `inspect` to review the judgments and `blob` to retrieve the original bytes. Importing identical content again is idempotent.
+
+The import receipt confirms that the transferred content passed integrity checks. Each judgment retains its original scope of applicability.
+
+[Bundle implementation](../../src/noema/bundle.py) · [Offline transfer tests](../../tests/knowledge/test_knowledge_bundle.py)

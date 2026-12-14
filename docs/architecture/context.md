@@ -1,28 +1,34 @@
-# 工程情境与改题
+# Project context and goal revisions
 
-`draft-goal` 在草稿中固定本题采用的事实，不用目标要求反推已知量。`available` 的实值按 `name`（缺省为 `concept`）定位，键均为绝对 IRI。两个不同用途的电价即使概念相同，也要分别命名。例如：
+`draft-goal` records the facts you supply for a particular question. A requirement alone cannot establish a fact. Each value in `available` belongs to a position identified by `name`, which defaults to `concept`. These keys are absolute IRIs. In this example, dispatch and settlement use the same price concept and initially have the same value. Separate names let you change either price independently.
 
 ```json
 {
   "goal": "urn:plant:day1",
   "requires": ["urn:plant:Bill"],
   "available": [
-    {"name":"urn:plant:dispatch", "concept":"urn:plant:Price", "value":1, "source":"合同第 3 条"},
+    {"name":"urn:plant:dispatch", "concept":"urn:plant:Price", "value":1, "source":"Clause 3 of the contract"},
     {"name":"urn:plant:settle", "concept":"urn:plant:Price", "value":1, "valueType":"number", "min":0, "max":2}
   ],
-  "assumptions": [{"name":"urn:plant:no-tax", "value":true, "source":"算例约定"}]
+  "assumptions": [{"name":"urn:plant:no-tax", "value":true, "source":"Assumption for this example"}]
 }
 ```
 
-`n:inputValues` 是目标上的一个 `rdf:JSON`：每个实值位置都有 `value`、`parameter` 和 `source`。来源省略时记录作出该声明的目标 IRI。只有名称和契约的来源端口仍列在 `missing_values`；历史供应通过端口的 `fromExecution` 与 `fromKey` 核查，不复制为新事实。草稿的 `inputs` 含全部已知实值，登记后的计划可不重报它们。
+The goal stores `n:inputValues` as an `rdf:JSON` literal. Each position with a concrete value has a `value`, a `parameter` flag and a `source`. If you omit the source, Noema records the IRI of the goal that declared the value.
 
-运行时 `context.inputs` 从 `goalGraph` 读值。固定值只能省略或原样重报。对象键顺序无关，数组顺序、数值表示及布尔类型有别。只有 `parameter: true` 开放新取值；默认取声明值，类型未写时由该值推断。换值须通过同一端口和字段的类型、编码、闭区间检查。重试同一执行仍必须与首次的实际输入一致，不能借参数改写检查点。
+A source port with only a name and a contract still appears in `missing_values`. For a historical result, Noema checks the port's `fromExecution` and `fromKey` and keeps the reference to the original delivery. The draft returns all known values in `inputs`. Once you register the goal, you can run its plan without resubmitting them.
 
-## 显式分支
+At run time, `context.inputs` reads the values from the plan's `goalGraph`. You can omit a fixed value or resubmit it unchanged. Object key order is immaterial. Array order, numeric representation and the distinction between booleans and numbers all matter.
 
-日常使用 `advance` 时，传入不可变的回执 `base` 即可沿用此前目标，`change` 只需包含本轮更新的位置。`inspect(task=...)` 定位最近的回执。工程中其他研究的已核查交付也可参与组合，规划会重查实际依赖和适用范围。读取外部观测等依赖来源的工作跨研究复用还需明确来源。保留彼此独立、数值相等的观测身份。具体用法见[工程回执](local-interfaces.md#工程回执)。
+Only `parameter: true` allows a different value at run time. The declared value serves as the default. If you omit the type, Noema infers it from that value. A replacement must satisfy the same type, encoding and inclusive bounds for the port and its fields. A retry uses the actual inputs from the first attempt, even for parameters. Changing a parameter cannot rewrite a checkpoint.
 
-先登记原目标，改结算价时另起目标：
+## Branching from a previous goal
+
+With `advance`, pass the IRI of an immutable receipt as `base` and include only the updated positions in `change`. Use `inspect(task=...)` to find the latest receipt. See [Project receipts](local-interfaces.md#project-receipts).
+
+The planner can use checked deliveries from other studies in the project after rechecking their actual dependencies and scope. When reusing a result across studies, identify the source explicitly if the result depends on where it came from, as an external observation does. Independent observations retain distinct identities even when their values coincide.
+
+To branch explicitly with `draft-goal`, register the original goal first. The following draft changes only the settlement price.
 
 ```json
 {
@@ -31,10 +37,18 @@
 }
 ```
 
-`revises` 单独使用只记溯源；加 `inherit:true` 才沿用原情境。未提及的位置、来源和约束保留。按同名位置更新端口属性，字段按 JSON Pointer 更新；`value` 始终整份替换，换值未给新来源时记录新目标。`remove` 是要先删除的旧位置 IRI 数组，未知键报错。要舍弃原契约，可先删再声明。未给出的验收、模拟、优化、判定、活动和采用依据都继承；显式提交相应数组时使用新集合。至少保留一项交付、判定或活动。
+`revises` alone records provenance. Add `inherit: true` to carry over the previous context. The branch retains positions, sources and constraints you leave unchanged. Noema merges port attributes by position name and field attributes by JSON Pointer. It always replaces `value` in full. If a value changes without a new source, the new goal becomes its source.
 
-`assumptions` 以 `name` 标识具体假设，记录 `source` 和非空 JSON 值；同名多来源可并列。分支按名称替换整组声明，`[]` 清空。`conflicts` 只列出同一名称下有不同值的断言（含同名固定事实），保留各方来源；不自动裁定真伪，也不把假设当作已核查结论。`adopt` 逐项指向本题采用的方法修订 IRI，不是执行证明。
+`remove` lists the existing position IRIs to delete before applying updates. An unknown key is an error. To discard an old contract, remove the position and declare it again. The branch inherits omitted acceptance criteria, simulation settings, optimization objectives, decisions, activities and justifications for adopting methods. Supplying a new list of criteria, objectives, decisions, activities or adopted methods replaces the corresponding set. The goal must still require at least one delivery, decision or activity.
 
-`revision.changed_inputs` 和 `changed_requirements` 按位置比较。契约含概念、字段、角色、单位、对象与状态、范围、关系、来源绑定和活动限制；实值另比来源、值和开放性。`changes` 区分增删和修改，也列出验收、假设、硬约束等变化。历史交付清单只是复查线索；新目标仍要核查计划和判断。分支不修改原图、原执行或实物回执。
+## Assumptions and changes
 
-[草稿](../../src/noema/goal.py) · [事实读取](../../src/noema/context.py) · [反例](../../tests/planning/test_context.py)
+Each entry in `assumptions` identifies an assumption by `name` and records a `source` and a non-null JSON `value`. Several sources may make statements under the same name. Updating a name on a branch replaces the entire group of statements for that name. An empty array `[]` clears all assumptions.
+
+`conflicts` lists only names for which the stated values differ. It includes fixed facts with the same name and preserves each source. Noema leaves the disagreement unresolved and treats assumptions as unverified. Each IRI in `adopt` identifies a method revision chosen for this question. Adoption alone provides no evidence of execution.
+
+`revision.changed_inputs` and `revision.changed_requirements` compare positions. A contract covers the concept, fields, role, units, object and state, scope, relations, source bindings and activity constraints. For concrete inputs, Noema also compares the source, value and `parameter` flag. `revision.changes` distinguishes additions, removals and modifications and reports changes to acceptance criteria, assumptions and hard constraints.
+
+The list of previous deliveries identifies candidates for rechecking. The new goal still requires a checked plan and a fresh evaluation of the evidence. Branching leaves the original graph, execution and receipts for physical operations intact.
+
+[Goal drafting](../../src/noema/goal.py) · [Reading facts](../../src/noema/context.py) · [Context tests and counterexamples](../../tests/planning/test_context.py)

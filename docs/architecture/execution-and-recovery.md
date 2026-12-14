@@ -1,112 +1,120 @@
-# 执行与恢复
+# Execution and recovery
 
-执行器只接受已由 `check-plan` 核查为 `ready` 的计划。每次运行有独立的执行 IRI，并固定计划摘要、起始输入、依赖图、状态、动作、检查点和输出。恢复时沿用同一执行 IRI，继续原来的流程。[实现](../../src/noema/workflow.py)
+The executor accepts only plans that `check-plan` has marked `ready`. Each run has its own execution IRI and pins the plan digest, initial inputs, dependency graphs, states, actions, checkpoints, and outputs. Resuming with the same execution IRI continues the original workflow. [Implementation](../../src/noema/workflow.py)
 
-## 流程状态
+## Workflow states
 
-| 状态 | 作用 |
+| State | Function |
 | --- | --- |
-| `Data` | 从固定的文件摘要读取内容，按媒体类型解码 JSON 或传递文件引用。 |
-| `Bound` | 执行固定入口及参数。它可以是纯本地调用，也可以是外部动作或 CWL 工作流。 |
-| `Invoke` | 进入另一个组件定义的流程，使用调用端口传入数据，完成时按返回端口检查输出。 |
-| `Check` | 检查本次数据，记录通过、失败或未知以及检查所用的依据。 |
-| `External` | 按事先声明的问题和局部输入发出请求。核对答者角色、依据与答复端口，记录尚待核实的条件。 |
-| `Guard`、`Loop` | 按数据选择分支，或在非负迭代上限内重复一个有界子流程。 |
-| `Fork`、`Join` | 并行推进多个分支，在汇合点检查并合并输出。同一数据键的冲突写入会被拒绝。 |
-| `Step`、`Final` | 顺序前进，或结束当前流程。最终结束时仍要满足计划要求的检查和输出端口。 |
+| `Data` | Reads content by its pinned file digest. Depending on the media type, it decodes JSON or passes on a file reference. |
+| `Bound` | Runs a pinned entry point with pinned parameters. This can be a pure local call, an external action, or a CWL workflow. |
+| `Invoke` | Enters a workflow defined by another component, supplies data through the call's input ports, and checks outputs against the return ports on completion. |
+| `Check` | Checks the current data and records the outcome (pass, fail, or unknown) and the basis for the check. |
+| `External` | Issues a request using a question and local inputs declared in advance. Checks the respondent's role, the basis for the answer, and the answer port, and records conditions that still need verification. |
+| `Guard`, `Loop` | Selects a branch based on the data or repeats a bounded subworkflow up to a nonnegative iteration limit. |
+| `Fork`, `Join` | Advances branches in parallel, then checks and merges their outputs where the branches rejoin. Conflicting writes to the same data key are rejected. |
+| `Step`, `Final` | Advances sequentially or ends the current workflow. On final completion, the workflow must still satisfy the plan's mandatory checks and output port contracts. |
 
-开始前，执行器会验证控制图、入口、数据绑定、交接声明、循环界限和必过检查的可达性。每次状态推进都会写入检查点和事件。流程到达最外层的 `Final` 表示执行结束。能算完和有足够证据接受结果，是两个问题。
+Before starting, the executor validates the control graph, entry point, data bindings, handoff declarations, loop bounds, and reachability of mandatory checks. Each state transition records a checkpoint and an event. Execution ends when the workflow reaches the outermost `Final`. Whether the computation finished and whether there is enough evidence to accept the result are separate questions.
 
-## 请求和答复
+## Requests and answers
 
-例如，流程已知仪器编号，需要有人查表给出校准档位。组件在发布的流程里声明：
+Suppose the workflow knows an instrument's serial number and needs someone to look up its calibration setting. The component declares the handoff in its published workflow as follows.
 
 ```turtle
-:ask a n:External ; n:question "这台仪器用了哪个校准档位？" ;
+:ask a n:External ; n:question "Which calibration setting was used for this instrument?" ;
     n:input [ n:portName "serial" ; n:dataKey "instrumentId" ] ;
     n:answerPort :profile ; n:resultKey "setting" ; n:next :check ;
-    n:respondentRole "author", "ai" ; n:acceptanceBasis "按仪器编号核对校准记录" ;
+    n:respondentRole "author", "ai" ; n:acceptanceBasis "Check the calibration log against the instrument serial number" ;
     n:onUnable "retry" .
 :profile a n:Port ; n:concept :Profile ; n:portName "profile" ;
     n:valueType "integer" ; n:min 0 ; n:max 2 .
 ```
 
-等待响应中的 `handoffs` 每项包含请求 IRI、状态、结果键、问题、`context`、继承的 `conditions`、概念、`answer_port`（含图、端口名和字段约束）、`respondent_roles`、`acceptance_basis` 与 `on_unable`。只按 `n:input` 取值并改为局部名；例中上下文是 `{"serial":"S17"}`。没有映射就是空对象。请求和上下文一起固定在执行图里。
+In a `waiting` response, each entry in `handoffs` contains the request IRI, state, result key, question, `context`, inherited `conditions`, concept, `answer_port` (including the graph, port name, and field constraints), `respondent_roles`, `acceptance_basis`, and `on_unable`. The executor takes only the values mapped by `n:input` and gives them local names. Here the context is `{"serial":"S17"}`. With no mappings it is an empty object. The execution graph pins the request and context together.
 
-用原 `plan` 和 `execution` 恢复，`resume.answer` 例如：
+Resume with the original `plan` and `execution`. The following example shows the value of `resume.answer`.
 
 ```json
 {
   "request": "urn:noema:workflow:example",
   "respondent": "urn:lab:operator-2",
   "role": "author",
-  "basis": "S17 校准记录第 4 行",
-  "conditions": ["待复核记录的有效期"],
+  "basis": "S17 calibration log, line 4",
+  "conditions": ["The validity period of the record still needs to be checked"],
   "value": 2
 }
 ```
 
-`request` 照填本次请求 IRI，`respondent` 是答者的绝对 IRI。答者按事实填写角色 `author` 或 `ai`，且必须在声明允许的角色中。`basis` 是非空的实际依据，`conditions` 是不重复的非空条件文本数组，无附加条件填 `[]`。不能完成时，用非空原因 `"unable": "未找到校准记录"` 替代 `value`。`reject` 结束并拒绝执行；`retry` 保留本次回执，按原动作预算和截止时间重新发出带新 IRI 的请求。两者都不会制造一个结果值。
+For `request`, use the exact IRI of this request. `respondent` is the respondent's absolute IRI. Give the respondent's actual role, `author` or `ai`, which must be among the roles allowed by the declaration. `basis` must be a nonempty statement of the actual grounds for the answer. `conditions` is an array of distinct, nonempty condition strings. Use `[]` if there are no additional conditions.
 
-答复不合角色、缺字段或值不合端口时，请求仍可答复。答复、动作回执和检查点一起提交。重放同一份答复不会重复写入或消费预算；条件按集合比较。更改答者、角色、依据、条件、值或无法完成的原因会报冲突。答复只提供材料，不能提交验收结论。AI 的答复即使声明没有条件，内核也把请求 IRI 作为待核实条件；普通检查通过不能消除它。
+If the respondent cannot complete the task, replace `value` with a nonempty reason such as `"unable": "No calibration record found"`. The `reject` policy ends the execution as rejected. The `retry` policy retains the receipt and reissues the request with a new IRI under the original action budget and deadline. Neither policy generates a result value.
 
-## 条件的去向
+The request stays open if the role is invalid, a field is missing, or the value violates the port contract. The executor commits the answer, action receipt, and checkpoint together. Replaying the same answer causes no duplicate writes and consumes no further budget. The executor compares conditions as sets. Changing the respondent, role, basis, conditions, value, or reason for being unable to answer causes a conflict. An answer supplies material and cannot set the acceptance judgment. Even if an AI declares no conditions, the kernel adds the request IRI as a condition awaiting verification. Passing an ordinary check cannot remove it.
 
-`output_conditions` 按实际交付键列出条件，`claim_conditions` 按主张 IRI 列出条件，只列受影响的项。`conditions` 汇总本次判断仍依赖的条件；`unverified` 列出未核实要求、语义依据或映射主张的 IRI。执行图在数据绑定、检查证据和判断上记录 `n:condition`。
+## How conditions propagate
 
-- `Bound` 与检查器按实际传入的键合并条件。无法区分内部依赖时，所有返回值都带上这组条件。键值检查只依赖比较的键。`External` 还合并上下文条件；`Invoke` 按输入、输出映射转交条件。
-- `Guard` 与 `Loop` 的选择会影响受控区域内的写入，也包括因跳过更新而保留的旧值。路径重新汇合后，独立的新计算不再受该选择影响。`Fork` 的分支分别计算；`Join` 只合并实际写入，同值写入合并条件，冲突值仍报错。
-- 计划里的证据缺口按组件、修订和主张定位；定位不了时覆盖整个计划。融合调用按 `n:internalBinding` 从 `n:fromCoverage` 向 `n:toCoverage` 传递条件。未能区分的成员输出按可能受影响处理。
+`output_conditions` lists conditions by the actual delivery key and `claim_conditions` by claim IRI. Both include only the items affected. `conditions` collects the conditions on which the current judgment still depends. `unverified` lists the IRIs of unverified requirements, semantic premises, or mapped claims. The execution graph records `n:condition` on data bindings, check evidence, and judgments.
 
-例如，未确认的档位用于计算读数，另一条分支独立读取基准值。即使两个数都是 2，也只有读数及依赖它的主张带上档位条件。后续阶段改名使用这个读数，条件仍在。[依赖与交接测试](../../tests/execution/test_conditions.py)
+- `Bound` states and checkers combine the conditions on the keys actually passed in. If the internal dependencies cannot be distinguished, every return value carries the combined conditions. A key-value check depends only on the keys it compares. `External` also incorporates conditions from the context. `Invoke` passes conditions through its input and output mappings.
+- Choices made by `Guard` and `Loop` affect writes in the region they control, including old values retained because an update was skipped. Once the paths rejoin, the choice no longer affects new, independent computations. Each branch of a `Fork` computes separately. `Join` merges only actual writes. Equal values combine their conditions, while conflicting values still cause an error.
+- The plan locates gaps in evidence by component, revision, and claim. A gap that cannot be localized applies to the entire plan. A call to a joint implementation propagates conditions through `n:internalBinding` from `n:fromCoverage` to `n:toCoverage`. The executor treats member outputs it cannot distinguish as potentially affected.
 
-融合实现的 `Check` 用 `n:claim` 指明核验对象。若同一主张出现在多条映射里，检查可用 `n:coverage :mappingA, :mappingB` 明确列出实际覆盖的原映射。执行器按组件、修订图和主张集合对准本次调用的计划映射。没有显式指向时，只有唯一匹配的映射能得到该证据。`n:coverageResult` 逐项记录归属、条件和缺口；上次调用的检查不能替本次作证。
+For example, a computation uses an unconfirmed setting to produce a reading while another branch independently reads a reference value. Even if both values are 2, only the reading and claims that depend on it carry the condition on the setting. That condition remains when a later stage uses the reading under a different name. [Dependency and handoff tests](../../tests/execution/test_conditions.py)
 
-## 运行和恢复状态
+A `Check` in a joint implementation identifies the claim it tests with `n:claim`. When the same claim appears in several mappings, the check can list the original mappings it actually covers with `n:coverage :mappingA, :mappingB`. The executor matches them to the plan's mappings for this call by component, revision graph, and set of claims. Without an explicit reference, the evidence can be assigned only if exactly one mapping matches. `n:coverageResult` records the attribution, conditions, and gaps for each mapping. A check from an earlier call cannot serve as evidence for the current call.
 
-| 返回状态 | 含义和继续方式 |
+## Run and resume statuses
+
+| Returned status | Meaning and next steps |
 | --- | --- |
-| `waiting` | 流程正在等 `External` 答复，或有一个外部动作的实际结果尚未核实。普通交接使用 `resume.answer`。待观察动作附带 `reason: outcome_unknown` 和 `action_key`，用 `resume.observed_action` 提交该动作的已观察结果。 |
-| `limit` | 累计状态推进次数到达 `max_steps`，或动作预算、截止时间限制了下一次外部动作。步数不足时可提高 `max_steps` 并恢复；外部动作次数和截止时间在首次运行时固定。 |
-| `recheck_required` | 计划所依赖的发布修订已不可用。恢复依赖可用状态后，执行会重新核对，再继续尚未完成的工作。 |
-| `completed` | 流程到达终点且输出满足计划端口。`accepted` 还取决于检查、历史证据、目标要求的判定及活动。证据不足或条件未决时为 `null`，明确不满足验收要求时为 `false`。 |
-| `rejected` | 检查失败、结果未知、端口不符或必过检查没有执行。执行图保留失败证据或缺失检查记录。 |
+| `waiting` | The workflow awaits an `External` answer or verification of the actual outcome of an external action. Use `resume.answer` for an ordinary handoff. An action awaiting observation includes `reason: outcome_unknown` and `action_key`. Submit the observed outcome of that action through `resume.observed_action`. |
+| `limit` | The cumulative state transition count has reached `max_steps`, or the action budget or deadline prevents the next external action. If more steps are needed, increase `max_steps` and resume. The first run fixes the external action limit and deadline. |
+| `recheck_required` | A published revision on which the plan depends is unavailable. Once the dependency is available again, the executor checks it again before continuing the unfinished work. |
+| `completed` | The workflow has reached its end and the outputs meet the plan's port contracts. `accepted` also depends on checks, historical evidence, and the decisions and activities required by the goal. It is `null` if evidence is insufficient or conditions remain unresolved and `false` if the acceptance criteria are conclusively unmet. |
+| `rejected` | A check failed or produced an unknown result, a port contract was violated, or a mandatory check did not run. The execution graph retains evidence of the failure or a record of the missing check. |
 
-`max_steps` 是跨恢复累计的状态推进上限。`max_actions` 和绝对 `deadline` 约束外部动作与交接。动作启动前会先记录意图及稳定动作键。若外部动作可能已发生但回执尚未保存，只有不涉及真实实物、明确声明幂等且能接收动作键的入口才允许自动重试。`outcome_unknown` 用 `observed_action` 提交该动作键的实测输出，不能用交接答复替代。一次恢复只提交一种回执。[执行恢复测试](../../tests/execution/test_graph_workflow.py)
+`max_steps` caps the cumulative number of state transitions across all resumptions. `max_actions` and the absolute `deadline` constrain external actions and handoffs. Before starting an action, the executor records its intent and a stable action key. If an external action may have occurred before its receipt was saved, automatic retry is allowed only for an entry point that involves no real physical object, explicitly declares idempotence, and can accept the action key. For `outcome_unknown`, submit the observed output for that action key through `observed_action`. A handoff answer cannot substitute for the observation. Submit only one kind of receipt per resumption. [Execution recovery tests](../../tests/execution/test_graph_workflow.py)
 
-首次运行以计划固定的目标事实补齐输入。固定事实不可覆盖，可变参数须满足原端口约束。重报输入时也先补齐，再与该次执行的初值核对。目标要求的 `decisions`、`questions` 和 `activities` 随判断保存，重放不重做判定。若目标只要求判明命题，证伪也能完成判定；若指定预期结论，则还要符合预期。判定通过不能抵消必过检查失败。
+On the first run, the executor fills in inputs from the goal facts pinned by the plan. Fixed facts cannot be overridden. Variable parameters must satisfy the original port constraints. If inputs are resubmitted, the executor fills them in again before comparing them with the initial values for this execution. The judgment stores the `decisions`, `questions`, and `activities` required by the goal. Replay does not repeat the decisions. If a goal asks only for a verdict on a proposition, disproving it also settles the question. If it specifies an expected verdict, the outcome must match. A favorable decision cannot offset a failed mandatory check.
 
-具名活动的 `name` 与目标位置的 `derivedFromActivity` 对应。运行时根据 `stepPosition` 定位本次返回的 `Invoke`，再从交付的 `origin` 追溯到该调用范围内实际生成返回材料的事件。`derivations[].verified` 记录核对结果。第一次测量与旧值相同、两次使用同一段代码或先测量再取旧数据，都不能单独证明交付来自这次测量。来源只能说明数据经过哪些调用，具体计算是否正确仍需检查器核查。
+A named activity's `name` corresponds to `derivedFromActivity` on a goal position. At runtime, the executor uses `stepPosition` to locate the `Invoke` that returned in this execution. It then traces the deliverable's `origin` back to the event within that call that actually produced the returned material. `derivations[].verified` records the outcome.
 
-执行器按本次 `Invoke` 解释 `delegated`。调用声明 `pure` 或 `read`、`delegatedSource` 固定委托程序且实际输入带有该材料时，内部委托的 `Bound` 才能按相应效果执行。直接调用代理、缺少固定来源、存在更外层的外部效果时，外部动作预算仍然生效。
+The first measurement may match an old value. Two calls may use the same code. A workflow may even take a measurement and then retrieve old data. None of these facts alone establishes that the deliverable came from this measurement. Provenance shows which calls the data passed through. A checker must still verify the computation itself.
 
-## 从历史取回交付
+The executor interprets `delegated` in the context of the current `Invoke`. A delegated `Bound` inside the call can run with the corresponding effect only if the call declares `pure` or `read`, `delegatedSource` pins the delegated program, and the actual input includes that material. The external action budget still applies when the delegate is called directly, the pinned source is missing, or an enclosing call has an external effect.
 
-只要求账单，也可以取回生成账单前的读数。用 `discover(output=读数概念)` 查看 `history`，将选中项的 `concept`、`execution`、`key` 作为 `draft-goal.available` 的一项，可用 `name` 改名。`key` 是当次绑定的键，不一定等于概念。内部调用的键由调用事件和局部端口生成，不猜测子流程中的变量名。
+## Retrieving deliverables from earlier executions
 
-调用事件的 `n:returnedBy` 指向返回事件，`n:returnedOutput` 记录真正写出的声明端口、材料摘要、来源和条件。检查必须在这次调用中针对同一材料及其来源通过。同值改写也需要重新检查。公开投影还要有实际执行的连接，并沿 `n:projectFrom` 回到受检原件。`source_event` 标识生产调用，所以同次调用的两个投影可以同源，而相同组件的两次调用仍然不同。未终结的执行、临时键、没有返回的调用和未经核查的返回值都不供发现。执行已终结但总目标未达标时，独立返回且有完整证据的分项仍可使用。通过 `previous_execution` 交接整个阶段仍要求该阶段成功或有明确条件。
+Even if you requested only a bill, you can retrieve the readings that went into it. Call `discover(output=reading_concept)` and look in `history`. Supply the selected entry's `concept`, `execution`, and `key` as one item in `draft-goal.available`. Use `name` to give it a different name. The `key` is the key bound in that execution and may differ from the concept. For an internal call, the executor generates the key from the invocation event and the local port. There is no need to guess variable names inside a subworkflow.
 
-核查计划用 `n:stageInput` 固定来源。运行时只读这些绑定，核对执行、计划摘要、端口和材料，不因后来的运行而改选。执行图的 `n:inherited` 保留原调用、检查、判断和条件；不会新增一次生产活动。没有新检查的纯交付计划，只有每个最终位置都继承了原样、无条件且有证据的结果，才可凭历史验收。普通输入即使值与已核查材料相同，也不能借用其证据。撤回原依赖会阻止新的复用，不抹去原执行记录。[交付与重放反例](../../tests/execution/test_historical_deliveries.py)
+On the invocation event, `n:returnedBy` points to the return event. `n:returnedOutput` records the declared ports the call actually wrote to, with the material digests, origins, and conditions. A check on the same material and its origin must have passed during that call. Even a rewrite with an identical value requires a fresh check. A public projection also requires a connection that actually ran and a path through `n:projectFrom` back to the checked original. `source_event` identifies the call that produced the output. Two projections from the same call can therefore share a source, while two calls to the same component remain distinct.
 
-### 分支自动复用
+Discovery excludes unfinished executions, temporary keys, calls that never returned, and unchecked return values. Once an execution has ended, independently returned items with complete evidence remain usable even if the overall goal was unmet. Handing off an entire stage through `previous_execution` still requires that stage to have succeeded or completed with explicit conditions.
 
-同一工程内可跨研究查找合格返回。`revises` 配合 `inherit: true` 时优先沿父目标查找。候选默认依赖一次调用实际接收的所有位置，并沿中间交付和连接追溯到原始事实。`dependencies` 按位置保存含契约、来源和值的事实摘要。纯计算可以忽略缺省来源中的目标 IRI 差异。显式来源需要一致，读取或外部操作依赖缺省来源时不能跨独立研究自动沿用。内部调用保守沿用外层整组依赖。缺少可核查事实、依赖开放参数或带未决条件的结果，不作自动供应。`n:stageInput` 和 `n:proofSource` 的 `n:usesGraph` 记录该项依赖的修订，撤回时据此核对实际受影响的项目。[跨研究与活动反例](../../tests/execution/test_research_history.py)
+The checked plan pins sources with `n:stageInput`. At runtime, the executor reads only these bindings and checks the execution, plan digest, ports, and materials. Later runs cannot change the selection. The execution graph's `n:inherited` preserves the original call, checks, judgment, and conditions without recording a new production activity. A delivery-only plan with no new checks can rely on historical evidence for acceptance only if every final position inherits an unchanged, unconditional result supported by evidence. An ordinary input cannot borrow the evidence for a checked material even when their values are identical. Withdrawing an original dependency prevents further reuse and leaves the original execution record intact. [Delivery and replay counterexamples](../../tests/execution/test_historical_deliveries.py)
 
-显式供应优先，旧的同键或同概念交付不再自动加入。输入端口 `n:preferGiven true` 采用缺省来源时，`default_for` 还记录缺省成立所需的供应空缺，并传给下游。例如后来显式给出结算价时，旧账单失效，产生默认价格的同一次运行仍可提供独立轨迹。同一位置取最近一代的唯一合格来源。并列时不代选。
+### Automatic reuse across branches
 
-执行和继承绑定都记录 `n:simulation`。取用时核对计划、执行和来源的标记。现实目标不能引用模拟实物或模拟读数，即使显式指定执行和键也一样。事实来源直接指向模拟执行或其中的事件时，同样核对原始标记。模拟目标可以引用有完整证据的模拟记录。缺失或不一致的执行标记不能提供现场观察依据。对普通文本来源，系统保留声明及其归属，不能据此证明发生了测量。[依赖与排除反例](../../tests/execution/test_historical_branches.py) · [历史筛选](../../src/noema/history.py)
+The search for eligible returns can span studies within the same project. With `revises` and `inherit: true`, the search gives priority to the chain of parent goals. By default, a candidate depends on every position the call actually received. The search traces those dependencies through intermediate deliverables and connections to the original facts. For each position, `dependencies` stores a digest of the fact's contract, source, and value.
 
-### 历史检索
+Pure computations can ignore differences in the goal IRI used as the default source. Explicit sources must match. If a read or external operation depends on a default source, its result cannot be reused automatically across independent studies. Internal calls conservatively inherit the entire set of dependencies of the enclosing call. Results are ineligible for automatic use if they lack verifiable facts, depend on open parameters, or carry unresolved conditions. On `n:stageInput` and `n:proofSource`, `n:usesGraph` records the revisions on which each item depends. These records identify the items actually affected by a withdrawal. [Cross-study reuse and activity counterexamples](../../tests/execution/test_research_history.py)
 
-终态检查点与历史检索信息一起提交。发现交付时按 `n:actualConcept` 和子类反查。改题时用每条交付的首个固定事实摘要 `n:historyAnchor` 缩小范围，再核对 `n:inputDependencies` 的每个位置。无输入的结果使用独立的空键。核对原判断时还会按 `n:proposition` 找到证书不同但命题相同的新证据。
+Explicit supplies take priority. Earlier deliverables with the same key or concept are no longer added automatically. When a port with `n:preferGiven true` takes an input from a default source, `default_for` also records which explicit supplies must be absent for the default to apply. This dependency propagates downstream. For example, explicitly supplying a settlement price later invalidates the earlier bill. The same run that produced the default price can still supply an independent trajectory. For each position, the search takes the unique eligible source from the nearest generation. It does not break ties.
 
-这些 RDF 索引项随执行图一同转移。`history.index_rows(store, execution)` 可以从检查点、调用和计划只读重算。`catalog.metrics()` 返回命中的候选执行数 `history_candidates` 和取回原交付的次数 `history_reviews`。同一执行在规划、运行等环节分别核查，会产生多次读取。
+Both executions and inherited bindings record `n:simulation`. At the point of use, the executor checks the flags on the plan, execution, and source. A real-world goal cannot reference simulated physical objects or simulated readings, even by explicit execution and key. When a fact's source points directly to a simulated execution or an event in it, the same check applies to the original flag. A simulation goal can reference simulation records with complete evidence. Missing or inconsistent execution flags cannot support a claim of an observation in the field. For plain-text sources, the system preserves the statement and its attribution. That alone cannot establish that a measurement took place. [Dependency and exclusion counterexamples](../../tests/execution/test_historical_branches.py) · [History filtering](../../src/noema/history.py)
 
-检索命中后还要核查原始返回、调用来源、检查事件、材料摘要、固定事实、适用假设、规则版本和撤回状态。输入合约及实值在使用时重新校验。执行的 `n:revision` 固定计划和程序图，`n:rulesDigest` 与资格审查使用同一组验证规则，规则变化后原执行不能继续提供当前认可的证明。
+### Searching execution history
 
-## 实物状态与占用
+The executor commits the terminal checkpoint and the information needed for historical lookup together. Discovery looks up deliverables by `n:actualConcept` and subclasses. For a revised question, the search narrows the candidates using `n:historyAnchor`, the digest of the first fixed fact for each deliverable, then checks every position in `n:inputDependencies`. Results without inputs use a separate empty key. When rechecking an earlier judgment, the search also looks up `n:proposition` to find new evidence for the same proposition even if the certificate differs.
 
-一张 100 mm 宽的纸修到 98 mm，还是同一张纸，但原来的 100 mm 状态不能再用。对象用 `n:subjectInstance` 或 `n:subjectResource` 标识，状态用 `n:resourceState` 标识。状态 IRI 标记一次具体状态；尺寸和单位另由端口约束及实际检查核实。例如：
+These RDF index entries travel with the execution graph. `history.index_rows(store, execution)` can recompute them from checkpoints, calls, and the plan without writing to the store. `catalog.metrics()` reports the number of candidate executions matched in `history_candidates` and the number of times the original deliverables were retrieved in `history_reviews`. Checking the same execution separately during planning, execution, and other phases results in multiple reads.
+
+After a match, the system still checks the original return, the provenance of the call, check events, material digests, fixed facts, applicable assumptions, rule versions, and withdrawal status. It revalidates input contracts and concrete values at the point of use. The execution's `n:revision` pins the plan and program graphs. Its `n:rulesDigest` covers the same verification rules used for qualification. Once those rules change, the earlier execution can no longer supply proofs accepted under the current rules.
+
+## Physical resource states and reservations
+
+A sheet of paper trimmed from 100 mm to 98 mm wide is still the same sheet, but its original 100 mm state is no longer available. Use `n:subjectInstance` or `n:subjectResource` to identify the object and `n:resourceState` to identify the state. A state IRI denotes a particular state. Port constraints and actual checks verify dimensions and units separately.
 
 ```turtle
 :stock n:concept :Sheet ; n:portName "stock" ; n:subjectInstance :P17 ;
@@ -117,16 +125,18 @@
     n:resourceState :trimmed ; n:unitCode "mm" ; n:min 98 ; n:max 98 ] .
 ```
 
-`n:resource` 描述这次使用。查看记录用 `information`，不占用纸；测量用 `exclusive`，调用结束后原样归还；`consumable` 结束旧状态，可以有新状态，也可以没有后继。独占时若声明了同一对象的新状态，旧状态也随之结束。接收端没指定用途时沿用来源声明；只声明状态时默认独占。只写独占或消耗而省略状态时，使用该对象唯一的初始状态。跨工程指认同一实物要使用同一对象 IRI。
+`n:resource` describes the use on this occasion. Reading a record uses `information` and leaves the sheet available. Measuring it uses `exclusive` and returns the sheet unchanged when the call ends. A `consumable` use ends the old state, with or without a successor. An exclusive use also ends the old state if it declares a new state for the same object. When the receiving port omits the use, it inherits the source declaration. A state declared on its own defaults to exclusive use. Declaring exclusive or consumable use without a state selects the object's unique initial state. Use the same object IRI to identify the same physical object across projects.
 
-核查计划不会占用实物。进入 `Invoke` 时重新核对并占用，直到调用结束；即使仅交付已有实物，交付前也要再核对。实际执行在同一工作区各工程的执行图中查找占用和已结束状态。`n:resourceUse` 连接调用事件，`n:reservation` 记录对象和计划状态；`n:consumedState`、`n:establishedState` 和 `n:releasedBy` 随检查点提交。冲突会报告 `resource_occupied`、`resource_consumed` 或 `resource_state_conflict`。
+Checking a plan does not reserve physical objects. On entry to `Invoke`, the executor checks the object again and reserves it until the call ends. Even a plan that only delivers an existing object must recheck it before delivery. During actual execution, the executor searches the execution graphs of all projects in the same workspace for reservations and states that have ended. `n:resourceUse` links to the invocation event, and `n:reservation` records the object and the planned state. The executor commits `n:consumedState`, `n:establishedState`, and `n:releasedBy` with the checkpoint. Conflicts yield `resource_occupied`, `resource_consumed`, or `resource_state_conflict`.
 
-若实测为 97 mm，检查失败后不会恢复 100 mm，也不会把目标 98 mm 当成实测结果。若动作回执丢失，保留占用，必须在原执行上用原动作键补交观察结果。换目标、工程或执行号不能绕过占用。目标声明 `n:simulation true` 时，各次执行的模拟状态彼此独立，不改变真实记录；模拟应选择模拟实现，该标记不会把设备驱动变成模拟器。内核只核对已记录的变化。[实物状态实现](../../src/noema/resources.py) · [P17 反例](../../tests/execution/test_resource_states.py)
+If the measured width is 97 mm, a failed check neither restores the 100 mm state nor records the 98 mm target as the measured result. If the action receipt is lost, the reservation remains in force. Submit the observed result on the original execution using the original action key. Changing the goal, project, or execution ID cannot bypass the reservation.
 
-## 原生 Python 与 CWL
+When a goal declares `n:simulation true`, each execution has independent simulated states and leaves the real records unchanged. Choose an implementation that simulates the device. The flag cannot turn a device driver into a simulator. The kernel can check only recorded changes. [Physical resource states](../../src/noema/resources.py) · [P17 counterexamples](../../tests/execution/test_resource_states.py)
 
-原生实现可以调用子组件。一个 `Bound` 状态也可以固定 CWL 1.2 工作流与资源文件，由本机 `cwltool` 执行。Noema 记录引擎版本、文件摘要、输入输出、动作回执和执行结果。[CWL 适配器](../../src/noema/cwl.py)
+## Native Python and CWL
 
-Python `Bound` 和源代码检查器都可以声明包模块与相对路径资源。执行器先校验源和资源的内容摘要，再在临时树中还原相对目录，让实现以包内路径读取固定材料。入口保留 __entry__.py，模块保留对应的 .py 路径。资源名须为相对文件路径，归一化后各文件路径必须互不覆盖。输入或参数中的单字段对象 {"@id":"urn:noema:blob:sha256:…"} 按层递归解析为字节，使用事件记录对应摘要。CWL 资源按 CWL 文件或目录对象的固定规则处理。
+Native implementations can call subcomponents. A `Bound` state can also pin a CWL 1.2 workflow and its resource files for execution by the local `cwltool`. Noema records the engine version, file digests, inputs and outputs, action receipts, and execution results. [CWL adapter](../../src/noema/cwl.py)
 
-CWL 负责一项实现内部的工作流。Noema 负责外层已核查路线、阶段、动作预算、状态恢复和验收。恢复同一阶段使用原执行 IRI。新阶段通过 `previous_execution` 引用前一执行，可继续使用已接受的结果或已完成的条件探索结果。只继承计划绑定的交付物，按原键读取实际值和条件，核对概念、端口及修订，不允许调用方覆盖。未完成、被拒绝或既无肯定判断又无条件依据的执行不能提供交付物。[阶段测试](../../tests/planning/test_route_stages.py)
+Python `Bound` states and source code checkers can declare package modules and resources with relative paths. The executor verifies the content digests of the source and resources before reconstructing the relative directory layout in a temporary tree. The implementation can then read pinned materials using paths within the package. The entry point keeps the name `__entry__.py`, and modules keep their respective `.py` paths. Resource names must be relative file paths. After normalization, no file path may overlap another. The executor recursively resolves single-field objects of the form `{"@id":"urn:noema:blob:sha256:…"}` in inputs or parameters to bytes. Usage events record the corresponding digests. CWL resources follow the pinning rules for CWL file or directory objects.
+
+CWL manages the workflow inside one implementation. Noema manages the checked outer route, stages, action budget, state recovery, and acceptance. To resume the same stage, use the original execution IRI. A new stage references the preceding execution through `previous_execution` and can continue from accepted results or completed exploratory results with conditions. It inherits only the deliverables bound by the plan. The executor reads their actual values and conditions under the original keys, checks the concepts, ports, and revisions, and prevents the caller from overriding them. An execution cannot supply deliverables if it is unfinished, was rejected, or has neither an affirmative judgment nor grounds for conditional use. [Stage tests](../../tests/planning/test_route_stages.py)

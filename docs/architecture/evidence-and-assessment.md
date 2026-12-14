@@ -1,31 +1,39 @@
-# 一次执行究竟证明了什么
+# What does an execution prove?
 
-先看 `claim_results` 中的具体主张，再看目标的 `accepted`。例如，AI 建议把设置调到 2，独立的实验记录也写着 2。这能支持“设置与记录相符”，并不能证明“仪器已经校准”。原答复仍来自 AI，后续使用原值时仍能看见这个来源。
+Read the individual claims in `claim_results` before looking at `accepted` for the goal. Suppose an AI suggests setting an instrument to 2 and an independent lab log also records 2. This supports the claim that the setting agrees with the log. It does not establish that the instrument has been calibrated. The AI remains the source of the original answer, and that attribution stays visible whenever the original value is used again.
 
-从 `inspect` 导出的执行图可以沿以下关系查清一次判断的前提、执行步骤和检查结果。
+In the execution graph exported by `inspect`, follow these relations to trace a judgment back to its premises, execution steps, and check results.
 
-| 从哪里开始 | 沿哪条关系找 | 会看到什么 |
+| Start at | Follow | What to look for |
 | --- | --- | --- |
-| 本次 `WorkflowRun` | `n:executesPlan`、`n:usesGraph` | 计划及固定的依赖图。 |
-| 本次执行 | `n:event` → `n:state` | 这一步执行哪个状态，事件的序号和动作键。 |
-| 动作事件 | `prov:used`、`prov:generated` | 它使用的输入或源文件，以及生成的制品。通过 `n:artifactBinding` 的 `portName` 与 `artifact` 可追到具名端口及字节摘要。 |
-| 执行 | `n:judgment` → `n:evidence` | 判断引用的 `CheckEvidence`。其中有检查状态、`outcome`，也可能有主张、检查器和参考来源。 |
-| 总判断 | `n:claimJudgment` → `n:claimInstance` | 本次调用、组件与实现的图修订、覆盖映射、适用范围、实际键、制品摘要及 `n:origin`。 |
-| 逐项判断 | `n:proof` → `n:evidence`、`n:premise` | 每条证明所用的检查事件和前提实例。判断直接引用的 `n:evidence` 是本次结论选用的证据。 |
-| 判断 | `n:accepted`、`n:missingCheck`、`n:unverified` | 实际是否通过、哪一项必须做却没有通过记录、哪些主张或语义依据仍未核实。 |
-| 输出绑定、检查证据和判断 | `n:condition` | 哪些结果依赖尚未证实的前提。 |
+| The current `WorkflowRun` | `n:executesPlan`, `n:usesGraph` | The plan and its pinned dependency graphs. |
+| The current execution | `n:event` → `n:state` | The state executed at this step, the event sequence number, and the action key. |
+| An action event | `prov:used`, `prov:generated` | The inputs or source files the action used and the artifacts it generated. Follow `portName` and `artifact` on `n:artifactBinding` to the named port and the digest of the bytes. |
+| The execution | `n:judgment` → `n:evidence` | The `CheckEvidence` cited by the judgment. It identifies the check state and `outcome` and may also identify a claim, checker, and reference source. |
+| The overall judgment | `n:claimJudgment` → `n:claimInstance` | The invocation, graph revisions of the component and implementation, coverage mapping, scope of applicability, actual keys, artifact digests, and `n:origin`. |
+| An individual claim judgment | `n:proof` → `n:evidence`, `n:premise` | The check events and premise instances used in each proof. The judgment's direct `n:evidence` references identify the evidence selected for this conclusion. |
+| A judgment | `n:accepted`, `n:missingCheck`, `n:unverified` | Whether the result passed, which mandatory check has no record of passing, and which claims or semantic premises still need verification. |
+| Output bindings, check evidence, and judgments | `n:condition` | Which results depend on premises that have yet to be established. |
 
-交接答复可以提出创造性方案，也可以指出无法完成。`basis` 记录答者依据；AI 的答复以请求 IRI 标记为待核实。条件按实际数据和控制依赖传播。可按 `output_conditions` 与 `claim_conditions` 分别查看受影响的结果和主张。带条件完成的结果可供下一阶段探索，检查通过本身不会使其变成无条件的证据。
+A handoff answer can propose a new solution or state that the respondent cannot complete the task. `basis` records the respondent's grounds for the answer. An AI answer carries the request IRI to mark it as awaiting verification. Conditions propagate along the actual data and control dependencies. Consult `output_conditions` for the affected results and `claim_conditions` for the affected claims. A result completed with conditions can support exploration in the next stage. Passing a check alone does not turn it into unconditional evidence.
 
-`Check` 可以核对键值，或调用检查器。检查器返回 `True`、`False`、`None` 分别落为 `pass`、`fail`、`unknown`。`fail` 和 `unknown` 使本次运行终止为 `rejected`。必过检查即使因分支没有执行，也会影响最终判断。缺少资格证据或语义依据的计划可以执行探索，但判断会保留 `unverified`，不会生成肯定的 `accepted`。无检查且无未核实缺口的流程可以到达终点，协议返回 `accepted: null`。独立调用的子组件也要在该次调用中满足自身检查。流程完成状态、当前产物的检查结果和另一实验的适用结论，各有对应依据。[执行与判断](../../src/noema/workflow.py) · [跳检和重放测试](../../tests/execution/test_graph_workflow.py)
+A `Check` can compare values by key or call a checker. Checker return values `True`, `False`, and `None` map to `pass`, `fail`, and `unknown`, respectively. Both `fail` and `unknown` end the run as `rejected`. A mandatory check affects the final judgment even if a branch skips it. A plan that lacks qualification evidence or a semantic basis can run for exploration, but the judgment retains `unverified` and cannot return an affirmative `accepted`. A workflow with no checks and no unverified gaps can reach its end with `accepted: null` in the protocol response. A subcomponent called separately must satisfy its own checks during that invocation. Workflow completion, the checks on the current artifact, and an applicable conclusion from another experiment each have their own evidentiary basis. [Execution and judgment](../../src/noema/workflow.py) · [Tests for skipped checks and replay](../../tests/execution/test_graph_workflow.py)
 
-## 逐项判断与验收
+## Claim judgments and acceptance
 
-目标或手写计划可用 `n:acceptance` 指向一条或多条具名主张。每个要求的当前实例都要通过；缺失的实例记 `unknown`。只与其他主张有关的条件不阻止这些要求通过。执行错误、跳过必过检查、缺少计划要求的证据等仍会影响总判断。不写 `acceptance` 时，按实际检查、未核实项及交付条件汇总，不把组件的文字承诺自动算成检查。
+A goal or a handwritten plan can use `n:acceptance` to reference one or more named claims. Each required current instance must pass. A missing instance counts as `unknown`. Conditions that affect only other claims do not prevent these requirements from passing. Execution errors, skipped mandatory checks, and missing evidence required by the plan still affect the overall judgment. Without `acceptance`, the overall judgment combines the checks actually performed, unverified items, and conditions on the deliverables. A component's written promise does not automatically count as a check.
 
-一项 `claim_results` 包含 `claim`、`judgment`、`verdict`、`conditions`、`evidence` 和 `proofs`。实际检查还给出 `invocation` 及 `bindings`；同名主张可有多个实例，不宜按主张名覆盖保存。`pass` 表示有无条件的支持；`conditional` 表示仍有前提；`unknown` 表示没有足够依据；`fail` 表示有反例；同一实例既有支持又有反例时为 `conflict`，两边的证据都保留。返回前替换了受测值，即使内容一样，新来源仍需新证明；旧实例沿 `n:supersededBy` 指向新实例。
+Each entry in `claim_results` contains `claim`, `judgment`, `verdict`, `conditions`, `evidence`, and `proofs`. Checks that actually ran also report `invocation` and `bindings`. Several instances can share a claim name, so storing results by name alone can overwrite them.
 
-例如，以下片段中 `sample` 是要核对的值，`reference` 由另一步 `Data` 从固定材料读出。`n:checker` 可在主张上给出默认检查器，或在某个 `Check` 上指定这次核对使用的检查器。
+- `pass` means there is unconditional support.
+- `conditional` means the conclusion still depends on premises.
+- `unknown` means the available evidence is insufficient.
+- `fail` means there is a counterexample.
+- `conflict` means the same instance has both support and a counterexample. The judgment retains the evidence on both sides.
+
+If the tested value is replaced before the call returns, the new source needs a new proof even when the content is identical. The old instance points to the new one through `n:supersededBy`.
+
+In the following fragment, `sample` is the value under test. A separate `Data` step reads `reference` from a pinned material. Use `n:checker` on the claim to supply a default checker or on a particular `Check` to select the checker for that comparison.
 
 ```turtle
 :goal n:acceptance :matchesLog .
@@ -35,53 +43,63 @@
             [ n:portName "reference" ; n:dataKey "labLog" ] .
 ```
 
-普通检查没有指定受测端口时，以全部实际输入为对象。独立核对必须指定受测端口；仅写 `independent` 不足以解除条件。还需要实际传入另一份固定参考，来源不得与受测值重合，核对代码不得复用受测计算。通过后可增加一条不依赖原猜测的证明，仍保留控制路径、参考和其他输入的条件。原答复、数据绑定、原始检查和其他主张不改写。内核检查可追踪的来源关系，检查器是否真正检验了科学陈述仍需审查其代码与材料。
+An ordinary check that names no port under test covers all its actual inputs. An independent check must name the port under test. Declaring `independent` alone cannot discharge a condition. The check must actually receive a separate pinned reference whose provenance does not overlap that of the tested value. The checking code must not reuse the computation under test.
 
-主张或检查可用 `n:premise` 声明前提主张。前提必须在同一调用、映射、范围和实际绑定上有依据；它的条件和证据会随证明传递。推导从已取得的证据开始，互相引用本身不能证明任何一项。带条件结果经投影、换算或 `stageInput` 改名后仍保留其条件；`fromExecution` 与 `fromKey` 成对指定各自的历史来源。[逐项证明](../../src/noema/claim_proofs.py) · [反例测试](../../tests/evidence/test_claim_proofs.py)
+A successful independent check can add a proof that no longer relies on the original guess. Conditions on the control path, the reference, and other inputs remain. The original answer, data bindings, initial check, and other claims stay unchanged. The kernel checks the provenance links it can trace. Establishing whether a checker actually tests the scientific claim still requires review of its code and materials.
 
-## 命题及其依据
+A claim or check can declare prerequisite claims with `n:premise`. Each premise needs support for the same invocation, mapping, scope, and actual bindings. Its conditions and evidence travel with the proof. Derivation starts from evidence already obtained. A cycle of references alone cannot establish any of the claims. Conditional results retain their conditions after projection, conversion, or renaming through `stageInput`. Each pair of `fromExecution` and `fromKey` identifies a historical source. [Proofs for individual claims](../../src/noema/claim_proofs.py) · [Counterexample tests](../../tests/evidence/test_claim_proofs.py)
 
-组件的 `assertions[].arguments` 将每个具名实参映射到局部端口。使用 `"candidate"` 时取整个值，使用 `{"port":"candidate","pointer":"/point"}` 时只取候选点。`decisions[].identity` 包括关系、范围、各实参的语义契约和所取值的摘要。对象身份随端口契约保留。`proposition` 由该结构的摘要确定。方法修订、证明材料和实际事件分别保存在 `evidence`。同一点补入另一个解作为反例时，`materials` 可以改变，最优性命题的身份保持不变。旧证明能否继续使用，要另核对完整输入依赖。
+## Propositions and their evidence
 
-断言可用 `premises` 指定一组需要共同满足的前提，每项有 `relation`、`scope`、映射到本方法局部输入名的 `arguments`，以及可选的 `expect`。缺省要求 `pass`，可指定 `fail`。前提的实际命题、判断方向和检查来源见 `evidence[].requirements`。条件会传给依赖它的证明。前提缺证或方向不符时，其他独立证明仍可成立。相反的无条件证据会产生冲突。计划固定的证据未完成核查时，不能只凭其中一条无条件背书。为证明结论追加的判断随 `premises` 单列，目标验收只对原本提出的问题逐项核对。
+A component's `assertions[].arguments` maps each named argument to a local port. The form `"candidate"` selects the entire value, while `{"port":"candidate","pointer":"/point"}` selects only the candidate point. `decisions[].identity` includes the relation, scope, semantic contract of each argument, and digest of each selected value. The port contract preserves object identity. The digest of this structure determines `proposition`. The method revision, proof materials, and actual events are recorded separately in `evidence`. When another solution is submitted as a counterexample for the same point, `materials` can change while the identity of the optimality proposition stays the same. Reusing an earlier proof requires a separate check of its full input dependencies.
 
-`inspect` 指定执行图并传 `current: true`，会在 `recheck.then` 中保留当时的验收、判定与问题，在 `recheck.now` 中按原题采用的方法重核现有交付及证明。指定工作回执时，按其中的执行分别复核。`now.changes` 按命题列出当时与当前的判断、失效依据、新证明和反例。撤回一个方法可以使冲突消失，也可能让结论失去全部依据。这项读取不重新调用组件，不修改旧执行。
+An assertion can use `premises` to specify prerequisites that must all hold together. Each has a `relation`, a `scope`, `arguments` mapped to local input names of the method, and an optional `expect`. The required verdict defaults to `pass` and can be set to `fail`. See `evidence[].requirements` for the actual proposition, required verdict, and source of the check for each premise. Conditions propagate to the proof that relies on them. If a premise lacks evidence or has the wrong verdict, other independent proofs can still hold. Opposing unconditional evidence creates a conflict. While verification of the evidence pinned by the plan is incomplete, no single piece of that evidence suffices for unconditional support. Additional decisions needed to establish a conclusion appear separately under `premises`. Goal acceptance checks only the questions originally asked, one by one.
 
-同一候选点收到新证书时，检查器可以使用整份证书。复核按原声明的指针和实参契约核实候选点，再比对其余依赖、来源和科学假设。每条证明的 `materials` 都指向该次检查实际使用的材料。新证书中的其他字段不会改写原计算结果。输入结构在实际使用时校验，命题身份只包含对应的语义属性和实参摘要。[命题与撤回反例](../../tests/evidence/test_proposition_support.py)
+Call `inspect` with the execution graph and `current: true`. `recheck.then` preserves the acceptance result, decisions, and questions as they stood at the time. `recheck.now` checks the existing deliverables and proofs again using the methods adopted for the original question. If you specify a work receipt, each execution in it is rechecked separately. For each proposition, `now.changes` lists the original and current judgments, grounds that have lost validity, new proofs, and counterexamples. Withdrawing a method can resolve a conflict or leave a conclusion with no support at all. This read operation neither calls components again nor modifies the earlier execution.
 
-### 求证较小的条件
+When a new certificate arrives for the same candidate point, the checker can use the entire certificate. Rechecking verifies the point using the originally declared pointer and argument contracts, then compares the remaining dependencies, sources, and scientific assumptions. Each proof's `materials` references the materials actually used in that check. Other fields in the new certificate cannot overwrite the original computation result. The system validates input structure at the point of use. Only the relevant semantic properties and argument digests enter the identity of the proposition for those inputs. [Proposition and withdrawal counterexamples](../../tests/evidence/test_proposition_support.py)
 
-专业方法可以在 `unknown` 的 `questions` 中给出一个足以判断原命题的条件。`condition` 与判定要求同形，`given` 给出其中已确定的参数。`branches` 只列检查器验证过的推导方向，每一项都要给出 `verdict` 和 `basis`。只核实其中一个方向时，另一个方向仍然未知。`concept` 保留直接取得实值的途径。
+### Resolving a narrower condition
 
-两日配水样例中，次日单价在 2 到 5 之间。价格为 2 的更优方案已经反驳了全称命题。实际价格下是否最优还可以单独求证。换水证书和独立检查表明，只需知道单价是否至少为 3。等于 3 时允许并列。若已按回执执行首日外购，首日选择已经固定，样例中的临界价变为 1。需要精确费用时，仍须取得足以确定账目的信息。
+When a specialist method returns `unknown`, it can include in `questions` a condition sufficient to decide the original proposition. `condition` has the same structure as a decision requirement. `given` supplies the arguments already known. `branches` lists only the directions of inference the checker has verified. Each branch must specify a `verdict` and a `basis`. If only one direction has been verified, the other remains unknown. `concept` preserves the option of obtaining the concrete value directly.
 
-条件回答必须对应同一关系、范围、具名实参和已固定的值。已核查的专业回答保留原检查事件。外部回答保留问题、来源、答者、角色、依据和条件。AI 建议自动带上问题标识作为待核实条件。派生证明在 `evidence[].condition_answer` 保存所用回答和分支依据，原始证明继续保留。相反的无条件证明产生 `conflict`。[条件测试](../../tests/evidence/test_decision_conditions.py)
+In the two-day water allocation example, the second day's unit price lies between 2 and 5. A better allocation at a price of 2 has already refuted the universal claim. Whether the allocation is optimal at the actual price is a separate question. The water exchange certificate and an independent check show that it suffices to know whether the unit price is at least 3. A tie at 3 is allowed. If the first day's external purchase has already taken place as recorded in the receipt, that day's choice is fixed and the threshold price in this example drops to 1. An exact cost still requires enough information to determine the bill.
 
-## 如何追查融合实现的证据
+An answer to a condition must match the same relation, scope, named arguments, and pinned values. A verified answer from a specialist method retains the original check event. An external answer preserves the question, source, respondent, role, basis, and conditions. An AI suggestion automatically carries the question identifier as a condition awaiting verification. A derived proof stores the answer used and the grounds for the branch in `evidence[].condition_answer`. The original proof remains available. Opposing unconditional proofs yield `conflict`. [Condition tests](../../tests/evidence/test_decision_conditions.py)
 
-`n:internalBinding` 描述实现内部的信息传递。执行图中的 `n:coverageResult` 区分每项映射的检查、条件和缺口。同名主张出现在不同成员中时，按映射核对责任；共同检查要明确覆盖哪些映射。
+## Tracing evidence for a joint implementation
 
-先在计划中找到被选中的融合实现及其 `n:coverage` 映射，再在执行图定位实际进入该 `Invoke` 的事件。计划中的每个映射节点用 `n:component`、`n:componentGraph` 和 `n:claim` 指明承担的主张。实际调用事件用 `n:coverage` 引用计划中的映射。沿最终判断的 `n:evidence` 找到检查证据，再看其 `n:claim`、`n:coverage` 和 `n:outcome`，可核对哪次检查对哪项承诺给出了什么结果。返回融合调用时，未获本次成功检查支持的映射主张记入 `unverified`。比如一次导入同时交付质量值和时间戳，核对了质量值的证据只支持对应主张；时间戳和两者配对正确仍需要各自适用的检查。分支里跳过的子步骤不能凭组件组成关系算作已经执行。[覆盖映射写法](knowledge-and-reuse.md) · [执行与恢复](execution-and-recovery.md)
+`n:internalBinding` describes how information moves inside an implementation. In the execution graph, `n:coverageResult` distinguishes the checks, conditions, and gaps for each mapping. When different members have claims with the same name, check the obligations by mapping. A shared check must identify the mappings it covers.
 
-## 资格用例如何使用独立参考
+First find the selected joint implementation and its `n:coverage` mappings in the plan. Then locate the event in the execution graph that actually entered that `Invoke`. Each mapping node in the plan identifies the claims it covers through `n:component`, `n:componentGraph`, and `n:claim`. The actual invocation event references the plan's mappings through `n:coverage`. Follow `n:evidence` from the final judgment to the check evidence. Its `n:claim`, `n:coverage`, and `n:outcome` show which check produced which result for each promise.
 
-`assess` 接受固定的 `QualificationCase`。工作区查找唯一的用例定义图、组件修订以及声明的资料与依赖，从本地取回输入、参考材料和检查器。检查涵盖用例声明的端口条件、对象、单位、输入边界及参考来源。符合接口后，用同一运行器执行组件和用例检查，保存评估图、判断和实际执行引用。[资格评估](../../src/noema/assessment.py) · [评估用例](../../tests/evidence/test_assessment.py)
+When the joint implementation returns, mapped claims without a successful supporting check in this invocation go into `unverified`. For example, if one import delivers both a mass value and a timestamp, evidence checking the mass supports only the corresponding claim. The timestamp and the correct pairing of the two still need their own applicable checks. A substep skipped in a branch cannot count as executed merely because it is part of the component. [Writing coverage mappings](knowledge-and-reuse.md) · [Execution and recovery](execution-and-recovery.md)
 
-用例的 `acceptance` 编入实际计划，核对返回值的步骤用 `n:assessesInvocation` 标明被测调用。`projectFrom` 输出由连接步骤从实际输出提取并核查端口契约。资格判断通过 `n:executionJudgment` 引用具体运行判断；回执中的 `execution_judgment` 可据此回查。多项合取失败不代表每项都被反驳，未取得依据的项不能复用。资格图用 `n:executionDigest` 固定执行图；复用时检查图摘要、具体证明及适用范围。存在相反的适用判断时，`entails` 返回 `conflict` 及双方 `judgments`，不选择其中一方冒充通过。
+## How qualification cases use independent references
 
-资格检查器可以固定 `n:module`、`n:resource`、Python distribution 与可执行文件。Noema 会把这些依赖传入评估工作流，并按声明的相对路径重建资源。资源字节仍由 SHA-256 固定，检查器的使用记录保留在执行图中。检查器通过自身 __file__ 所在目录读取包内文件。独立性检查将检查器的入口、模块及 .py 资源与可达计算步骤的入口、模块、资源和嵌套参数中的材料摘要交叉核对。发现重用检查器代码时返回 same_source。相同原始观测值可供两套算法分别使用，数据采集独立性由用例来源另行核查。
+`assess` takes a pinned `QualificationCase`. The workspace locates the unique graph defining the case, the component revision, and the declared materials and dependencies. It retrieves the inputs, reference materials, and checkers locally. The checks cover the port conditions, objects, units, input bounds, and reference sources declared by the case. Once the interface requirements are met, the same runner executes the component and the case checks. It saves the assessment graph, judgment, and a reference to the actual execution. [Qualification assessment](../../src/noema/assessment.py) · [Assessment cases](../../tests/evidence/test_assessment.py)
 
-用例可以期望成功，也可以期望在指定阶段以指定原因拒绝错误输入。读取报告时应把 `status`、`positive`、`stage`、`code` 和 `scope` 放在一起。负例按预期被拒绝时，该用例可标为 `passed`，其 `positive` 为假。独立参考与被测代码同源、输入与参考共享采集来源、测量依据不足等情况会影响证据资格。发布图上的历史检查也有自己的适用范围。[评估语义](../../src/noema/assessment.py)
+The planner compiles the case's `acceptance` requirements into the actual plan. Steps that check return values use `n:assessesInvocation` to identify the call under test. For a `projectFrom` output, a connection step extracts the value from the actual output and checks the port contract. The qualification judgment references the specific run judgment through `n:executionJudgment`. Use `execution_judgment` in the receipt to trace it back. Failure of a conjunction does not refute every constituent claim. Claims that lack support are ineligible for reuse.
 
-对实物准确度的主张，要追溯具体测量对象、单位、采集、仪器、校准及不确定度，并在同一坐标中比较输出。设差值绝对值为 d，参考绝对误差界为 u，允许偏差为 t。当 d + u ≤ t 时，整个误差区间位于容差内。当 d − u > t 时，整个区间位于容差外。区间与边界交叠时，结论为未知。[测量判据](../../src/noema/verifiers/measurement.py) · [测量证据测试](../../tests/evidence/test_measurement_evidence.py)
+The qualification graph pins the execution graph with `n:executionDigest`. Reuse requires checking the graph digest, the specific proofs, and the scope of applicability. When applicable judgments disagree, `entails` returns `conflict` and the `judgments` on both sides. It cannot select one side and report a pass.
 
-目标可以用 `n:requiresEvidence` 声明复用证据的前提，包括组件修订、实现、主张、证据种类、评估维度和适用范围。规划器寻找覆盖该范围的实际判断，并把证据缺口和原因记录在证据判断中。有范围证书时，仿射区间按已验证边界使用。有限总体抽样保留抽样前提和原始结果，条件性结论需要目标显式接受。
+A qualification checker can pin `n:module`, `n:resource`, Python distributions, and executables. Noema passes these dependencies to the assessment workflow and reconstructs resources at their declared relative paths. SHA-256 still pins the resource bytes, and the execution graph retains the record of checker use. The checker reads packaged files relative to the directory containing its own `__file__`.
 
-## 将专业核查作为普通组件使用
+To check independence, Noema compares the material digests of the checker's entry point, modules, and `.py` resources against those of the entry points, modules, resources, and materials in nested parameters of all reachable computation steps. It returns `same_source` if it detects reuse of checker code. Two algorithms can each use the same raw observations. The case's provenance provides a separate check on the independence of data acquisition.
 
-资格用例固定被测组件图、实际实现图、样例、独立参考、检查方法、主张和范围。组件自带入口和独立实现都使用同一套端口、效果与必过检查。只声明为组件领域子类的组件也可以参加评估，其类型依据来自本次的语义范围。
+A case can expect success or expect invalid input to be rejected at a specific stage for a specific reason. Read `status`, `positive`, `stage`, `code`, and `scope` together. A negative case rejected as expected can be marked `passed` with `positive` set to false. Evidence eligibility depends on factors such as whether the independent reference and the code under test share a source, whether the input and the reference share an acquisition source, and whether there is sufficient measurement evidence. Historical checks on a published graph also have their own scope of applicability. [Assessment semantics](../../src/noema/assessment.py)
 
-空工程默认没有安装方法。`open-project` 传 `foundations: true` 会把[随核心分发的声明](../../src/noema/datasets/semantic/verifiers.json)、实现和[输出检查器](../../src/noema/verifiers/checks.py)登记到本工程，重复调用返回相同修订，无需共享库。登记只表示可用。以测量为例，`discover` 传 `relation: "urn:noema:check:measurement.within_tolerance"` 能找到方法、端口、修订图和 `assertions`。用 `draft-goal` 提交如下参数，发布目标，再走 `propose`、`check-plan`、`run`：
+For a claim of physical accuracy, trace the specific object measured, unit, acquisition, instrument, calibration, and uncertainty. Compare the outputs in the same coordinate system. Let d be the absolute difference, u the bound on the reference's absolute error, and t the allowed deviation. If d + u ≤ t, the entire error interval lies within tolerance. If d − u > t, the entire interval lies outside tolerance. In the remaining cases the interval overlaps the tolerance boundary and the conclusion is unknown. [Measurement criteria](../../src/noema/verifiers/measurement.py) · [Measurement evidence tests](../../tests/evidence/test_measurement_evidence.py)
+
+A goal can declare prerequisites for reusing evidence through `n:requiresEvidence`. These include the component revision, implementation, claim, kind of evidence, assessment dimension, and scope of applicability. The planner looks for actual judgments that cover that scope and records any gaps and their reasons in the evidence judgment. When a scope certificate is available, the verified bounds govern the use of affine intervals. Finite population sampling preserves the sampling assumptions and the original result. The goal must explicitly accept a conditional conclusion.
+
+## Using specialist verifiers as ordinary components
+
+A qualification case pins the component graph under test, the actual implementation graph, the example, the independent reference, the verification method, the claim, and the scope. A component's own entry point and a separate implementation use the same ports, effects, and mandatory checks. A component typed only as a member of a domain-specific subclass of the component class is also eligible for assessment. The current semantic scope supplies the basis for its type.
+
+An empty project has no methods installed by default. Pass `foundations: true` to `open-project` to register the [declarations shipped with the core](../../src/noema/datasets/semantic/verifiers.json), their implementations, and the [output checkers](../../src/noema/verifiers/checks.py) in the project. Repeating the call returns the same revisions and requires no shared library. Registration establishes availability only.
+
+For a measurement example, pass `relation: "urn:noema:check:measurement.within_tolerance"` to `discover` to find the method, ports, revision graph, and `assertions`. Supply the following arguments to `draft-goal`, publish the goal, then call `propose`, `check-plan`, and `run` in order.
 
 ```json
 {
@@ -101,11 +119,15 @@
 }
 ```
 
-这个问题只核查数值：`0.3 + 0.2 = 0.5`，恰好满足容差。它没有证明仪器经过校准。物理验证用例还要固定并核对上述测量来源。类似地，整数仿射方法检查单一直接表达式，在输入、输出端口和见证值均匹配时才扩展到闭区间；范围包含与交叠由同一方法判断。有限总体方法核对总体摘要、有序样本和逐个二值观测，精确计算超几何尾概率。达到阈值时仍有两项 `conditions`：观测前等概率不放回抽样；每个抽中单元恰有一个分类正确的结果且无遗漏。目标必须显式接受条件才能复用，原条件仍保留。
+This question checks only the numbers. The result `0.3 + 0.2 = 0.5` meets the tolerance exactly. It does not establish that the instrument was calibrated. A physical verification case must also pin and check the measurement provenance described above.
 
-### 新增工程方法
+Similarly, the integer affine method checks a single direct expression. It extends the conclusion to a closed interval only when the input port, output port, and witness value all match. The same method determines scope containment and overlap.
 
-无需修改核心清单。用 `blob` 固定实现和检查器，在 `draft-component` 的普通 `execution` 中给出入口和 `checker`，用 `assertions` 声明判断的位置。例如，增益核查的两个输入概念相同，必须区分激励和响应：
+The finite population method checks the population digest, the ordered sample, and each binary observation. It computes the hypergeometric tail probability exactly. Even when the result meets the threshold, two `conditions` remain. The sample must have been drawn with equal probability and without replacement before observation. Each sampled unit must have exactly one correctly classified outcome, with none missing. Reuse requires the goal to accept the conditions explicitly. The original conditions remain on record.
+
+### Adding a project method
+
+The core manifest needs no changes. Pin the implementation and checker with `blob`. Specify the entry point and `checker` in the ordinary `execution` declaration for `draft-component`, and use `assertions` to declare where to find the verdict. For example, the two inputs to a gain check have the same concept, so the declaration must distinguish the stimulus from the response.
 
 ```json
 {
@@ -117,14 +139,16 @@
 }
 ```
 
-`report.gain` 返回含 `verdict` 的对象，可以附 `conditions` 和 `questions`。发布知识图后，目标用 `adopt` 选择确切图修订，`decide.arguments` 指向本次输入位置。只问“是否满足”时，经过核查的 `fail` 也能回答问题；明确要求 `expect: "pass"` 时则不能验收。仅声明 `assertions`、未实际核查返回值或检查器本身失败，都不能证明输出。
+`report.gain` returns an object containing `verdict` and optionally `conditions` and `questions`. After publication of the knowledge graph, the goal uses `adopt` to select the exact graph revision. Its `decide.arguments` reference the input positions for this question. When the goal asks only whether a condition holds, a verified `fail` also answers the question. It cannot satisfy an explicit `expect: "pass"`. Merely declaring `assertions` cannot establish the output. The return value must actually be checked, and the checker itself must succeed.
 
-### 固定资格与复用
+### Pinned qualification cases and reuse
 
-额外核查一个固定资格主张时，在 `QualificationCase` 上用 `n:adopt` 和 `n:usesGraph` 指向同一方法修订，`n:verifier` 指向组件，`n:verifierVersion` 和 `n:verifierDigest` 分别固定版本与入口代码的 `sha256:` 摘要。基础方法的这些字段可从 `noema.verifiers.descriptor` 获取。需要证书时，用例给出 `n:certificate`，独立参考检查器必须同时确认范围及该证书。基础方法的资格输入从已核对的固定材料、坐标与实际输出构造。
+To add a check of a fixed qualification claim, point `n:adopt` and `n:usesGraph` on the `QualificationCase` to the same method revision. Point `n:verifier` to the component. Use `n:verifierVersion` to pin the version and `n:verifierDigest` to pin the `sha256:` digest of the entry point code. For the bundled methods, `noema.verifiers.descriptor` supplies these fields. When a certificate is required, the case provides `n:certificate` and the independent reference checker must confirm both the scope and the certificate. The qualification inputs for the bundled methods come from checked, pinned materials, coordinates, and actual outputs.
 
-工程方法在用例上另声明一项 `n:decide`（`rdf:JSON` 数组），关系与主张 `n:predicate` 一致，范围与方法断言一致。上例中 `arguments.x` 和 `arguments.y` 分别填写被测组件的输入与输出端口 IRI，绑定所有核查输入且至少测试一个实际输出。此处只支持已有固定范围，不授予扩大范围的能力。复用时，目标也须采用此工程方法修订。错版、未采用或撤回的核查不能支持该目标的正面或反面结论。
+For a project method, the case also declares one decision in `n:decide` (an `rdf:JSON` array). The relation must match the claim's `n:predicate`, and the scope must match the method's assertion. In the example above, set `arguments.x` and `arguments.y` to the IRIs of the input and output ports of the component under test, respectively. Bind all verification inputs and test at least one actual output. This mechanism supports only the existing fixed scope. It cannot extend that scope. To reuse the result, the goal must also adopt this revision of the project method. A check from the wrong revision, a method the goal has not adopted, or a withdrawn method cannot support either a positive or a negative conclusion for that goal.
 
-资格计划在独立参考检查之后执行普通 `Invoke`，经[同一断言求值](../../src/noema/inquiry.py)生成 `decisionRecord`。核查器自身错误使资格未知，不构成被测组件的反例。`assess` 回执中的 `verifier` 和 `decisions` 可追溯到采用图、实际事件、结果制品与检查证据。评估图同时固定版本、图摘要和执行摘要。`rulesDigest` 按 [assessment.py](../../src/noema/assessment.py) 中 `_RULE_FILES` 的顺序拼接各文件原始字节再做 SHA-256，离线审查直接读取此清单和 `_ORACLE` 字面量。[完整工程用例与反例](../../tests/evidence/test_verification_methods.py) · [范围与证书](../../tests/evidence/test_qualification_scope.py)
+After the independent reference check, the qualification plan runs an ordinary `Invoke`. The [same assertion evaluator](../../src/noema/inquiry.py) produces a `decisionRecord`. An error in the verifier itself leaves qualification unknown and provides no counterexample against the component under test. The `verifier` and `decisions` in the `assess` receipt trace back to the adopted graph, actual events, result artifacts, and check evidence. The assessment graph pins the version, graph digest, and execution digest together.
 
-计划能沿依赖查到采用的评估图、判断、验证器和来源。撤回被采用的评估图后，impact 能找出受影响的计划，开始新执行时需要复核。未被选用的备选材料留在提案记录中。已完成执行的回执保留当时观察到的事实。
+To compute `rulesDigest`, concatenate the raw bytes of the files in the order given by `_RULE_FILES` in [assessment.py](../../src/noema/assessment.py), then take the SHA-256 digest. The offline audit reads this list and the `_ORACLE` literal directly. [Complete project cases and counterexamples](../../tests/evidence/test_verification_methods.py) · [Scopes and certificates](../../tests/evidence/test_qualification_scope.py)
+
+Follow the plan's dependencies to find the adopted assessment graph, judgment, verifier, and sources. If an adopted assessment graph is withdrawn, `impact` identifies affected plans. They need to be rechecked before a new execution starts. Materials for alternatives that were not selected stay in the proposal record. Receipts for completed executions preserve the facts observed at the time.

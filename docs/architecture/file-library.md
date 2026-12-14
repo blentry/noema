@@ -1,73 +1,81 @@
-# 组件文件库 v2
+# Component file library v2
 
-`publish` 让当前工程能用一份修订。`admit` 才把这份修订、实际依赖和材料放进可复制、可用 Git 管理的共享库。两步得到相同的图 IRI 和图摘要。其他工程可以共用这个库，但不会自动拿到作者的目标、运行结果和判断。
+`publish` registers a revision for use in the current project. `admit` adds that revision, its actual dependencies and its materials to a shared library that you can copy or manage with Git. Both operations return the same graph IRI and graph digest. Other projects can use the library without importing the author's goals, execution results or judgments.
 
-## 选择目录
+## Choosing directories
 
-| 启动参数 | 工作区 | 组件文件库 |
+| Server arguments | Workspace | Component file library |
 | --- | --- | --- |
-| 均省略 | 标准数据目录下的 `noema/workspace` | 标准数据目录下的 `noema/library` |
-| 仅 `--workspace W` | `W` | `W/library` |
-| 仅 `--library L` | 默认工作区 | `L` |
+| Neither | `noema/workspace` under the data directory | `noema/library` under the data directory |
+| `--workspace W` only | `W` | `W/library` |
+| `--library L` only | Default workspace | `L` |
 | `--workspace W --library L` | `W` | `L` |
 
-标准数据目录取绝对路径 `$XDG_DATA_HOME`，未设置或为相对路径时取 `~/.local/share`。已有文件库可以直接用 `--library` 指向，也可以将标准库目录链接到它。目录选择在 MCP 服务启动时生效。调用工具时的 `project_root` 表示本次工程目录。
+The data directory is `$XDG_DATA_HOME` when it is an absolute path. If it is unset or relative, Noema uses `~/.local/share`. To use an existing library, pass its path to `--library` or symlink the default library directory to it. The MCP server selects these directories at startup. Each tool call identifies the current project directory through `project_root`.
 
-每次请求都读取工程目录的 `.noema/project.json`，第一次使用时原子创建 `id`（`urn:uuid:...`）。工程改名或移动时保留这个文件即可；新工程应有自己的 UUID。`open-project` 还会列出 `.noema/tasks/` 下的任务笔记。
+Every request reads `.noema/project.json` in the project directory. On first use, Noema creates the file atomically with an `id` of the form `urn:uuid:...`. Keep the file when moving or renaming the project. Give each new project its own UUID. `open-project` also lists the task notes in `.noema/tasks/`.
 
-工作区 `W/projects/<uuid>/` 保存本工程的 `dataset`、`objects`、材料文件名和可重建的 `catalog.sqlite3`，目录名是不带 `urn:uuid:` 的 UUID。工程共用 `W/workspace.lock`、修订处置日志和实物使用约束。一个工程用过的实物，换个工程不代表它回到了原状态。
+`W/projects/<uuid>/` holds the project's `dataset`, `objects`, material filenames and rebuildable `catalog.sqlite3`. The directory name is the UUID without the `urn:uuid:` prefix. Projects share `W/workspace.lock`, the revision disposition log and constraints on the use of physical resources. Changing projects cannot restore a physical item to its previous state.
 
-## 登记与收录
+## Registration and admission
 
-1. 用 `blob(file=绝对路径)` 登记材料，把返回的摘要写进声明。`publish(kind="knowledge", document=具名JSON-LD图)` 或用 `file` 代替 `document`。登记检查图、材料是否齐全及字节摘要，返回 `graph`、`digest`、`kind`。相同内容重复登记保持幂等；更改内容必须给出新的修订图 IRI。
-2. 用 `admit(graph=修订图IRI, preview=true)` 查看 `reuse_candidates`、`review` 和 `library_files`。比较范围是当前工程和库里可用的修订，排除待收录图自身。依赖的组件或独立实现要先分别收录；无组件、无实现的辅助声明可随依赖一起入库。目标、计划和运行记录不入库。
-3. 阅读比较结果后，用 `admit(graph=修订图IRI, review=预览摘要, decision=作者决定)` 收录。`decision` 只含下面五个非空字段，`author` 是绝对 IRI，`choice` 取 `create`、`revise`、`refine`、`compose`、`replace` 或 `complement`。
+1. Register each material with `blob(file=absolute_path)` and put the returned `ref`, including the digest, in the declaration. Call `publish(kind="knowledge", document=named_jsonld_graph)` or supply `file` in place of `document`. Registration checks the graph, the presence of all materials and their byte digests. It returns `graph`, `digest` and `kind`. Registering identical content again is idempotent. Changed content requires a new revision graph IRI.
+2. Call `admit(graph=revision_iri, preview=true)` to inspect `reuse_candidates`, `review` and `library_files`. The comparison covers available revisions in the project and library, excluding the graph under review. Admit any component or standalone implementation dependencies separately first. Supporting declarations that contain neither a component nor an implementation can accompany the revision. Goals, plans and execution records stay in the project.
+3. After reviewing the comparison, call `admit(graph=revision_iri, review=preview_digest, decision=author_decision)`. The `decision` object must contain exactly the five nonempty fields shown below. Use an absolute IRI for `author`. The allowed values for `choice` are `create`, `revise`, `refine`, `compose`, `replace` and `complement`.
 
 ```json
 {
   "author": "urn:author:bench",
   "choice": "complement",
-  "reason": "已有流程只适用固定安装，本次补充夹具安装",
-  "boundary": "室温、单探头、夹具固定",
-  "evidence_limits": "尚无高温条件的校准数据"
+  "reason": "The existing procedure covers permanent mounts only. This one covers probes held in a fixture.",
+  "boundary": "One probe held in a fixture at room temperature",
+  "evidence_limits": "No calibration data is available at high temperatures."
 }
 ```
 
-若比较结果已变，返回 `status="review_changed"` 和新预览，此时没有收录。已收录的修订重放原预览或原决定，修改决定或摘要会报错。正式回执含 `admission`，`library_files` 列出包含清单在内的相对路径。交付文件库时把清单与它引用的文件一起移交。
+If the comparison has changed, `admit` returns `status="review_changed"` and a fresh preview without writing to the library. Review the updated comparison before resubmitting. For a revision already in the library, the operation replays the original preview or admission. A different decision or review digest causes an error.
 
-## 清单格式
+The receipt contains the author decision record in `admission` and a list of relative paths in `library_files`, including the manifest path. When transferring the library, include the manifest and every file it references.
 
-库根目录的 `library.json` 列出当前提供的修订。只接受格式 2，空清单为：
+## Manifest format
+
+`library.json` at the library root lists the revisions currently available. Noema accepts only format 2. An empty manifest has the following form.
 
 ```json
 {"format":2,"revisions":[]}
 ```
 
-每项修订登记以下字段。路径以库根为基准，已发布文件位于 `components/` 下。
+Each revision entry has the following fields. Paths are relative to the library root. Published files live under `components/`.
 
-| 字段 | 含义 |
+| Field | Meaning |
 | --- | --- |
-| `graph`、`kind` | 唯一的修订图 IRI 和图的用途。声明引用的知识、模型或本体修订各有自己的条目。 |
-| `path` | 声明文件的相对路径，布局为 `components/<组件或图标识>/<修订标识>/declaration.jsonld`。目录名由内核根据 IRI 生成。 |
-| `digest`、`file_digest` | 前者是规范化 RDF 图的 SHA-256，后者是声明文件原始字节的 SHA-256。两者均带 `sha256:` 前缀。 |
-| `materials` | 每项记录材料的 `digest` 和相对 `path`。材料保存在修订目录的 `files/`，文件名前缀是内容的 SHA-256。无材料时此数组为空。 |
-| `admission` | 独立的作者收录记录，含 `review`、`reuse_candidates`、`decision`、`digest`。随附的辅助图可以没有此字段。 |
+| `graph`, `kind` | The unique revision graph IRI and the graph's purpose. Each referenced knowledge, model or ontology revision has its own entry. |
+| `path` | The declaration's relative path, `components/<component-or-graph-id>/<revision-id>/declaration.jsonld`. Noema derives the directory names from the IRIs. |
+| `digest`, `file_digest` | The SHA-256 of the canonical RDF graph and the SHA-256 of the declaration file's raw bytes, respectively. Both start with `sha256:`. |
+| `materials` | An array of entries with `digest` and relative `path`. Files live under `files/` in the revision directory. Each filename starts with the SHA-256 of its contents. The array is empty for a revision with no materials. |
+| `admission` | A separate record of the author's decision containing `review`, `reuse_candidates`, `decision` and `digest`. Accompanying support graphs may omit this field. |
 
-目录缺失或为空时可从空库开始，首次正式收录时写入清单。已有其他内容的目录必须有合法的 `library.json`。声明和材料先落盘，最后原子替换清单。
+A missing or empty directory starts as an empty library. The first admission writes the manifest. A directory that already contains other files must have a valid `library.json`. Noema writes declarations and materials to disk before replacing the manifest atomically.
 
-`review` 对 `{graph, digest, reuse_candidates}` 求摘要；`admission.digest` 对 `{graph, digest, review, reuse_candidates, decision}` 求摘要。两处输入的 `digest` 都是图摘要。对象按 `json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2)` 序列化，加一个换行符，取 UTF-8 字节的 SHA-256，结果加 `sha256:` 前缀。收录记录不写入声明图；仅参与比较的修订不会因此成为执行、撤回或离线移交的依赖。
+`review` hashes the object with keys `{graph, digest, reuse_candidates}`. `admission.digest` hashes the object with keys `{graph, digest, review, reuse_candidates, decision}`. In both inputs, `digest` is the graph digest. Serialize the object with `json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2)`, append one newline, compute the SHA-256 of the UTF-8 bytes and prefix the result with `sha256:`.
 
-## 核对与索引
+The admission record stays outside the declaration graph. Comparing a revision during review creates no dependency on it for execution, withdrawal or offline transfer.
 
-工程首次接入文件库或改用其他库目录时，逐项核对清单、收录记录、声明字节、RDF 图身份和摘要、材料清单、材料字节及依赖。新图还会检查版本身份和 SHACL 形状。通过核对后将 RDF 和清单快照标记写入工程。材料等到需要实际内容时再写入本工程的 `objects`。
+## Verification and indexing
 
-同进程以清单路径、设备、inode、大小、修改和状态变更的纳秒时间识别未变的清单。工程记录库根目录、清单 SHA-256 和各修订条目的摘要。清单变化后，重新验证新增和有变化的条目，检查剩余条目的依赖，标记移除的修订。换回原分支会重新核对恢复的条目。中途缺失完成标记时，下次接入将重新验证。
+When a project first connects to a library or switches library directories, Noema checks the manifest and every entry. It verifies admission records, declaration bytes, RDF graph identities and digests, material lists, material bytes and dependencies. It also checks the revision identity and SHACL shapes of new graphs. After verification it stores the RDF and a manifest snapshot marker in the project. It copies material bytes into the project's `objects` only when needed.
 
-普通查询核对返回候选及所用说明、实现和类型见证涉及的库文件。规划核对实际语义范围内的源文件。执行期间检查清单及固定修订的文件状态，本次操作尚未核验或状态变化时重读并比对 SHA-256。读取材料时也核对当前库中的源文件，工程副本无法掩盖来源损坏。未选用的文件若单独损坏而清单未变，在选用该文件或主动全库审计时发现。
+Within a process, Noema recognizes an unchanged manifest by its path, device, inode, size, and nanosecond modification and status-change times. The project records the library root, the manifest's SHA-256 and a digest for each revision entry. When the manifest changes, Noema verifies new and changed entries, checks dependencies of the remaining entries and marks removed revisions. Switching back to an earlier branch triggers verification of restored entries. If synchronization stops before writing the completion marker, the next connection repeats verification.
 
-Oxigraph 按 RDF 主体和客体检索类型、概念、端口、实现与反向依赖。Python 自带的 SQLite 使用 FTS5 trigram 索引文本，另存断言关系和按类型排序的组件定位信息。注册和同步时增量更新。索引缺失或与工程 RDF 代次不符时，首次需要该索引的查询将从工程 RDF 重建。索引不进入语义前提、声明摘要或导出包。
+Ordinary queries verify the library files behind the returned candidates, their descriptions and implementations, and the type witnesses used for matching. Planning checks source files in the actual semantic scope. During execution, Noema checks the manifest and the file metadata for pinned revisions. It rereads and compares SHA-256 digests for files it has yet to verify in this operation and for files whose metadata has changed.
 
-维护时可在持有工程锁的进程中使用下列接口。`directory` 为 `W/projects/<uuid>/`，`workspace` 为 `W`，`root` 为文件库根目录，均为绝对 `Path`。两项操作可独立进行。
+Reading a material also checks its source in the current library, so a project copy cannot hide corruption at the source. If an unused file is damaged while the manifest stays unchanged, verification detects it the next time the file is selected or during a full library audit.
+
+Oxigraph uses RDF subject and object lookups to find types, concepts, ports, implementations and reverse dependencies. Python's SQLite interface provides an FTS5 trigram text index and stores assertion relations and component locations ordered by type. Registration and synchronization update the index incrementally. If the index is missing or out of sync with the project's RDF generation, the first query that needs it rebuilds it from the project RDF. Semantic premises, declaration digests and exported bundles exclude the index.
+
+### Auditing and rebuilding
+
+You can audit the library and rebuild the index independently while holding the project lock. The example uses absolute `Path` objects for `directory` (`W/projects/<uuid>/`), `workspace` (`W`) and `root` (the library root).
 
 ```python
 from noema import catalog, file_library, graph_workspace
@@ -78,20 +86,34 @@ with graph_workspace.open_workspace(directory, lock_root=workspace) as dataset:
     catalog.refresh(dataset)
 ```
 
-`audit=True` 强制逐项核对来源文件和工程中的修订摘要。`catalog.refresh` 用工程 RDF 构建新索引后替换现有缓存，也可用于索引文件损坏后的恢复。生产数据的修复仍需提供与原摘要一致的源文件。
+`audit=True` forces a check of every source file and the corresponding revision digests in the project. `catalog.refresh` builds a fresh index from the project RDF and replaces the existing cache. It can recover a damaged index. To repair the underlying data, supply the original files or byte-identical copies that match the recorded digests.
 
-`catalog.metrics()` 返回本次工程操作的计数，进入 `open_workspace` 时清零。`manifest_reads` 和 `manifest_bytes` 记录读清单的次数与字节数，`graph_reads`、`graph_bytes`、`material_reads`、`material_bytes` 对应库内声明和材料。`source_bytes` 合计后两类字节。`metadata_checks` 统计文件状态核对，`synced_graphs`、`indexed_graphs`、`candidate_graphs`、`verified_graphs` 分别统计同步、索引构建、候选检查和选中修订核验的次数。单次操作中可多次核验同一修订。这些数字不含数据库、内置本体和本地对象的磁盘读写。
+`catalog.metrics()` returns counters for the current project operation. Entering `open_workspace` resets them. One operation may verify the same revision several times. These counters exclude disk I/O for the database, bundled ontologies and local objects.
 
-## 发现、执行与历史
+| Counters | What they measure |
+| --- | --- |
+| `manifest_reads`, `manifest_bytes` | Manifest reads and bytes read |
+| `graph_reads`, `graph_bytes` | Reads and bytes for library declarations |
+| `material_reads`, `material_bytes` | Reads and bytes for library materials |
+| `source_bytes` | Sum of `graph_bytes` and `material_bytes` |
+| `metadata_checks` | File status checks |
+| `synced_graphs`, `indexed_graphs` | Graphs synchronized and graphs indexed |
+| `candidate_graphs`, `verified_graphs` | Candidate graphs examined and selected revisions verified |
 
-`discover` 可以组合 `output`、`relation` 和 `query`。前两者使用概念类型路径和断言关系 IRI，文本按忽略大小写的子串匹配，包括修订 IRI、组件及实现、标签与别名、作用范围、说明、端口、主张和核验方法。通过 `ontology_graphs` 选择领域词表。共享标签可帮助查找候选，概念覆盖仍须有类型见证。传正整数 `limit` 时，在筛选后按组件及修订 IRI 排序取前若干项，`truncated` 表示还有候选。`admit` 仍按完整作者审查范围比较。
+## Discovery, execution and history
 
-`discover` 的 `candidates` 中，`sources` 列出 `project`（本工程登记或导入）和 `library`（当前文件库），同一修订可同时具有两个来源。`delivery` 列出声明的可交付实现、入口、环境、许可、资源和依赖。用 `deliver(graph, implementation, directory)` 提取一组材料，不会启动该实现。
+`discover` accepts any combination of `output`, `relation` and `query`. `output` follows type paths for the requested concept. `relation` matches an assertion's relation IRI. `query` performs a case-insensitive substring search across revision IRIs, components and implementations, labels and aliases, scopes, descriptions, ports, claims and verification methods. Use `ontology_graphs` to select domain vocabularies. Shared labels help find candidates. Establishing concept coverage still requires a type witness.
 
-只从库读取过的图，在清单移除它或切换分支后不再是可用来源。若本工程也独立登记了同一份图，仍能从工程使用。`disposition` 明确停用或撤回则对同一工作区内持有这份修订的工程都生效，沿实际依赖阻止新执行和恢复。恢复可用后可以重试。`impact` 给出本工程受影响的记录和原因；`inspect(graph=...)` 仍能查看本工程保存的历史。
+With a positive integer `limit`, Noema filters the candidates, sorts them by component and revision IRI, and returns the first entries. `truncated` indicates whether more candidates remain. `admit` always compares the full set of revisions in scope for the author's review.
 
-`discover(output=概念IRI)` 的 `history` 另列本工程已核查、可交接的结果，包括 `execution`、`key`、`concept`、`plan` 和 `conditions`。同一概念的两次执行分别列出，不自动代选。选定后在 `draft-goal.available` 中传 `{concept, execution, key}`，相应目标端口记录 `n:fromExecution` 和 `n:fromKey`。
+Each entry in `candidates` lists its `sources`. A revision can come from `project` (registered or imported here), `library` (the current file library) or both. `delivery` lists the implementations available for delivery, their entry points, environments, licenses, resources and dependencies. `deliver(graph, implementation, directory)` extracts a group of materials without running the implementation.
 
-分项复用时，计划的 `n:stageInput` 和 `n:proofSource` 绑定以 `n:usesGraph` 列出实际依赖的修订。撤回沿这些修订传播，显式引用结果的目标按执行与键追踪相应绑定。同一次执行中另一个独立结果失效，不会自动取消本项。未给出分项依赖的绑定和 `previous_execution` 交接按整次执行核查。`n:Receipt` 根上的 `n:usesGraph` 指向本次问题、提案、计划和执行，影响追踪沿使用方向到达回执。
+If the manifest drops a graph or you switch to a branch without it, the library ceases to be a source for that graph. An independent project registration of the same graph remains usable. An explicit `disposition` marking a revision unavailable or withdrawn applies to every project in the workspace that holds it. It blocks new executions and resumptions that depend on the revision. You can retry when availability is restored. Use `impact` to see the affected project records and the reasons, and `inspect(graph=...)` to view the project's retained history.
 
-跨工程使用历史时，从来源工程用 `export-bundle` 导出所选目标、执行或判断及其依赖，再在接收工程用 `import-bundle` 显式导入。导入不会修改共享库，也不会带入无关的工程历史。[离线知识包](knowledge-and-reuse.md#移交离线知识包)
+`discover(output=concept_iri)` also returns `history`, a list of checked results available for handoff within the project. Entries include `execution`, `key`, `concept`, `plan` and `conditions`. Discovery lists distinct executions for the same concept separately and leaves the choice open. To select a delivery explicitly, pass `{concept, execution, key}` in `draft-goal.available`. The goal port records `n:fromExecution` and `n:fromKey`.
+
+For reuse of an individual result or proof, the plan's `n:stageInput` and `n:proofSource` bindings list the actual revision dependencies through `n:usesGraph`. Withdrawal propagates along those dependencies. A goal that explicitly cites a result identifies the binding by execution and key. An independent result from the same execution can lose support without invalidating this one. Noema checks the whole execution for bindings without itemized dependencies and for handoffs through `previous_execution`.
+
+On the `n:Receipt` root, `n:usesGraph` points to the question, proposals, plans and executions for that request. Impact analysis follows the chain of use to the receipt.
+
+To use history across projects, run `export-bundle` in the source project for the selected goals, executions or judgments and their dependencies. Run `import-bundle` explicitly in the receiving project. The shared library stays unchanged and unrelated project history stays behind. See [Transferring an offline bundle](knowledge-and-reuse.md#transferring-an-offline-bundle).

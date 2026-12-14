@@ -1,40 +1,42 @@
-# 知识、材料和运行如何固定身份
+# Identity of knowledge, materials and executions
 
-Noema 分别记录目标、可复用工作说明、选定路线、实际执行和证据判断，并用带版本的图和内容摘要关联这些记录。
+Noema keeps separate records of the goal, reusable descriptions of work, the selected route, the actual execution and the judgments supported by evidence. Versioned graphs and content digests link these records.
 
-## 主要记录
+## Main records
 
-| 记录 | 说明 |
+| Record | What it captures |
 | --- | --- |
-| 组件图 | 组件身份、修订、适用范围、主张及各自的核验方法。可按需声明成员、输入输出、资源、副作用和检查。 |
-| 收录记录 | 文件库清单中的独立决定，固定知识修订、候选比较、作者及理由。 |
-| 实现图 | 实现身份、对应的组件修订、程序或流程入口、环境与运行依赖。 |
-| 目标图 | 交付、活动、判定要求，当前事实、假设、采用的方法和修订来源。 |
-| 知识或模型图 | 可复用组件、领域事实、系统模型及其来源。 |
-| 本体图 | 领域术语、逻辑公理、版本和导入关系。 |
-| 材料记录 | 可用数据、文件或实物的来源、媒体类型、单位、身份和适用条件。记录可指向它描述的物理对象。 |
-| 原始对象 | 源码、输入、参考或输出的字节内容，使用 SHA-256 地址。 |
-| 提案图 | 搜索范围、候选调用、连接见证和待解决原因。 |
-| 计划图 | 核查通过的调用顺序、精确实现、实际依赖、必过检查与判定所需的实参和来源。可以没有新增调用。 |
-| 执行图 | 一次运行所用的计划、事件、检查点、动作回执和输出。 |
-| 评估图 | 固定资格用例的输入、参考、实际运行、判据和判断。 |
+| Component graph | Component identity, revision, scope, claims and the verification method for each claim. It can also declare members, inputs, outputs, resources, side effects and checks. |
+| Admission record | A separate decision in the file library manifest that identifies the knowledge revision, the candidates compared, the author and the rationale. |
+| Implementation graph | Implementation identity, the component revision it implements, the program or workflow entry point, the environment and runtime dependencies. |
+| Goal graph | Required deliveries, activities and decisions, along with the current facts, assumptions, adopted methods and revision history. |
+| Knowledge or model graph | Reusable components, domain facts, system models and their provenance. |
+| Ontology graph | Domain vocabulary, logical axioms, versions and imports. |
+| Material record | Source, media type, units, identity and conditions of use for data, files or physical materials. The record can refer to the physical object it describes. |
+| Raw object | The bytes of source code, inputs, references or outputs, addressed by SHA-256. |
+| Proposal graph | Search scope, candidate calls, evidence for the proposed connections and reasons the search left requirements unresolved. |
+| Plan graph | The checked sequence of calls, exact implementations, actual dependencies, mandatory checks, and the arguments and sources for each decision. A plan can require zero new calls. |
+| Execution graph | The plan, events, checkpoints, action receipts and outputs for one run. |
+| Assessment graph | Inputs, references, actual run, criteria and judgment for a fixed qualification case. |
 
-组件知识与实现分开，因此多个实现可以兑现同一个组件，单个整体实现也可以通过映射兑现多个组件。组件可以包含组合模式，候选调用指向组件修订，并可同时指向实现修订。执行器依据计划图固定的选择开展工作。
+Separating a component from its implementation allows several implementations to fulfill the same component's claims. A single implementation can also cover several components through explicit mappings. Components can describe composition patterns. Each candidate call references a component revision and may also reference an implementation revision. The executor follows the choices pinned in the plan graph.
 
-## 图与文件的内容身份
+## Graph and file digests
 
-每个发布图保留自己的 IRI。发布摘要通过 RDF Dataset Canonicalization 1.0 规范化图内容后计算 SHA-256。原始文件按字节计算摘要。相同内容的重试复用同一身份，修改内容时发布新图 IRI。
+Each published graph has its own IRI. Noema computes its SHA-256 digest after applying RDF Dataset Canonicalization 1.0. For a raw file, it hashes the bytes directly. A retry with identical content reuses the same identity. Publish changed content under a new graph IRI.
 
-计划引用核查时使用的依赖图，执行引用计划和实际用到的图。评估图固定实际组件、实现、用例、材料及语义判断依据。后续发布的新版本与原运行各有独立身份。
+The plan references the dependency graphs used during checking. The execution references the plan and the graphs the run actually used. The assessment graph pins the component, implementation, case, materials and basis for the semantic judgment. A later release leaves the identity of the original run intact.
 
-## 材料记录与现实对象
+## Material records and physical objects
 
-“文件里的水温值”“被测水箱”“读取该值的动作”和“这次读取生成的报告”拥有各自身份。文件可以描述水箱的温度，也可以由某次测量活动生成。BFO 对象、BFO 过程和 IAO 信息记录分别表达这些实体。
+The water temperature recorded in a file, the tank under test, the act of taking the reading and the resulting report each have a distinct identity. A file can describe the tank's temperature and also be the product of a measurement. Noema represents the tank as a BFO object, the measurement as a BFO process, and the recorded value and report as IAO information entities.
 
-端口可以表达概念、单位、量种、角色、对象身份、坐标系、字段和数值限制。物理材料的身份及消耗方式也会参与规划。一次性材料按物理身份追踪，信息记录可以多次读取并分别留下来源。
+Ports can specify a concept, unit, quantity kind, role, object identity, reference frame, fields and numeric bounds. Planning also accounts for the identity of physical materials and how an operation consumes them. Noema tracks a single-use item by its physical identity. An information record can be read repeatedly, with provenance recorded for each use.
 
-## 阶段如何连接
+## Connecting stages
 
-每阶段有自己的目标和计划，也可记录贯穿全程的根目标。`previous_execution` 指向上一阶段执行；`fromExecution` 与 `fromKey` 固定被采用的旧交付，可以组合不同来源。`revises` 单独使用只记录变化。配合 `inherit: true` 则从上一个情境出发，重新核对哪些既有成果和证明还能使用。Noema 按实际端口核查交付，保留证据条件，并拒绝用模拟物料冒充实物。
+Each stage has its own goal and plan and can reference a root goal for the entire sequence. `previous_execution` identifies the preceding stage's run. The pair `fromExecution` and `fromKey` pins a specific earlier delivery, so a stage can combine deliveries from different sources.
 
-同一执行恢复时继续使用原执行 IRI。执行图会区分状态推进、等待答复、外部动作待观察和最终完成。详细流程见[执行与恢复](execution-and-recovery.md)。
+`revises` on its own records the revision link. With `inherit: true`, Noema starts from the earlier context and rechecks which results and proofs still apply. It checks deliveries against the actual ports, preserves conditions on the evidence and rejects any attempt to supply simulated materials as physical ones.
+
+Resuming a run keeps its original execution IRI. The execution graph records state transitions and completion. It distinguishes a pause for an answer from a pause to observe the outcome of an external action. See [Execution and recovery](execution-and-recovery.md).

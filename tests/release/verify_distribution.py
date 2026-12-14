@@ -35,7 +35,7 @@ def source_inventory(tree):
     ):
         sdist[name] = (tree / name).read_bytes()
     for directory, patterns in {
-        "docs": ("**/*.md",),
+        "docs": ("**/*.md", "**/*.svg"),
         "tests": ("**/*.py", "**/*.md"),
     }.items():
         for pattern in patterns:

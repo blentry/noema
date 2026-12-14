@@ -1,3 +1,7 @@
 # noema
 
-本项目供一人在本机开发、离线使用。外部 AI 和作者可直接提供本机文件和代码。修改契约时同步更新唯一的实现、命令、文档与测试，直接切换当前格式。历史兼容、备份、账号权限、隔离执行和审批不属于产品设计。类型和单位、科学依据、版本摘要、幂等和恢复属于工程正确性。
+Noema is designed for one person developing locally and working offline. Authors and external AI tools can supply local files and code directly.
+
+When a contract changes, update the single implementation, commands, documentation and tests together. Switch directly to the current format. Historical compatibility, backups, account permissions, isolation and approvals are outside the product scope. Types, units, scientific justification, revision digests, idempotency and recovery are part of engineering correctness.
+
+Write documentation in English by default. Keep localized project introductions in `docs/i18n/` and preserve the spelling of public identifiers across languages.

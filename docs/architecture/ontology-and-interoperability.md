@@ -1,10 +1,10 @@
-# 本体与互操作
+# Ontologies and interoperability
 
-“砝码”“称量”和“读数”回答三个问题。砝码可以放在秤上，称量发生在某个时刻，读数可以写进文件。为三者分别分配标识，可以表达“这份记录描述了哪一次称量”。组件提供的 `MassReferenceRecord` 是一类可传递的记录。
+A reference weight, a weighing, and a reading answer three different questions. You can place the weight on a scale. The weighing takes place at a particular time. You can write the reading to a file. Giving each a separate identifier lets you say which weighing a record describes. `MassReferenceRecord` is a class of records that a component can pass to other components.
 
-## 一份实验室扩展
+## A laboratory extension
 
-下面是完整的 `lab-ontology.jsonld`。作者选择图名、术语和依据，使用者用 `publish` 以 `ontology` 发布。图 IRI 标识工作区内这个修订，`owl:Ontology` 的 IRI 标识领域本体，`owl:versionIRI` 标识该本体版本。这里的本体仅定义领域词，因此在没有称量数据时也能发布。
+The complete `lab-ontology.jsonld` file appears below. The author chooses the graph name, the terms, and the basis for their definitions. A user publishes the file with `publish` and the kind `ontology`. The graph IRI identifies this revision in the workspace, the IRI of `owl:Ontology` identifies the domain ontology, and `owl:versionIRI` identifies its version. This ontology defines only domain terms, so it can be published before any weighing data exists.
 
 ```json
 {
@@ -20,58 +20,60 @@
        {"@id":"http://purl.obolibrary.org/obo/bfo/2020/bfo.owl"},
        {"@id":"http://purl.obolibrary.org/obo/iao/2022-11-07/iao.owl"}]},
     {"@id":"lab:ReferenceWeight","@type":"owl:Class",
-     "rdfs:label":"参考砝码","rdfs:subClassOf":{"@id":"obo:BFO_0000040"}},
+     "rdfs:label":"Reference weight","rdfs:subClassOf":{"@id":"obo:BFO_0000040"}},
     {"@id":"lab:Weighing","@type":"owl:Class",
-     "rdfs:label":"称量过程","rdfs:subClassOf":{"@id":"obo:BFO_0000015"}},
+     "rdfs:label":"Weighing process","rdfs:subClassOf":{"@id":"obo:BFO_0000015"}},
     {"@id":"lab:MassReferenceRecord","@type":"owl:Class",
-     "rdfs:label":"质量参考记录","rdfs:subClassOf":{"@id":"obo:IAO_0000030"}}
+     "rdfs:label":"Mass reference record","rdfs:subClassOf":{"@id":"obo:IAO_0000030"}}
   ]
 }
 ```
 
-记录一次实物实验时，可为具体砝码和称量事件各建一个实例，再把称量记录的 `obo:IAO_0000136`（关于）指向它描述的对象或事件。称量记录属于信息制品，砝码本身的质量可以用 BFO 的性质建模。关联仪器、单位、原始文件、采集标识和校准依据后，读数可进入某次实际判断。模拟或说明书中提到的对象保留相应来源和描述身份。[核心类](../../src/noema/datasets/ontology/noema-core.ttl) · [带来源报告的模型导入](../../src/noema/sysml.py)
+To record a physical experiment, create an instance for the particular weight and another for the weighing event. Use `obo:IAO_0000136` (is about) to link the weighing record to the object or event it describes. The record is an information artifact. The mass of the weight itself can be modeled as a BFO quality. Once you link the instrument, unit, raw file, acquisition identifier, and calibration evidence, the reading can inform a specific judgment. For objects mentioned in a simulation or a manual, preserve the source and the identity of the object as described there. [Core classes](../../src/noema/datasets/ontology/noema-core.ttl) · [Model import with a provenance report](../../src/noema/sysml.py)
 
-选关系前可以核对它表达的实体身份。把“称量记录”声明为“称量过程”的子类，会把这类文件归为过程。记录描述其主题时，用“关于”关系。记录由某次活动产生时，用 PROV 的生成或派生关系。组件需要更具体文件时，可用该记录类到所需记录类的有向子类关系。规划器沿类型见证匹配接口。数值换算、时钟对准和证书有效期分别由专门实现或检查处理。[规划的类型见证](planning-and-composition.md) · [BFO 的分类依据与边界](../research/2026-12-02-bfo-component-semantics.md)
+Before choosing a relation, check what it implies about the entities involved. Declaring the class of weighing records to be a subclass of weighing processes would classify those files as processes. Use the "is about" relation for the subject a record describes. Use PROV generation or derivation relations to trace a record to the activity that produced it. When a component needs a more specific kind of file, a directed subclass relation from the supplied record class to the required record class can establish the match. The planner matches interfaces using type witnesses. Dedicated implementations or checks handle numeric conversions, clock alignment, and certificate validity periods separately. [Type witnesses in planning](planning-and-composition.md) · [Basis and limits of BFO classification](../research/2026-12-02-bfo-component-semantics.md)
 
-## 当来图进入工作区
+## How the workspace processes an incoming graph
 
-1. 发布器按发布用途检查图身份、摘要、组件版本和必需字段。随后把已声明的目标形状应用于来图。例如端口形状要求唯一的概念和非空名称。SHACL 在来图上运行，关闭本体推理。发布器的结构检查负责图名、摘要和版本身份。[发布实现](../../src/noema/graph_workspace.py) · [SHACL 验证器](../../src/noema/validation.py)
-2. 提案与计划核查使用 BFO、IAO、PROV-O 和 Noema 核心作为共同公理，加上所选领域修订、目标或组件声明的导入闭包、判断所需的知识与模型事实。IOF 工程对齐、QUDT 和 UCUM 可经本地导入或显式选择 ontology_graphs 启用。SHACL 形状用于来图结构检查。每次 OWL 分类保存实际输入图、摘要及推导来源。[分类实现](../../src/noema/reasoning.py)
-3. 分类器在本地解析每条导入。缺图、导入无法解析或 Java 运行超时时，结果保存为可重试的 `unknown`。逻辑矛盾时返回 `inconsistent`。两种结论都能追溯到输入图。一致和不一致结果均可复用缓存。结果图给出输入摘要、范围和推理器身份。前提图保留导入声明，分类结果另有推导图。推导内容包括命名类的层次、等价类和命名个体类型。[结果与缓存](../../src/noema/reasoning.py) · [正例、反例与超时测试](../../tests/semantics/test_reasoning.py)
+1. The publisher checks the graph identity, digest, component version, and required fields for the intended kind of publication. It then applies the declared shapes to their targets in the incoming graph. For example, the port shape requires exactly one concept and a nonempty name. SHACL runs on the incoming graph with ontology inference disabled. The publisher's structural checks cover the graph name, digest, and version identity. [Publisher](../../src/noema/graph_workspace.py) · [SHACL validator](../../src/noema/validation.py)
+2. Proposal generation and plan checking use BFO, IAO, PROV-O, and Noema Core as shared axioms. They add the selected domain revisions, the closure of imports declared by the goal or components, and the knowledge and model facts needed for the judgment. Enable the IOF engineering alignment, QUDT, and UCUM through local imports or explicit selection in `ontology_graphs`. SHACL shapes check the structure of incoming graphs. Each OWL classification records the actual input graphs, their digests, and the provenance of its inferences. [Classifier](../../src/noema/reasoning.py)
+3. The classifier resolves every import locally. If a graph is missing, an import cannot be resolved, or Java times out, the classifier records a retryable `unknown` result. A logical contradiction yields `inconsistent`. Both outcomes can be traced to the input graphs. The cache can reuse both consistent and inconsistent results. The result graph identifies the input digest, scope, and reasoner. The premise graphs retain the import declarations. A separate inference graph records the hierarchy of named classes, equivalent classes, and the types of named individuals. [Results and caching](../../src/noema/reasoning.py) · [Positive, negative, and timeout tests](../../tests/semantics/test_reasoning.py)
 
-一次导入可以用一个反例验明范围。给同一个实例同时断言“是参考砝码”和“是称量过程”，将该观测图、本实验室扩展及其固定依赖一起分类，应得到 `inconsistent`。分类结果依赖本次实际加载的定义和公理。漏填采集日期通常仍与逻辑相容。必填日期通过覆盖该记录的形状或显式检查表达。
+A counterexample can establish what an import covers. Assert that the same individual is both a reference weight and a weighing process. Classifying that observation graph together with the laboratory extension and its pinned dependencies should yield `inconsistent`. Classification depends on the definitions and axioms actually loaded. A missing acquisition date is usually logically consistent. To require a date, define a shape that covers the record or add an explicit check.
 
-本体的逻辑 IRI、版本 IRI 和工作区发布图 IRI 可以不同。推理和撤回影响分析使用相同的本地解析结果。同一导入 IRI 若对应多个已发布修订，分类会返回 `unknown`。将导入改为唯一 `versionIRI` 并发布相应来源图修订后，即可重新分类。独立的 `classify` 可通过 `graphs` 检查指定范围及其本地依赖。
+An ontology's logical IRI, version IRI, and published graph IRI in the workspace can differ. Reasoning and withdrawal impact analysis use the same local resolution. If an import IRI matches several published revisions, classification returns `unknown`. Change the import to a unique `versionIRI` and publish the corresponding revision of the source graph, then classify again. To check a specific scope and its local dependencies separately, pass `graphs` to `classify`.
 
-## 目标决定范围
+## How the goal determines the scope
 
-`propose` 从要求的交付、活动和已采用的判定方法反向找提供者。每个方法的 `premises` 可以继续引入方法和所需输入。规划器查找组件的独立实现，沿所需输入继续查找上游。`n:usesGraph`、`n:componentGraph`、`n:implementationGraph` 等固定引用和 `owl:imports` 带入完整来源图。引用另一组件的一份材料，不会自动要求再解一次那个组件能独立解决的问题。`knowledge_graphs` 限定用于检索的候选知识，显式列出的模型事实参与本题判断。普通查询不会同时采用库中描述其他情境的模型。
+`propose` searches backward for providers from the required deliverables, activities, and adopted decision methods. Each method's `premises` can introduce further methods and required inputs. The planner looks for separate implementations of components and follows the required inputs upstream. Pinned references such as `n:usesGraph`, `n:componentGraph`, and `n:implementationGraph`, along with `owl:imports`, bring in entire source graphs. Referencing a material from another component does not automatically require solving the separate problem that component can solve. `knowledge_graphs` limits the candidate knowledge searched. Explicitly listed model facts contribute to the current judgment. An ordinary query does not also adopt library models that describe other contexts.
 
-假设仪器交付 `lab:Measurement`，而目标需要 `lab:Report`。另一份独立修订写了 `lab:Measurement rdfs:subClassOf lab:Report`。检索可在 `mapping_opportunities` 中给出这条边的方向和图名。使用者可以在目标中 `adopt` 该修订，也可以用 `n:usesGraph` 固定它。若这条边属于领域本体，可以通过 `ontology_graphs` 纳入。已经随提供者固定的定义进入相应闭包。精确单位换算同时检查方向、量种和角色，独立规则同样需要纳入依据。术语相似和可用的映射提示都不能授权接线。
+Suppose an instrument delivers a `lab:Measurement` and the goal requires a `lab:Report`. A separate revision states `lab:Measurement rdfs:subClassOf lab:Report`. The search can report the direction of this edge and its graph name in `mapping_opportunities`. A user can `adopt` that revision in the goal or pin it with `n:usesGraph`. If the edge belongs to a domain ontology, include it through `ontology_graphs`. Definitions already pinned by a provider enter the corresponding dependency closure. Exact unit conversion checks direction, quantity kind, and role together. A separate conversion rule must likewise be included in the basis for the connection. Neither similar terminology nor a suggested mapping authorizes a connection.
 
-具名类、等价关系和实例类型能通过索引定位。交集、并集、枚举和属性定义域等提供进一步的检索线索。是否满足复杂表达式交给完整范围内的 OWL 分类和端口核查。检索遇到无法完整展开的限制或未解决的语义分歧，可在 `unresolved` 中说明并置 `incomplete`。此时无法据搜索失败断定无路线，也不能据此自动选择最优路线。
+The index locates named classes, equivalences, and instance types. Intersections, unions, enumerations, and property domains provide further search clues. OWL classification over the full scope and the port checks determine whether complex expressions are satisfied. If the search cannot fully expand a restriction or resolve a semantic disagreement, it can describe the issue in `unresolved` and set `incomplete`. In that case, a failed search cannot establish that no route exists or justify automatic selection of an optimal route.
 
-`check-plan` 重新从提交的有序调用、目标、已采用图和继承的端口来源构造依据。空调用也执行核查。要求最优性时才扩展比较候选。若合并候选出现矛盾或未知，先单独核查必需图和各候选的完整依赖，剔除单独失败的候选。仅合并时发生冲突则保留分歧，避免任意选边。目标或显式采用的模型自身矛盾会阻断本题。`semantic_check` 中的 `selected_graphs` 和 `pins` 合起来是本次实际分类的 `source_graphs`，`bridges` 列出已纳入的连接依据，`conflicts` 和 `unresolved` 保留相应的结果引用。只有候选实际使用的接线才有本次的端口见证。
+`check-plan` reconstructs the basis for its checks from the ordered calls submitted, the goal, the adopted graphs, and the sources of inherited ports. It also checks an empty call sequence. It expands the set of candidates for comparison only when asked to assess optimality. If classifying the combined candidates yields a contradiction or an unknown result, the planner checks the required graphs and each candidate's full dependencies separately. It excludes candidates that fail in isolation. If a conflict arises only in combination, the planner preserves the disagreement without arbitrarily choosing a side. A contradiction within the goal itself or an explicitly adopted model blocks the question.
 
-## 分类缓存
+In `semantic_check`, `selected_graphs` and `pins` together make up the `source_graphs` actually classified. `bridges` lists the grounds for connections included in the scope. `conflicts` and `unresolved` retain references to the corresponding results. Only connections a candidate actually uses have port witnesses for this question.
 
-原始命名图及图名共同决定 `input_digest`、本次结果和前提证据身份。分类缓存另按规范化的逻辑输入、固定模块摘要、推理器和转换规则版本寻址。解析和检查导入先于查缓存，未知结果不当作成功缓存。`semantic_check.cache` 给出 `key` 和本次是否 `hit`。推导重新绑定本次目标，旧题的前提和推导记录保留原来的标识。
+## Classification cache
 
-例如对同一份工厂订单只改可用工时，`n:inputValues` 的注解值随题保存，可沿用相同逻辑结构的分类结果。首次从原题进入修订会增加 `n:revises` 和 `n:inherit`，需要重新分类。仅作为当前目标和直接前题标识的 IRI 可以一致改名。若标识还用作其他实体或参与额外引用，则保留原名。单位、对象、端口约束、属性事实、匿名限制和 RDF 列表的变化仍参与分类摘要。复用分类后仍执行本题的接线、材料和证据核查。
+The original named graphs and their names jointly determine `input_digest`, the result for this question, and the identity of the evidence for its premises. The classification cache has a separate key based on normalized logical inputs, pinned module digests, the reasoner version, and the version of the transformation rules. The classifier resolves and checks imports before consulting the cache. An unknown result does not count as a successful cache entry. `semantic_check.cache` reports the `key` and whether this lookup was a `hit`. The classifier rebinds inferences to the current goal. Premises and inference records for the earlier question keep their original identifiers.
 
-[检索与映射](../../src/noema/semantic_index.py) · [范围与冲突](../../src/noema/planning_scope.py) · [规划反例](../../tests/planning/test_planning_scope.py)
+For example, when only the available working hours change on a factory order, the annotation value of `n:inputValues` stays with each question. Questions with the same logical structure can reuse a classification. The first revision of the original question adds `n:revises` and `n:inherit`, which requires reclassification. IRIs used solely to identify the current goal and its immediate predecessor can be renamed consistently. If an identifier also denotes another entity or participates in additional references, it keeps its original name. Changes to units, objects, port constraints, property assertions, anonymous restrictions, and RDF lists still contribute to the classification digest. After reusing a classification, the planner still checks the current question's connections, materials, and evidence.
 
-## 固定的来源
+[Search and mappings](../../src/noema/semantic_index.py) · [Scope and conflicts](../../src/noema/planning_scope.py) · [Planning counterexamples](../../tests/planning/test_planning_scope.py)
 
-| 来源 | 工作区采用的内容 |
+## Pinned sources
+
+| Source | What the workspace uses |
 | --- | --- |
-| BFO 2020 | 上层分类与公理。固定 BFO 官方 OWL 文件。过程和持续体的互斥可揭示把同一个体同时归入两类的建模错误。 |
-| IAO | 文件声明的版本是 `2022-11-07`。提供信息内容实体、“关于”等概念与关系。 |
-| IOF Core | 发布标识 `202603`，经导入或显式选择启用。Core 导入 BFO 2020 及同版 Annotation Vocabulary，两份文件都随包提供。 |
-| PROV-O | 2013-04-30 推荐版本。运行事件可据此记录使用和生成的制品。 |
-| QUDT 与 UCUM | 按需选择的 QUDT 3.5.4 术语，以及 UCUM 2.2 的离线单位与前缀资料。量种、单位、读数及其所指对象分别表达。 |
-| Noema | 核心图声明组件、目标、计划、执行和判断等。独立形状图用于发布检查。 |
+| BFO 2020 | Upper-level categories and axioms from the pinned official BFO OWL file. The disjointness of processes and continuants can expose the modeling error of placing the same individual in both classes. |
+| IAO | The file declares version `2022-11-07`. It defines the concept of an information content entity, the "is about" relation, and other terms. |
+| IOF Core | Release `202603`, enabled by import or explicit selection. Core imports BFO 2020 and the Annotation Vocabulary from the same IOF release. The package includes both files. |
+| PROV-O | The 2013-04-30 Recommendation. Execution events can use it to record the artifacts they used and generated. |
+| QUDT and UCUM | QUDT 3.5.4 terms selected as needed and offline UCUM 2.2 data on units and prefixes. Quantity kinds, units, readings, and the objects they refer to are represented separately. |
+| Noema | The core graph declares components, goals, plans, executions, judgments, and related concepts. A separate shapes graph supports publication checks. |
 
-每个固定模块的来源、实际标识、图名、文件和 SHA-256 可以在包内核对。加载器校验文件和工作区中已安装的图。规划的 `semantic_check.source_graphs` 给出本次实际选用的图，适合与 `input_digest` 一起保存。[离线锁](../../src/noema/datasets/ontology/lock.json) · [来源和许可](../../src/noema/datasets/ontology/README.md) · [加载器](../../src/noema/ontology.py)
+The package lets you verify the source, actual identifiers, graph name, file, and SHA-256 digest of each pinned module. The loader checks the files and the graphs installed in the workspace. Save the planner's `semantic_check.source_graphs` alongside `input_digest` to record the graphs actually selected. [Offline lock file](../../src/noema/datasets/ontology/lock.json) · [Sources and licenses](../../src/noema/datasets/ontology/README.md) · [Loader](../../src/noema/ontology.py)
 
-领域作者可以把 SHACL 形状发表成带版本的本体图。以温度记录为例，可定义每次读数必须给出单位。随后在待发布命名图内，用图自身的 IRI 作主语，以 `n:shapesGraph` 指向这份形状图。发布和预览都会运行该形状，并在违反条件时报告具体路径。形状图的发布 IRI 和内容摘要标识此次使用的规则。
+Domain authors can publish SHACL shapes as versioned ontology graphs. For example, a shape for temperature records can require a unit for every reading. In the named graph to be published, use the graph's own IRI as the subject and point `n:shapesGraph` to the shapes graph. Both publication and preview run the shape and report the specific path of any violation. The publication IRI and content digest of the shapes graph identify the rules applied.

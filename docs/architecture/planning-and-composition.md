@@ -1,63 +1,65 @@
-# 提案、核查与阶段规划
+# Proposing routes, checking plans, and planning in stages
 
-Noema 将搜索候选路线和核查选定路线分成两步。`propose` 从已发布目标与知识中搜索有序调用。`check-plan` 按调用方提交的精确序列重新核查。`ready` 计划图包含执行入口。
+Noema separates the search for candidate routes from the check of a selected route. `propose` uses a published goal and published knowledge to find ordered sequences of calls. `check-plan` independently rechecks the exact sequence the caller submits. A `ready` plan graph contains an execution entry point.
 
-日常的 `advance` 复用上述入口。若已有合格的交付或充分证明，规划可在核对相关证据后停在零调用方案。多个候选间优先保留原研究所用的方法与适用的实际供应。遇到实质性口径差异时，回执保留 `choose_basis` 和备选调用。调用数只用于描述工作量或限定搜索。交付一个已证实的最优解时，仍须另有证明才能宣称它唯一。
+The usual `advance` workflow uses these same entry points. If a qualifying deliverable or sufficient proof already exists, the planner can stop at a route with zero calls after checking the relevant evidence. When several candidates exist, it gives priority to retaining the methods of the original study and any applicable inputs actually supplied. If the candidates differ materially in the basis for their conclusions, the [project receipt](local-interfaces.md#project-receipts) retains `choose_basis` and the alternative calls. Call counts serve only to describe the amount of work or to bound the search. Even when a delivered solution is provably optimal, claiming it is unique requires a separate proof.
 
-`advance` 按实际依赖识别共享工作。交换两项独立计算的顺序仍能识别相同的输入绑定、检查和约束。子目标通过独立核查后只执行可单独验收的纯计算。多个交付中有部分缺少材料时，也可以先计算其余独立结果。`partial` 回执保留原目标和待答问题。候选范围仍不完整时，共同工作保持待定。
+`advance` identifies shared work from actual dependencies. It recognizes the same input bindings, checks, and constraints even if two independent computations change order. Once a subgoal passes an independent check, the planner runs only pure computations whose results can be accepted independently. If materials are missing for some deliverables, it can still compute the other independent results first. A `partial` receipt retains the original goal and outstanding questions. Shared work stays pending while the set of candidates is incomplete.
 
-`propose` 默认 `search="all"`，`advance` 默认 `search="sufficient"`。后者可在已有充分证据的零调用方案处停止。明确允许任一独立核查合格的见证时可用 `search="any"`。若有比较指标，仍按目标比较。`coverage` 分开记录搜索开销、覆盖与停止原因。耗尽预算时保留已找到的候选，不能据此推断唯一、最优或不存在其他解。
+`propose` defaults to `search="all"` and `advance` to `search="sufficient"`. The latter can stop at a route with zero calls if the evidence is already sufficient. Use `search="any"` when any witness that passes independent checks is explicitly acceptable. If the goal specifies comparison metrics, they still govern the comparison. `coverage` records search cost, coverage, and the reason for stopping separately. If the budget runs out, the search retains the candidates it has found. Exhausting the budget provides no grounds for inferring uniqueness, optimality, or the absence of other solutions.
 
-一份回执可以关联多次求证。各轮共享搜索预算、动作预算、步数及截止时间。每轮先固定精确计划，再发出动作。重试同一个 `request` 时使用先前的检查点。真实行动结果不明时通过 `observed_action` 补交观察。相同调用的多次实际发生需要分别留证。[共同工作、活动及搜索反例](../../tests/planning/test_solve.py)
+A receipt can cover several rounds of verification. All rounds share the search budget, action budget, step limit, and deadline. Each round pins an exact plan before issuing actions. Retrying the same `request` uses the previous checkpoint. If the outcome of a real action is unknown, supply the observation through `observed_action`. Each actual occurrence of the same call needs its own evidence. [Tests of shared work, activities, and search counterexamples](../../tests/planning/test_solve.py)
 
-## 提案
+## Proposing routes
 
-`propose` 使用目标、请求范围内的知识和模型、领域本体、已有证据以及前一阶段交付物，搜索组件调用路线。候选列出组件和图修订，需要时列出实现和实现图修订，并携带连接、类型见证、依赖、资源与未满足条件。
+`propose` searches for routes of component calls using the goal, the knowledge and models in the requested scope, domain ontologies, existing evidence, and deliverables from the preceding stage. A candidate lists each component and its graph revision, plus the implementation and its graph revision where needed. It also includes connections, type witnesses, dependencies, resources, and unmet conditions.
 
-搜索从三种要求出发：交付要找到兼容的供应；活动要找到本次调用；判定先核对旧证明，再按关系、范围和具名实参查找已采用的方法。三者共用同一种组件调用和端口匹配。多个判定可以共用一次调用，实参不一致时必须分开。`candidate: []` 也要经过 `check-plan`，它仅表示没有新增调用。[判定与活动](inquiry.md)
+The search starts from three kinds of requirements. A deliverable needs a compatible supply. An activity needs a fresh call in this execution. For a decision, the planner first checks earlier proofs, then looks for adopted methods by relation, scope, and named arguments. All three use the same mechanisms for component calls and port matching. Several decisions can share a call if their arguments agree. Different arguments require separate calls. Even `candidate: []` must go through `check-plan`. It means only that there are no new calls. [Decisions and activities](inquiry.md)
 
-在显式继承的情境里，优先使用满足条件的已核查信息。对可接受缺省值的输入，`preferGiven: true` 表示明确供应优先于派生值。历史依赖还记录当时哪些输入采用了缺省值；现在显式给出该概念时，依赖旧缺省值的结果不再自动适用。默认不把其他模型图的情境事实全部合并；显式纳入或被目标和知识依赖引用的模型仍参加本体一致性检查。
+In an explicitly inherited context, the planner prefers checked information that meets the conditions. On an input that accepts a default, `preferGiven: true` gives an explicit supply priority over a derived value. Historical dependencies also record which inputs used defaults at the time. Once the corresponding concept is supplied explicitly, results that depended on the old default no longer apply automatically. By default, the planner keeps contextual facts from other model graphs separate. Models included explicitly or referenced through goal and knowledge dependencies still participate in ontology consistency checks.
 
-`draft-goal` 可以从已有实值或固定来源端口起草目标。缺少单位、对象、字段或数量边界时，不能借用下游要求来填空。每个要求位置单独核查。`positions` 的 `path` 标识从目标到内部使用位置的路径，列出已有供应 `supplies` 和可能的提供者 `providers`。命中概念不保证接口、条件和证据成立。[目标示例](local-interfaces.md)
+`draft-goal` can draft a goal from existing concrete values or pinned source ports. A downstream requirement cannot supply a missing unit, object, field, or quantity bound. The planner checks each required position separately. In `positions`, `path` identifies the path from the goal to the point of use inside the workflow. Each entry lists existing `supplies` and potential `providers`. A matching concept alone does not establish interface compatibility, satisfaction of conditions, or adequate evidence. [Goal examples](local-interfaces.md)
 
-同一调用的多个端口可用 `subjectVariable` 限定同一对象。`differentFromPort` 要求两个对象身份已知且不同，`sameSourceAs` 要求同一生成来源。`requireActivity: true` 不接受现成值替代本次工作。可用 `requiredComponent` 与 `requiredGraph` 进一步固定做法。不同场景下同名的数据要分别声明，不借用下游的要求当作上游事实。
+Several ports of one call can use `subjectVariable` to refer to the same object. `differentFromPort` requires two known, distinct object identities. `sameSourceAs` requires the same generating source. With `requireActivity: true`, an existing value cannot take the place of fresh work. Use `requiredComponent` and `requiredGraph` to constrain the method further. Declare identically named data separately for different scenarios. Downstream requirements cannot serve as upstream facts.
 
-声明了 `sourcePointer` 的对象字段可从原始对象的已知字段投影到新键。数字单位转换须有唯一具名 `n:ExactConversion`，明确 `n:fromUnit`、`n:toUnit`（单位代码）、`n:quantityKind`、`n:role`、正的 `n:multiplier` 和可选 `n:offset`。只做可在目标表示中精确保留的变换，不按量纲猜测，也不默许舍入。需要近似、状态演化或新假设时使用专业方法。计划把采用的规则与连接记录下来，运行时通过单输入的 `Bound` 完成变换。
+An object field with `sourcePointer` can project a known field of the original object onto a new key. Numeric unit conversion requires a unique, named `n:ExactConversion` specifying `n:fromUnit` and `n:toUnit` as unit codes, `n:quantityKind`, `n:role`, a positive `n:multiplier`, and an optional `n:offset`. A conversion must preserve the value exactly in the target representation. The planner neither infers a conversion from dimensions nor permits implicit rounding. Use a specialist method for approximations, state evolution, or new assumptions. The plan records the rule used and the connection. At runtime a `Bound` state with one input performs the conversion.
 
-没有找到完整路线时，`partial_candidates` 记录搜索中命中的贡献、匹配的输出、所需输入和对应缺口。它们可用于寻找缺失的上游、实现或验证手段，不是可以直接运行的前缀。`near_matches` 提供整次搜索的拒绝原因。
+When the search finds no complete route, `partial_candidates` records the contributions it found, the matching outputs, the inputs needed, and the corresponding gaps. Use these entries to look for missing upstream providers, implementations, or verification methods. They cannot run directly as route prefixes. `near_matches` gives the reasons for rejection across the search.
 
-默认由作者或外部 AI 选择路线。只有目标写明 `n:selection "pareto"`，用 `n:minimize` 或 `n:maximize` 指定至少一项指标，且在本次范围内比较完整、依据足够、唯一胜出时，`selected` 才给出候选 ID。`selection.reason` 区分并列、比较不确定和无路线。选中后仍要把候选的 `calls` 交给 `check-plan`。调用次数是搜索上限，不是研发代价。
+By default, the author or an external AI chooses the route. `selected` contains a candidate ID only if the goal declares `n:selection "pareto"`, specifies at least one metric with `n:minimize` or `n:maximize`, and a complete comparison within the current scope has sufficient evidence for a unique winner. `selection.reason` distinguishes a tie, an inconclusive comparison, and the absence of a route. Even after selection, submit the candidate's `calls` to `check-plan`. The call limit bounds the search. It does not measure research and development cost.
 
-提案阶段的语义分类覆盖目标、请求提供的知识候选、模型和领域本体。这样搜索可以检查候选使用的类型公理。某个候选图中的矛盾公理会使本次提案返回 `inconsistent`。计划核查会按实际选定调用收窄范围。
+At the proposal stage, semantic classification covers the goal, the candidate knowledge supplied in the request, the models, and the domain ontologies. This lets the search check the type axioms used by candidates. If an axiom in a candidate graph makes the proposal's classification scope inconsistent, the proposal returns `inconsistent`. Plan checking narrows the scope to the calls actually selected.
 
-请求中的 `max_calls` 是单条候选路线最多包含几次顶层调用，同一修订调用两次就占两个名额。`search_budget` 是本次搜索能做多少探索和比较，默认 10000。两者均为正整数；省略 `max_calls` 时，内核从候选数量和提交的路线长度确定界限，并在结果中返回本次采用的值。预算耗尽时看 `status: "unknown"`、`near_matches`、`explored` 和已经找到的候选。作者可以拿一条完整候选单独核查。[路线搜索](../../src/noema/route.py)
+`max_calls` limits the number of top-level calls in a single candidate route. Calling the same revision twice counts as two calls. `search_budget` limits the exploration and comparisons in this search and defaults to 10000. Both parameters take positive integers. If `max_calls` is omitted, the kernel determines the bound from the number of candidates and the length of the submitted route, then reports the value it used. If the budget runs out, inspect `status: "unknown"`, `near_matches`, `explored`, and the candidates found so far. The author can submit a complete candidate for a separate check. [Route search](../../src/noema/route.py)
 
-## 哪条路可行，哪条路更好
+## Feasibility and optimality
 
-`check-plan` 逐项解析提交的 `candidate`。每次调用给出组件及其修订图，采用独立实现时还要给出实现及其修订图。内核沿选定依赖检查类型见证、端口单位和对象、材料身份、资源与副作用、必过检查、范围以及硬约束。超出显式 `max_calls` 的路线会留下 `route_length_exceeded`。重复调用可在每一项的 `inputs`、`outputs` 中将局部端口名绑定到不同的数据键 IRI。例如，第一次调用的 `outputs.grams` 可写入 `urn:lab:first`，后续调用按该键取数；端口描述仍决定这个值代表什么。
+`check-plan` resolves the submitted `candidate` one call at a time. Each call specifies a component and its revision graph. A separate implementation also requires the implementation and its revision graph. Following the selected dependencies, the kernel checks type witnesses, port units and objects, material identity, resources and side effects, mandatory checks, scope, and hard constraints. It records `route_length_exceeded` for a route longer than an explicit `max_calls` limit.
 
-| 要回答的问题 | 从结果读什么 |
+For repeated calls, each entry's `inputs` and `outputs` can bind local port names to different data key IRIs. For example, the first call can write `outputs.grams` to `urn:lab:first` and a later call can read that key. The port description still determines what the value represents.
+
+| Question | How to read the result |
 | --- | --- |
-| 提交的路线能否交付目标？ | `feasibility: "feasible"`、`status: "ready"` 及 `plan_graph` 表示调用和连接已通过可行性核查，可交给 `run`。确定的端口错配、资源冲突等会阻断这条路线；`near_matches` 说明原因。 |
-| 给定范围内有更好的路线吗？ | 额外给 `optimality: true`。按目标声明的指标和聚合方式，若查到另一条可行路线在所有指标上至少一样好，且至少一项更好，返回 `optimality_status: "dominated"`。完整比较后无人占优为 `non_dominated`；指标缺失、比较范围不完整或预算耗尽且无占优见证时为 `unknown`。三者均可与可行路线的 `ready` 同时出现。 |
-| 目前的依据足够作结论吗？ | 分类未知时，精确核查不签发可执行计划。证据不足的探索计划可带 `unverified`，`advance` 会停下并列出缺口。已采用的必要语义前提矛盾时返回 `inconsistent`。 |
+| Can the submitted route deliver the goal? | `feasibility: "feasible"`, `status: "ready"`, and `plan_graph` indicate that the calls and connections passed feasibility checks. The plan can go to `run`. A definite port mismatch, resource conflict, or similar problem blocks this route. `near_matches` explains why. |
+| Is there a better route within the given scope? | Also pass `optimality: true`. Under the goal's metrics and aggregation rules, `optimality_status: "dominated"` means the planner found another feasible route at least as good on every metric and better on at least one. A complete comparison with no dominating route yields `non_dominated`. Missing metrics, incomplete coverage, or an exhausted budget without a witness of dominance leave the result `unknown`. All three outcomes can accompany `ready` for a feasible route. |
+| Is the current evidence sufficient to draw a conclusion? | When classification is unknown, checking the exact route cannot issue an executable plan. An exploratory plan with insufficient evidence may carry `unverified`. `advance` stops and lists the gaps. Contradictory semantic premises that the goal has adopted and requires yield `inconsistent`. |
 
-例如，作者提交两次调用并设置 `max_calls: 2`，逐步连线通过即可执行。即使请求了最优性比较，预算用尽后也可能同时得到 `feasibility: "feasible"` 和 `optimality_status: "unknown"`。反过来，搜到更便宜的完整方案即可给出占优见证。最优性始终取决于这次纳入哪些修订、调用上限、材料以及目标比较哪些指标。
+For example, an author submits two calls with `max_calls: 2`. Once the connections pass the checks at each step, the route can run. Even if the author requests an optimality comparison, the budget can run out with both `feasibility: "feasible"` and `optimality_status: "unknown"`. Conversely, finding a cheaper complete alternative can provide a witness of dominance. Optimality always depends on the revisions and materials in scope, the call limit, and the metrics the goal compares.
 
-## 调用与融合
+## Calls and joint implementations
 
-一个调用可以进入包含分支、循环或子组件的流程。若作者把几项处理融合成一个实现，外层路线按一次调用核查，映射关联被覆盖的各项组件修订与主张。核查还要检查公开端口能承担映射的接口、传递所需副作用和必过检查。证据要回答哪些承诺经过实测，以及组合后的结果是否达到整体验收条件。覆盖映射的写法见[组件作者指南](knowledge-and-reuse.md)。
+A call can enter a workflow with branches, loops, or subcomponents. When an author fuses several operations into a joint implementation, the planner checks it as one call in the outer route. Coverage mappings identify the component revisions and claims the implementation covers. Plan checking also verifies that the public ports support the mapped interfaces and that the implementation preserves the required side effects and mandatory checks. The evidence must identify which promises were tested and whether the combined result meets the overall acceptance criteria. The [component authoring guide](knowledge-and-reuse.md) describes how to write coverage mappings.
 
-## 多阶段规划
+## Planning in stages
 
-每阶段都有自己的目标和计划，也可用 `root_goal` 指向总目标。后续阶段通过 `previous_execution` 引用前一阶段。Noema 从已接受的执行或带条件完成的探索中提取实际交付物，并按新阶段端口检查继承值。继承值和相应条件以原数据键进入下一阶段，调用者不能覆盖它们。
+Each stage has its own goal and plan and can use `root_goal` to identify the overall goal. A subsequent stage references the preceding stage through `previous_execution`. Noema retrieves the actual deliverables from an accepted execution or a completed exploration with conditions, then checks the inherited values against the new stage's ports. Inherited values and their conditions enter the next stage under the original data keys. The caller cannot override them.
 
-阶段规划根据前次执行、计划、依赖和输出状态形成结果，并保留根目标与阶段执行之间的来源关系。
+Planning a stage takes account of the preceding execution, plan, dependencies, and output status. The result preserves the provenance links between the root goal and the stage executions.
 
-## 本体范围
+## Ontology scope
 
-`planning_scope` 用输入输出、断言前提和固定依赖反查提供者。`semantic_check` 列出 `selected_graphs`、`pins`、`bridges`、`conflicts` 和 `unresolved`。未采用的跨图关系以 `mapping_opportunities` 提示。正式采信要有明确依据，例如在目标上固定 `n:usesGraph` 或显式选择本体。分类缓存用规范化后的逻辑内容和引擎、模块摘要确定，另保留原始前提与本题身份。`cache.hit` 只说明复用了分类计算。
+`planning_scope` searches backward for providers using inputs, outputs, assertion premises, and pinned dependencies. `semantic_check` lists `selected_graphs`, `pins`, `bridges`, `conflicts`, and `unresolved`. Cross-graph relations that have yet to be adopted appear as suggestions in `mapping_opportunities`. Using them requires an explicit basis, such as pinning `n:usesGraph` on the goal or explicitly selecting an ontology. Normalized logical content and the digests of the engine and modules determine the classification cache key. The original premises and the identity of the current question are preserved separately. `cache.hit` indicates only that the classification computation was reused.
 
-默认本体语义包括 BFO、IAO、PROV-O 和 Noema Core。领域本体、IOF 工程词汇、QUDT、UCUM 等按需显式选择，或通过固定的 `owl:imports` 进入范围。缺失或含糊的导入会进入分类结果。SHACL 在发布阶段检查图结构，OWL 分类处理选定的公理范围。
+The default ontology scope includes BFO, IAO, PROV-O, and Noema Core. Domain ontologies, IOF engineering vocabulary, QUDT, UCUM, and other resources enter the scope through explicit selection as needed or through pinned `owl:imports`. The classification result reports missing or ambiguous imports. SHACL checks graph structure at publication time. OWL classification applies to the selected set of axioms.
 
-范围构造见[实现](../../src/noema/planning_scope.py)，领域本体的版本和导入见[本体与互操作](ontology-and-interoperability.md)。
+See the [scope construction code](../../src/noema/planning_scope.py) and [Ontologies and interoperability](ontology-and-interoperability.md) for domain ontology versions and imports.

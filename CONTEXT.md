@@ -1,55 +1,55 @@
-# Noema 领域术语
+# Noema glossary
 
-Noema 把可复用的工作知识、某个目标下选出的路线、路线的一次实际执行，以及对执行结果的判断分开记录。这样后续工作可以复用知识，也能追查每个结论的依据。
+Noema keeps separate records of reusable knowledge, the route chosen for a goal, each execution of that route, and the judgment about its results. Later work can draw on that knowledge and trace each conclusion back to its evidence.
 
-## 知识与路线
+## Knowledge and routes
 
-**组件**：一份由交付承诺、适用条件和验证责任界定的可复用知识。同一组件既能构成完整路线，也可以成为其他路线中的一步。
+A **component** is a reusable piece of knowledge defined by what it promises to deliver, when it applies, and what must be verified. The same component can form an entire route or serve as a step in another route.
 
-**主张**：组件对外提出的、需要在指定范围内核验的陈述。主张可以说明验证方法，证据可以逐项引用它。
+A **claim** is a statement a component makes that requires verification within a specified scope. A claim can specify a verification method, and evidence can cite individual claims.
 
-**作者决定**：正式收录时，作者比较已有组件后记录的选择，包含比较过的修订、理由、适用边界和待补证据。决定引用修订，不改变知识内容。
+An **author decision** records the author's choice after comparing existing components at the time of admission to the library. It identifies the revisions compared, the reasons for the choice, the limits of applicability, and any outstanding evidence needs. The decision refers to revisions without changing their contents.
 
-**实现**：兑现一个或多个组件主张的一种具体做法，例如一段程序、一个工作流或一次工具调用。一个组件可以有多个实现。
+An **implementation** is a concrete way to fulfill one or more component claims, such as a program, a workflow, or a tool invocation. A component can have several implementations.
 
-**覆盖映射**：融合实现承担哪些组件修订中哪些主张的记录。一次实际调用可引用多项映射。
+A **coverage mapping** records which claims of which component revisions a fused implementation takes responsibility for. A single invocation can reference several mappings.
 
-**目标**：希望得到的交付、必须发生的活动或要判定的问题，以及相应条件。要求主张成立和询问它是否成立是两种不同的验收要求。
+A **goal** specifies the outputs to deliver, the activities that must take place, or the questions to decide, along with the applicable conditions. Requiring a claim to hold and asking whether it holds impose different acceptance criteria.
 
-**情境**：本题采用的事实、来源、假设和约束。固定事实改变时另开分支；开放参数允许在同一契约内取不同值。旧执行记录不会随之改写。
+The **context** consists of the facts, sources, assumptions, and constraints adopted for a particular question. Changing a fixed fact starts a new branch. An open parameter can take different values under the same contract. Earlier execution records remain unchanged.
 
-**命题**：特定范围内，某个关系对具名实参的陈述。它的身份与哪种方法、哪次执行提供支持分开。采用一种方法，不等于该方法已经提供了证据。
+A **proposition** states that a relation holds for named arguments within a particular scope. Its identity is independent of the method or execution that supports it. Adopting a method does not by itself supply evidence.
 
-**位置与绑定**：位置是这一次需要或提供什么的具名端口。绑定指出实际选用的来源。同一概念可以出现在多个位置；使用同一份结果不等于做了两次实验。
+A **position** is a named port for something required or supplied in a particular instance. A **binding** identifies the source actually chosen for that position. The same concept can occupy several positions. Using one result twice does not establish that two experiments took place.
 
-**提案**：根据目标和可用知识找到的候选调用路线，或还无法形成路线的局部贡献。选定的完整候选经核查后才会形成可执行计划。
+A **proposal** describes a candidate sequence of calls found for a goal using the available knowledge. It can also describe a partial contribution when no complete route has yet been found. A complete candidate becomes an executable plan only after selection and checking.
 
-**计划**：已核查并固定组件、实现、输入来源和检查要求的调用路线。
+A **plan** is a checked sequence of calls with the components, implementations, input sources, and required checks pinned.
 
-**工程回执**将一次请求的目标、各轮计划与实际执行关联起来，保留尚待回答的问题。新请求可引用早先的回执形成分支。重查证据时并列显示原判断与当前适用性。
+A **project receipt** links the goal of a request to the plans and actual executions for each round. It keeps track of open questions. A new request can branch from an earlier receipt. Rechecking the evidence shows the original judgment alongside an assessment of whether it still applies.
 
-**搜索覆盖范围**记录检索预算内已考察的备选方案和停止原因。找到合格见证可以回答存在性问题，唯一性仍需要相应的证明。
+**Search coverage** records the alternatives examined within the search budget and why the search stopped. A qualifying witness can establish existence. Uniqueness requires its own proof.
 
-## 执行与依据
+## Execution and evidence
 
-**离线知识包**：可整体移交的固定图、依赖和原始材料，附有供接收工作区校验内容的清单。
+An **offline knowledge bundle** contains pinned graphs, dependencies, and original materials that can be transferred together. Its manifest lets the receiving workspace verify the contents.
 
-**执行**：某个计划的一次实际或仿真运行。一个计划可以有多次执行，每次执行有自己的记录和产物。
+An **execution** is a real or simulated run of a plan. Each run of the same plan has its own records and artifacts.
 
-**交接**：执行到事先声明的问题时，请人或外部 AI 交回工作结果和依据，或说明无法完成的原因。
+A **handoff** occurs when execution reaches a question declared in advance. A person or external AI returns the requested work and its justification, or explains why it could not be completed.
 
-**条件**：结论仍依赖的未证实前提。它随实际数据和控制依赖传播，可以继续探索，但不能当作已验证的事实。
+A **condition** is an unverified premise on which a conclusion still depends. It propagates along actual data and control dependencies. Exploration can continue as long as the premise remains identified as unverified.
 
-**材料记录**：描述一次工作可使用的数据、文件或实物来源的记录，并可指向具体样品或装置。
+A **material record** describes the source of data, files, or physical objects available for a particular task. It can identify an individual sample or device.
 
-**对象状态**：一次现实操作可以结束对象的旧状态并产生新状态。验收不合格不能撤销已发生的变化。模拟分支不改变现实状态。
+An **object state** can end when a real operation puts the object into a new state. A failed acceptance check cannot undo a change that has already occurred. A simulation branch leaves the real object unchanged.
 
-**证据**：与主张相关的观察、参考资料、检查结果及其来源。证据只能支持它实际覆盖的范围。
+**Evidence** includes observations, references, check results, and their sources as they relate to a claim. It supports only the scope it actually covers.
 
-**判断**：说明现有证据在指定范围内支持、拒绝或尚不能决定某项主张的结论。
+A **judgment** states whether the available evidence supports a claim, rules it out, or leaves it undecided within the specified scope.
 
-**检查器**：执行一次检查的程序或规则。
+A **checker** is a program or rule that performs a check.
 
-**验证器**：在一次判断中承担证据核查的组件，例如核对测量不确定度或抽样证书。仍使用普通修订、调用和输出检查。
+A **verifier** is a component that checks evidence for a judgment, for example by evaluating measurement uncertainty or checking a sampling certificate. It uses the same revisions, invocations, and output checks as any other component.
 
-**资格用例**：用固定输入、参考资料和判据检查一个组件及其实现的记录。预期拒绝错误输入的用例也可以通过。
+A **qualification case** records a check of a component and its implementation against fixed inputs, references, and criteria. A case can pass when the implementation correctly rejects invalid input.
