@@ -28,7 +28,8 @@ _FACETS = {
 } | (_IRIS - {"requiredComponent", "requiredGraph"})
 _RELATIONS = {"differentFromPort", "sameSourceAs", "projectFrom"}
 _PORT = _FACETS | _RELATIONS | {
-    "fields", "pointer", "requireActivity", "requiredComponent", "requiredGraph",
+    "schema",
+    "fields", "pointer", "requireActivity", "preferGiven", "requiredComponent", "requiredGraph",
 }
 
 
@@ -63,9 +64,9 @@ def _facets(spec):
     for key, value in spec.items():
         if key in _IRIS:
             result[key] = ref(value)
-        elif key == "requireActivity":
+        elif key in ("requireActivity", "preferGiven"):
             if not isinstance(value, bool):
-                raise ValueError("requireActivity must be boolean")
+                raise ValueError(f"{key} must be boolean")
             result[key] = value
         elif key in {"pointer", "sourcePointer"}:
             if not _text(value, key).startswith("/") or re.search(r"~(?![01])", value):
@@ -99,6 +100,12 @@ def ports(specs, root, direction):
             "@id": ids[name], "@type": "Port", "portName": name, "concept": ref(port["concept"]),
             "resource": "information", "valueType": "object", "encoding": "json", **_facets(port),
         }
+        if "schema" in port:
+            from . import usage
+
+            derived = usage.structural(port["schema"], "")
+            node.update({key: val for key, val in derived.items() if key not in port})
+            node["schema"] = literal(port["schema"])
         if ("projectFrom" in port) != ("pointer" in port):
             raise ValueError("A projection requires both projectFrom and pointer")
         for key in _RELATIONS & port.keys():
@@ -113,18 +120,28 @@ def ports(specs, root, direction):
         for i, field in enumerate(port.get("fields", [])):
             _fields(field, {"pointer"}, _FACETS)
             facets = _facets(field)
+            if "schema" in port:
+                facets = {**usage.structural(port["schema"], field["pointer"]), **facets}
             node.setdefault("field", []).append({"@id": f"{ids[name]}/field/{i}", **facets})
         nodes.append(node)
     return nodes
 
 
+def _effect(spec):
+    if "effect" not in spec:
+        return {}
+    if spec["effect"] not in ("pure", "read", "external", "delegated"):
+        raise ValueError("Unknown execution effect")
+    return {"effect": spec["effect"]}
+
+
 def binding(spec):
-    _fields(spec, {"source", "function"}, {"parameters"})
+    _fields(spec, {"source", "function"}, {"parameters", "effect"})
     if not re.fullmatch(r"urn:noema:blob:sha256:[0-9a-f]{64}", _text(spec["source"], "source")):
         raise ValueError("Expected a SHA-256 blob IRI for source")
     if not _text(spec["function"], "function").isidentifier():
         raise ValueError("Invalid function name")
-    result = {"source": ref(spec["source"]), "function": spec["function"]}
+    result = {"source": ref(spec["source"]), "function": spec["function"], **_effect(spec)}
     if "parameters" in spec:
         if not isinstance(spec["parameters"], dict):
             raise ValueError("Expected a parameters object")
@@ -168,21 +185,21 @@ class Workflow:
             claim.update(evidenceKind="test", minGrade=2, checker={
                 "@id": claim["@id"] + "/criterion", "evidenceKind": "test", **checker,
             })
-            check = self.step("verify", "Check", {**inputs, **outputs}, claim=ref(claim["@id"]))
+            check = self.step("verify", "Check", {**inputs, **outputs}, claim=ref(claim["@id"]), **_effect(checker))
             self.component["requiresCheck"] = ref(check["@id"])
         self.step("complete", "Final")
         self.nodes.extend(self.steps)
 
 
 def _bound(document, execution):
-    _fields(execution, {"mode", "source", "function"}, {"parameters", "checker"})
+    _fields(execution, {"mode", "source", "function"}, {"parameters", "checker", "effect"})
     if execution["mode"] != "bound":
         raise ValueError("Expected bound execution")
     workflow = Workflow(document)
     inputs = {p["portName"]: p["portName"] for p in workflow.component["inputPort"]}
     outputs = {p["portName"]: p["portName"] for p in workflow.component["outputPort"] if "projectFrom" not in p}
     implementation = {k: v for k, v in execution.items() if k not in {"mode", "checker"}}
-    workflow.step("execute", "Bound", inputs, outputs, **binding(implementation))
+    workflow.step("execute", "Bound", inputs, outputs, **binding({**_effect(workflow.component), **implementation}))
     checker = binding(execution["checker"]) if "checker" in execution else None
     workflow.finish(checker, inputs, outputs)
 
@@ -190,7 +207,7 @@ def _bound(document, execution):
 def draft(dataset, *, spec):
     _fields(
         spec, {"component", "version", "scope", "promise", "verification", "inputs", "outputs"},
-        {"title", "sources", "dependencies", "execution"},
+        {"title", "sources", "dependencies", "execution", "assertions", "effect"},
     )
     component = NamedNode(spec["component"]).value
     version = _text(spec["version"], "version")
@@ -202,7 +219,7 @@ def draft(dataset, *, spec):
         "verificationMethod": _text(spec["verification"], "verification"),
     }
     node = {
-        "@id": component, "@type": "Component", "version": version,
+        "@id": component, "@type": "Component", "version": version, **_effect(spec),
         "scope": ref(scope), "claim": claim, "description": _text(spec["scope"], "scope"),
     }
     if "title" in spec:
@@ -211,12 +228,18 @@ def draft(dataset, *, spec):
         if not isinstance(spec["sources"], list):
             raise ValueError("Expected a list of sources")
         node["dct:references"] = [_text(s, "source") for s in spec["sources"]]
-    if not spec["outputs"]:
-        raise ValueError("Expected at least one output port")
+    if not spec["outputs"] and 'execution' not in spec:
+        raise ValueError("Expected an output port or an executable contribution")
     for direction, key, relation in (("in", "input", "requires"), ("out", "output", "provides")):
         interface = ports(spec[key + "s"], graph, direction)
         node[key + "Port"] = interface
         node[relation] = [ref(c) for c in dict.fromkeys(p["concept"]["@id"] for p in interface)]
+    if "assertions" in spec:
+        from .inquiry import validate_assertions
+
+        validate_assertions(spec["assertions"], {p["name"] for p in spec["inputs"]},
+                            {p["name"] for p in spec["outputs"]})
+        node["assertions"] = literal(spec["assertions"])
     nodes = [node]
     deps = spec.get("dependencies", {})
     if not isinstance(deps, dict) or any(not isinstance(v, str) for v in deps.values()):

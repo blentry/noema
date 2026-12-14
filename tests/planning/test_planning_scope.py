@@ -5,15 +5,102 @@ from noema.graph_workspace import open_workspace
 from noema.ontology import modules
 from noema.planning_scope import checked_semantic_scope
 from noema.reasoning import classify
-from tests.support.vocabulary import BASE, ProtocolCase, document
+from tests.support.vocabulary import BASE, ProtocolCase, component, document
 
 
-ONTOLOGY_GRAPHS = [
-    module["graph"] for module in modules() if module.get("role") != "validation"
-]
+ONTOLOGY_GRAPHS = [module["graph"] for module in modules() if module.get("role") != "validation"]
 
 
 class PlanningScopeTests(ProtocolCase):
+    def test_a_pinned_dependency_does_not_request_its_own_call_inputs(self):
+        dependency = self.publish(
+            component("library", provides=":Other", properties=":library n:requires :Seed .")
+        )["graph"]
+        self.publish(component("report", properties=f":report n:usesGraph <{dependency}> ."))
+        seed = self.publish(component("seed", provides=":Seed"))["graph"]
+        response = self.result("propose", goal=self.goal())
+        self.assertEqual(response["status"], "proposed")
+        self.assertIn(dependency, response["semantic_check"]["pins"])
+        self.assertNotIn(seed, response["semantic_check"]["source_graphs"])
+
+    def test_unadopted_mapping_is_a_hint_even_for_an_explicit_candidate(self):
+        solver = self.publish(component("sensor", provides=":Measurement"))["graph"]
+        mapping = self.publish(document(BASE + "bridge", ":Measurement rdfs:subClassOf :Report ."))[
+            "graph"
+        ]
+        goal = self.goal()
+        call = {"component": BASE + "sensor", "graph": solver}
+        for action, params in (("propose", {}), ("check-plan", {"candidate": [call]})):
+            result = self.result(action, goal=goal, **params)
+            self.assertEqual(result["candidates"], [])
+            scope = result["semantic_check"]
+            self.assertNotIn(mapping, scope["source_graphs"])
+            self.assertEqual([o["graph"] for o in scope["mapping_opportunities"]], [mapping])
+        trusted = self.goal(f"n:requires :Report ; n:adopt <{mapping}>", name="trusted")
+        checked = self.checked(goal=trusted)
+        self.assertEqual(checked["status"], "ready", checked)
+        self.assertEqual([b["graph"] for b in checked["semantic_check"]["bridges"]], [mapping])
+
+    def test_an_adopted_intersection_finds_a_provider_by_inference(self):
+        taxonomy = self.publish(
+            document(
+                BASE + "definitions",
+                """
+            :schema a owl:Ontology . :Red a owl:Class . :Round a owl:Class .
+            :Report a owl:Class ; owl:equivalentClass [ a owl:Class ; owl:intersectionOf (:Red :Round) ] .
+        """,
+            ),
+            "ontology",
+        )["graph"]
+        solver = self.publish(
+            component(
+                "sensor",
+                provides=":Measured",
+                properties="""
+            :Measured a owl:Class ; rdfs:subClassOf :Red, :Round .
+        """,
+            )
+        )["graph"]
+        checked = self.checked(goal=self.goal(), ontology_graphs=[taxonomy])
+        self.assertEqual(checked["status"], "ready", checked)
+        self.assertTrue({taxonomy, solver} <= set(checked["semantic_check"]["source_graphs"]))
+
+    def test_broken_alternative_is_isolated_but_pin_and_submission_are_mandatory(self):
+        bad = self.publish(component("bad", properties=":x a :A, :B . :A owl:disjointWith :B ."))[
+            "graph"
+        ]
+        good = self.publish(component("good"))["graph"]
+        goal = self.goal()
+        response = self.result("propose", goal=goal)
+        self.assertEqual(response["status"], "proposed", response)
+        (candidate,) = response["candidates"]
+        self.assertEqual(candidate["calls"][0]["graph"], good)
+        self.assertEqual(response["semantic_check"]["conflicts"][0]["graphs"], [bad])
+        self.assertNotIn(bad, response["semantic_check"]["source_graphs"])
+        rejected = self.result(
+            "check-plan", goal=goal, candidate=[{"component": BASE + "bad", "graph": bad}]
+        )
+        self.assertEqual(rejected["status"], "inconsistent")
+        pinned = self.goal(f"n:requires :Report ; n:usesGraph <{bad}>", name="pinned")
+        self.assertEqual(self.result("propose", goal=pinned)["status"], "inconsistent")
+
+    def test_reverse_lookup_keeps_an_unrelated_inconsistency_outside_the_query(self):
+        source = self.publish(component("source", provides=":Reading"))["graph"]
+        report = self.publish(component("report", properties=":report n:requires :Reading ."))[
+            "graph"
+        ]
+        unrelated = self.publish(
+            component(
+                "broken", provides=":Unused", properties=":x a :A, :B . :A owl:disjointWith :B ."
+            )
+        )["graph"]
+        proposal = self.result("propose", goal=self.goal())
+        self.assertEqual(proposal["status"], "proposed", proposal)
+        scope = proposal["semantic_check"]
+        self.assertTrue({source, report} <= set(scope["source_graphs"]))
+        self.assertNotIn(unrelated, scope["source_graphs"])
+        self.assertEqual(self.result("classify", graphs=[unrelated])["status"], "inconsistent")
+
     def test_withdrawing_losing_candidate_does_not_change_selected_scope(self):
         losing = self.publish(self.constant_component("losing", 1))["graph"]
         winning = self.publish(self.constant_component("winning", 2))["graph"]
@@ -83,9 +170,7 @@ class PlanningScopeTests(ProtocolCase):
             self.assertNotIn(losing_graph, optimal_scope.graphs)
         del dataset
 
-        completed = self.result(
-            "run", plan=plan, execution=BASE + "run-after-loser-withdrawal"
-        )
+        completed = self.result("run", plan=plan, execution=BASE + "run-after-loser-withdrawal")
         self.assertEqual(completed["status"], "completed")
 
         self.result(
@@ -154,6 +239,9 @@ class PlanningScopeTests(ProtocolCase):
         self.assertEqual(checked["status"], "inconsistent")
         self.assertEqual(checked["submitted_calls"], candidate["calls"])
         self.assertIn(model_graph, checked["semantic_check"]["source_graphs"])
+        implicit = self.checked(goal=goal)
+        self.assertEqual(implicit["status"], "ready")
+        self.assertNotIn(model_graph, implicit["semantic_check"]["source_graphs"])
 
     def test_model_graph_is_in_checked_scope_and_can_make_classification_inconsistent(self):
         component_graph = self.publish(self.constant_component("solver", 1))["graph"]

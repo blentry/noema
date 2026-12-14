@@ -204,7 +204,7 @@ def _validate_registration(store, graph, digests):
                 digests[pin] = ws.fingerprint(store.quads_for_pattern(None, None, None, pin))
             if _one(store, pin, ws.DIGEST, graph) != Literal(digests[pin]):
                 raise ValueError(f"Assessment dependency checksum mismatch for {pin}")
-    elif kind not in {"proposal", "plan"} or n(kind.capitalize()) not in types:
+    elif kind not in {"proposal", "plan", "receipt"} or n(kind.capitalize()) not in types:
         raise ValueError(f"Invalid publication role for {graph}")
     if rows != expected:
         raise ValueError(f"Publication metadata differs for {graph}")
@@ -239,10 +239,13 @@ def _manifest_digest(manifest):
 
 
 def export_bundle(store, workspace, roots, destination):
+    from . import catalog
+
     roots = sorted({root.value if isinstance(root, NamedNode) else root for root in roots})
     if not roots:
         raise ValueError("Supply at least one bundle root")
     graphs, blobs, modules = _closure(store, map(NamedNode, roots))
+    catalog.verify(store, graphs)
     digests = {g: ws.fingerprint(store.quads_for_pattern(None, None, None, g)) for g in graphs}
     target = Path(destination).resolve()
     if target.exists():

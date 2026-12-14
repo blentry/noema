@@ -10,7 +10,10 @@ import subprocess
 from threading import Barrier
 from unittest.mock import patch
 
+from noema import catalog, graph_workspace as ws
 from noema.api import dispatch
+from noema.file_library import locked_library
+from noema.project import project_id, project_workspace
 from tests.support.vocabulary import BASE, DECISION, ProtocolCase, component, document
 
 
@@ -113,7 +116,7 @@ class FileLibraryTests(ProtocolCase):
             graph = component(
                 name,
                 states=f"""
-                :{name}-entry-1 a n:Data ; n:source <urn:noema:blob:{ref}> ;
+                :{name}-entry-1 a n:Data ; n:source <{ref}> ;
                     n:mediaType "application/json" ; n:resultKey :Report ; n:next :end .
                 :end a n:Final .
             """,
@@ -311,7 +314,7 @@ class FileLibraryTests(ProtocolCase):
         step = document(
             dependency,
             f"""
-            :reader-entry-1 a n:Data ; n:source <urn:noema:blob:{ref}> ;
+            :reader-entry-1 a n:Data ; n:source <{ref}> ;
                 n:mediaType "application/json" ; n:resultKey :Report ; n:next :finished .
             :finished a n:Final .
         """,
@@ -325,7 +328,7 @@ class FileLibraryTests(ProtocolCase):
         git(self.library, "commit", "-qm", "Reader with pinned data step")
         self.switch_to_fresh_clone()
         self.assertTrue(self.ask(revision, f":reader n:usesGraph <{dependency}> ."))
-        self.assertTrue(self.ask(dependency, f":reader-entry-1 n:source <urn:noema:blob:{ref}> ."))
+        self.assertTrue(self.ask(dependency, f":reader-entry-1 n:source <{ref}> ."))
         self.assertEqual(
             b64decode(self.result("blob", ref=ref)["data_base64"], validate=True), payload
         )
@@ -376,6 +379,85 @@ class FileLibraryTests(ProtocolCase):
                 self.assertEqual(
                     (restored["status"], restored["data"][BASE + "Report"]), ("completed", 78713)
                 )
+
+    def test_snapshot_is_validated_once_and_only_changes_are_projected(self):
+        for name in ("left", "right"):
+            self.accept(self.preview(document=self.constant_component(name, name)))
+        reader = self.base / "other-workspace"
+        self.result("discover", query="unrelated", workspace=reader)
+        first = catalog.metrics()
+        self.assertEqual(first["synced_graphs"], 2)
+        self.assertEqual(first["material_reads"], 2)
+        objects = project_workspace(reader, project_id(self.project)) / "objects"
+        self.assertFalse(objects.exists() and any(objects.iterdir()))
+        self.result("discover", query="unrelated", workspace=reader)
+        hot = catalog.metrics()
+        self.assertEqual(hot["synced_graphs"], 0)
+        self.assertEqual(hot["source_bytes"], 0)
+        self.assertEqual(hot["manifest_reads"], 0)
+
+        self.accept(self.preview(document=self.constant_component("next", 9)))
+        self.result("discover", query="unrelated", workspace=reader)
+        delta = catalog.metrics()
+        self.assertEqual(delta["synced_graphs"], 1)
+        self.assertEqual(delta["graph_reads"], 1)
+        self.assertEqual(delta["material_reads"], 1)
+
+    def test_warm_discovery_checks_only_selected_source_and_full_audit_checks_all(self):
+        for name in ("western", "eastern"):
+            self.accept(self.preview(document=self.constant_component(name, name)))
+        reader = self.base / "recipient"
+        directory = project_workspace(reader, project_id(self.project))
+        self.result("discover", workspace=reader, query="western")
+        manifest = json.loads((self.library / MANIFEST).read_bytes())
+        west = next(e for e in manifest["revisions"] if "western" in e["graph"])
+        for file in (west["path"], west["materials"][0]["path"]):
+            target = self.library / file
+            original = target.read_bytes()
+            target.write_bytes(b"x" * len(original))
+            try:
+                (card,) = self.result("discover", workspace=reader, query="eastern")["candidates"]
+                self.assertEqual(card["component"], BASE + "eastern")
+                self.assertEqual(catalog.metrics()["graph_reads"], 1)
+                self.assertEqual(catalog.metrics()["material_reads"], 1)
+                self.assertIn("error", self.request("discover", workspace=reader, query="western"))
+                with ws.open_workspace(directory, lock_root=reader) as store, locked_library(
+                    self.library, writing=False
+                ) as library, self.assertRaisesRegex(ValueError, "checksum"):
+                    library.synchronize(store, directory, audit=True)
+                del store
+            finally:
+                target.write_bytes(original)
+        self.assertEqual(len(self.result("discover", workspace=reader)["candidates"]), 2)
+
+    def test_missing_search_cache_rebuilds_from_rdf_after_reopening(self):
+        self.accept(self.preview(document=component("before")))
+        reader = self.base / "reader"
+        self.result("discover", workspace=reader, query="before")
+        database = project_workspace(reader, project_id(self.project)) / "catalog.sqlite3"
+        database.unlink()
+        (card,) = self.result("discover", workspace=reader, query="before")["candidates"]
+        self.assertEqual(card["component"], BASE + "before")
+        self.assertEqual(catalog.metrics()["synced_graphs"], 0)
+        self.assertGreater(catalog.metrics()["indexed_graphs"], 0)
+        self.assertEqual(catalog.metrics()["graph_reads"], 1)
+        self.assertTrue(database.exists())
+        database.write_bytes(b"invalid index")
+        with ws.open_workspace(database.parent, lock_root=reader) as store:
+            catalog.refresh(store)
+        del store
+        self.assertEqual(self.result("discover", workspace=reader, query="before")["candidates"], [card])
+
+    def test_direct_material_read_rechecks_origin_after_caching(self):
+        self.accept(self.preview(document=self.constant_component("origin", 23)))
+        reader = self.base / "reader"
+        (entry,) = json.loads((self.library / MANIFEST).read_bytes())["revisions"]
+        (blob,) = entry["materials"]
+        material = self.library / blob["path"]
+        args = {"ref": "urn:noema:blob:" + blob["digest"], "workspace": reader}
+        self.result("blob", **args)
+        material.write_bytes(b"24")
+        self.assertIn("error", self.request("blob", **args))
 
     def test_tampered_revision_is_not_discovered_or_executed(self):
         draft = self.constant_component("meter", 11)

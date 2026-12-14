@@ -1,9 +1,10 @@
 """Fixed case scopes bind versions, exact ranges and the independent attestation."""
 
 import unittest
-from pyoxigraph import Literal
+from pyoxigraph import Literal, NamedNode
 
 from noema import graph_workspace as ws
+from tests.evidence.test_verification_methods import FoundationCase
 from tests.support.assessment import CaseFixture, ex
 
 
@@ -50,7 +51,7 @@ class QualificationScopeTests(CaseFixture, unittest.TestCase):
         )
 
 
-class CoverageCertificateTests(CaseFixture, unittest.TestCase):
+class CoverageCertificateTests(FoundationCase, unittest.TestCase):
     """The fixtures only invoke a one-line integer expression or a sample identity."""
 
     def setUp(self):
@@ -85,11 +86,10 @@ class CoverageCertificateTests(CaseFixture, unittest.TestCase):
             self.replace(key, "value", term)
 
     def affine(self):
-        from noema.scope_evidence import INTERVAL
         from noema.workflow import TYPE, n
 
         self.select_verifier("integer-affine")
-        self.replace("claim", "predicate", INTERVAL)
+        self.replace("claim", "predicate", NamedNode("urn:noema:check:output.interval"))
         self.source("target", b'def run(v, p): return {"y": -2*v["x"]["reading"] + 23}')
         self.input({"reading": 4})
         for q in list(self.db.quads_for_pattern(ex("scope"), None, None, self.graph)):
@@ -104,11 +104,11 @@ class CoverageCertificateTests(CaseFixture, unittest.TestCase):
         self.params({"port": "y", "min": "3", "max": "23"})
 
     def population(self):
-        from noema.scope_evidence import SAMPLE, json_digest
+        from noema.scope_evidence import json_digest
 
         self.source("target", b'def run(v, p): return {"y": v["x"]}')
         self.select_verifier("finite-population")
-        self.replace("claim", "predicate", SAMPLE)
+        self.replace("claim", "predicate", NamedNode("urn:noema:check:population.success_fraction"))
         self.replace("case", "axis", Literal("uncertainty"))
         self.turtle(":proof a n:FinitePopulationCertificate .")
         population = list(map(str, range(10)))
@@ -184,7 +184,7 @@ class CoverageCertificateTests(CaseFixture, unittest.TestCase):
                 None,
                 Path(path),
                 "assess",
-                {"case": ex("case").value, "graphs": [self.graph.value]},
+                {"case": ex("case").value, "graphs": [g.value for g in self.revisions]},
             )
         self.assertEqual(
             (result["status"], result["scope"], result["positive"]),
@@ -299,7 +299,7 @@ class CoverageCertificateTests(CaseFixture, unittest.TestCase):
         self.affine()
         result = self.result()
         self.requirement("scope")
-        graphs = [self.graph, self.qgraph, NamedNode(result["assessment_graph"])]
+        graphs = [*self.revisions, self.qgraph, NamedNode(result["assessment_graph"])]
         self.assertEqual(entails(self.db, ex("need"), graphs)["status"], "pass")
         self.assertEqual(entails(self.db, ex("need"), graphs[:-1])["status"], "unknown")
         for prop, original, wrong in (
@@ -470,7 +470,7 @@ class CoverageCertificateTests(CaseFixture, unittest.TestCase):
                 f'n:version "1" ; n:port :in ; n:pointer "/reading" ; n:min 0 ; n:max {limit} .',
             )
             quads, report = check_plan(
-                self.db, self.qgraph, [self.graph, graph],
+                self.db, self.qgraph, [*self.revisions, graph],
                 candidate=[], load_blob=self.blobs.__getitem__,
             )
             self.assertEqual(report["status"], status, report["near_matches"])

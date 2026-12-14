@@ -1,24 +1,41 @@
 """Compare a pinned, independent physical observation using absolute error bounds."""
 
-from dataclasses import dataclass
-
 from pyoxigraph import Literal, NamedNode
 
-from .. import material_values
-from ..scope_evidence import TYPE, _blob, _json_material, n
+from noema import material_values
+from noema.scope_evidence import TYPE, _blob, _json_material, n
 
 GENERATED_BY = NamedNode("http://www.w3.org/ns/prov#wasGeneratedBy")
 
 
-@dataclass(frozen=True)
-class MeasurementResult:
-    kind: str
-    stage: str
-    code: str
-    detail: str = ""
+def run(values, parameters):
+    """Judge the whole closed interval, not just the central observation."""
+    request = values["request"]
+    observed, radius, tolerance = (
+        material_values.number(request[k]) for k in ("observed", "bound", "tolerance")
+    )
+    if min(radius, tolerance) < 0:
+        raise ValueError("Negative absolute bound")
+    residual = abs(observed - material_values.number(values["actual"]))
+    if residual + radius <= tolerance:
+        verdict, code = "pass", "pass"
+    elif residual - radius > tolerance:
+        verdict, code = "fail", "measurement_mismatch"
+    else:
+        verdict, code = "unknown", "uncertainty_overlap"
+    return {
+        "report": {
+            "decision": {"verdict": verdict, "code": code},
+            "comparison": {
+                "residual": str(residual),
+                "uncertaintyBound": str(radius),
+                "absoluteTolerance": str(tolerance),
+            },
+        }
+    }
 
 
-def verify(case, outputs, load):
+def prepare(case, load):
     """A measured output, its calibration and absolute uncertainty share one coordinate."""
     f = case.f
     try:
@@ -68,41 +85,32 @@ def verify(case, outputs, load):
             raise ValueError("Measurement requires an acquisition and method")
         basis = f.one(cal, "basis")
         _blob(basis, load)
-        case.measurement_basis.update(
-            [obs, error, cal, basis, measured, f.one(measured, "source")]
-        )
+        case.method_basis.update([obs, error, cal, basis, measured, f.one(measured, "source")])
         data, origins = case.lineage(case.materials.values(), load)
         measured_data, measured_origins = case.lineage([measured], load)
         if data & measured_data or origins & (measured_origins | {acquisition}):
             raise ValueError("Observation contributed to the prediction")
-        if any(
-            not f.values(m, "acquisitionId") for m in case.ancestors(case.materials.values())
-        ):
+        if any(not f.values(m, "acquisitionId") for m in case.ancestors(case.materials.values())):
             raise ValueError("Input acquisition independence is unknown")
         value = material_values.number(
-            material_values.at(_json_material(f, measured, load), f.one(obs, "observationPointer").value)
-        )
-        residual = abs(
-            value
-            - material_values.number(material_values.at(outputs["output/" + name], pointer))
+            material_values.at(
+                _json_material(f, measured, load), f.one(obs, "observationPointer").value
+            )
         )
         radius = material_values.number(f.one(error, "bound").value)
         tolerance = material_values.number(f.one(case.oracle, "absoluteTolerance").value)
         if min(radius, tolerance) < 0:
             raise ValueError("Negative absolute bound")
         case.comparison.update(
-            residual=Literal(str(residual)),
-            uncertaintyBound=Literal(str(radius)),
-            absoluteTolerance=Literal(str(tolerance)),
             hasUnit=unit,
             measurement=obs,
             uncertainty=error,
             calibration=cal,
         )
+        return (
+            {"observed": str(value), "bound": str(radius), "tolerance": str(tolerance)},
+            name,
+            pointer,
+        )
     except (KeyError, IndexError, TypeError, ValueError, ArithmeticError, OSError) as exc:
-        return MeasurementResult("unknown", "validation", "invalid_measurement", str(exc))
-    if residual + radius <= tolerance:
-        return MeasurementResult("accept", "validation", "pass")
-    if residual - radius > tolerance:
-        return MeasurementResult("reject", "validation", "measurement_mismatch")
-    return MeasurementResult("unknown", "validation", "uncertainty_overlap")
+        raise ValueError(str(exc)) from exc

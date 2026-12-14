@@ -2,14 +2,95 @@
 
 import ast
 from fractions import Fraction
+from io import BytesIO
+from tokenize import detect_encoding
 
 from pyoxigraph import Literal
 
-from .. import material_values
-from ..scope_evidence import (
-    INTERVAL, TYPE, _blob, _claim_params, _expect_properties, _interval,
-    _json_material, claim_predicate, n, require,
+from noema import knowledge, material_values
+from noema.scope_evidence import (
+    TYPE,
+    _blob,
+    _claim_params,
+    _expect_properties,
+    _materials,
+    _json_material,
+    _port_signature,
+    claim_predicate,
+    n,
+    require,
 )
+
+
+def _interval(facts, scope):
+    _expect_properties(
+        facts, scope, ("version", "port", "pointer", "min", "max", "subjectInstance")
+    )
+    port = facts.one(scope, "port")
+    pointer = facts.one(scope, "pointer").value
+    require(
+        pointer.startswith("/") and pointer[1:].isidentifier(), "Expected a named integer field"
+    )
+    low, high = (Fraction(facts.one(scope, p).value) for p in ("min", "max"))
+    require(low <= high, "Reversed input interval")
+    return port, pointer, low, high, facts.one(scope, "subjectInstance", True)
+
+
+def overlaps(a, outer, b, inner):
+    p, x, lo, hi, s = _interval(a, outer)
+    q, y, left, right, t = _interval(b, inner)
+    return (
+        p == q
+        and x == y
+        and (s is None or t is None or s == t)
+        and _port_signature(a, p) == _port_signature(b, q)
+        and max(lo, left) <= min(hi, right)
+    )
+
+
+def contains(outer, asserted, inner, requested, *, point, load):
+    port, path, lo, hi, subject = _interval(outer, asserted)
+    if not point:
+        other, pointer, left, right, identity = _interval(inner, requested)
+        return (
+            other == port
+            and pointer == path
+            and _port_signature(inner, other) == _port_signature(outer, port)
+            and (subject is None or identity == subject)
+            and lo <= left <= right <= hi
+        )
+    name = outer.one(port, "portName").value
+    fixed_inputs = _materials(inner, requested)
+    if set(fixed_inputs) != {name}:
+        return False
+    mat = fixed_inputs[name]
+    offered = inner.one(mat, "port")
+    if subject is not None and inner.one(offered, "subjectInstance", True) != subject:
+        return False
+
+    def read(facts, node):
+        names = [
+            g
+            for g in facts.graphs
+            if next(facts.db.quads_for_pattern(node, n("concept"), None, g), None)
+        ]
+        require(len(names) == 1, "Port definition must have one owner")
+        return knowledge.read_port(knowledge.Facts(facts.db, names[0]), node)
+
+    required_concept, target = read(outer, port)
+    concept, actual = read(inner, offered)
+    value = _json_material(inner, mat, load)
+    typed = material_values.point_port(actual, target, value)
+    integer = material_values.at(value, path)
+    return (
+        knowledge.Types(knowledge.Facts(inner.db, g) for g in inner.graphs).path(
+            concept, required_concept
+        )
+        is not None
+        and knowledge.match_port(typed, target, {}) is None
+        and type(integer) is int
+        and lo <= integer <= hi
+    )
 
 
 def _integer(value):
@@ -81,20 +162,18 @@ def _coefficients(raw, function, name, field, params):
     return _affine(out.values[0], args.args[0].arg, name, field)
 
 
-def verify(case, data, load):
+def prepare(case, load):
     f, spec = case.f, case.certificate
     require(len(case.claims) == 1 and case.expect == "pass", "Coverage proves one positive claim")
     (claim,) = case.claims
     predicate = claim_predicate(f, claim)
     params = _claim_params(f, claim)
-    kind = f.one(spec, TYPE)
     _expect_properties(f, spec, ())
     require(
-        kind == n("IntegerAffineCertificate")
-        and case.scope_kind == n("IntegerIntervalScope")
-        and case.axis == "verification"
+        case.scope_kind.value == case.verifier.policy["domain"]
         and case.target == Literal("realization")
-        and predicate == INTERVAL,
+        and predicate is not None
+        and predicate.value == case.verifier.assertion["relation"],
         "Affine coverage needs an explicitly declared integer interval and output.interval",
     )
     port, pointer, lo, hi, subject = _interval(f, case.scope)
@@ -112,9 +191,7 @@ def verify(case, data, load):
         bound = f.one(fields[pointer], prop, True)
         if bound is not None:
             limit = Fraction(bound.value)
-            require(
-                lo >= limit if prop == "min" else hi <= limit, "Domain exceeds input interface"
-            )
+            require(lo >= limit if prop == "min" else hi <= limit, "Domain exceeds input interface")
     witness = _json_material(f, case.materials[name], load)
     observed = material_values.at(witness, pointer)
     require(
@@ -129,9 +206,7 @@ def verify(case, data, load):
     entry = case.entry
     require(n("Bound") in f.values(entry, TYPE), "Affine coverage requires a direct Bound")
     require(
-        not any(
-            f.values(entry, p) for p in ("parameters", "resultKey", "module", "hasParameter")
-        ),
+        not any(f.values(entry, p) for p in ("parameters", "resultKey", "module", "hasParameter")),
         "Affine source must be a plain integer calculation",
     )
     output = params["port"]
@@ -148,42 +223,66 @@ def verify(case, data, load):
         n("Final") in f.values(f.one(entry, "next"), TYPE),
         "Expected a single complete affine calculation",
     )
-    require(not f.values(entry, "runtime") or f.values(entry, "runtime") == {n("Python")},
-            "The affine proof requires the inspected Python source to be the executed binding")
+    require(
+        not f.values(entry, "runtime") or f.values(entry, "runtime") == {n("Python")},
+        "The affine proof requires the inspected Python source to be the executed binding",
+    )
     source = f.one(entry, "source")
     function = f.one(entry, "function", True)
+    require(set(params) == {"port", "min", "max"}, "Incomplete affine claim")
+    minimum, maximum = Fraction(params["min"]), Fraction(params["max"])
+    # The claim and both the producer/consumer output interfaces must hold over the domain.
+    for output_port in {case.outputs[output]} | f.values(case.goal, "outputPort"):
+        require(not f.values(output_port, "field"), "An affine scalar cannot supply nested fields")
+        kind = f.one(output_port, "valueType", True)
+        require(kind in (None, Literal("integer"), Literal("number")), "Incompatible scalar output")
+        out_min, out_max = (f.one(output_port, p, True) for p in ("min", "max"))
+        if out_min is not None:
+            minimum = max(minimum, Fraction(out_min.value))
+        if out_max is not None:
+            maximum = min(maximum, Fraction(out_max.value))
+    case.certificate_basis.update(source=source, inputPort=port, outputPort=case.outputs[output])
+    raw = _blob(source, load)
+    encoding, _ = detect_encoding(BytesIO(raw).readline)
+    return (
+        {
+            "source": raw.decode(encoding),
+            "function": function.value if function else "run",
+            "input": name,
+            "pointer": pointer,
+            "min": str(lo),
+            "max": str(hi),
+            "witness": observed,
+            "output": {"port": output, "min": str(minimum), "max": str(maximum)},
+        },
+        output,
+        "",
+    )
+
+
+def _prove(request, actual):
+    pointer = request["pointer"]
+    require(
+        pointer.startswith("/") and pointer[1:].isidentifier(), "Expected a named integer field"
+    )
+    lo, hi = Fraction(request["min"]), Fraction(request["max"])
+    observed = _integer(request["witness"])
+    require(lo <= observed <= hi, "Witness lies outside the integer domain")
+    params = request["output"]
     a, b = _coefficients(
-        _blob(source, load), function.value if function else "run", name, pointer[1:], params
+        request["source"], request["function"], request["input"], pointer[1:], params
     )
     lower, upper = sorted((a * lo + b, a * hi + b))
     require(
         Fraction(params["min"]) <= lower <= upper <= Fraction(params["max"]),
         "The affine image exceeds the requested output interval",
     )
-    # The claim and both the producer/consumer output interfaces must hold over the domain.
-    for output_port in {case.outputs[output]} | f.values(case.goal, "outputPort"):
-        require(
-            not f.values(output_port, "field"), "An affine scalar cannot supply nested fields"
-        )
-        kind = f.one(output_port, "valueType", True)
-        require(
-            kind in (None, Literal("integer"), Literal("number")), "Incompatible scalar output"
-        )
-        out_min, out_max = (f.one(output_port, p, True) for p in ("min", "max"))
-        require(
-            (out_min is None or Fraction(out_min.value) <= lower)
-            and (out_max is None or upper <= Fraction(out_max.value)),
-            "The affine image exceeds a pinned output interface",
-        )
-    actual = data["output/" + output]
     require(
         type(actual) is int and actual == a * observed + b,
         "Output disagrees with the checked source",
     )
     return {
         "method": "integer_affine",
-        "source": source,
-        "inputPort": port,
         "pointer": pointer,
         "inputMin": str(lo),
         "inputMax": str(hi),
@@ -191,5 +290,20 @@ def verify(case, data, load):
         "intercept": str(b),
         "outputMin": str(lower),
         "outputMax": str(upper),
-        "outputPort": case.outputs[output],
     }
+
+
+def run(values, parameters):
+    try:
+        certificate = _prove(values["request"], values["actual"])
+    except (SyntaxError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
+        return {
+            "report": {
+                "decision": {
+                    "verdict": "unknown",
+                    "code": "unverified_certificate",
+                    "detail": str(exc),
+                }
+            }
+        }
+    return {"report": {"decision": {"verdict": "pass"}, "certificate": certificate}}

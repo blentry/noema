@@ -1,20 +1,23 @@
 """Versioned RDF source files in a local component library. library.json is the commit point."""
 
 from contextlib import contextmanager
+from contextvars import ContextVar
 import fcntl
+from functools import lru_cache
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
+import stat
 from tempfile import NamedTemporaryFile
 
 from pyoxigraph import Dataset, Literal, NamedNode, Quad, RdfFormat, Store, parse, serialize
 
-from . import bundle, graph_workspace as ws, ontology
+from . import bundle, catalog, graph_workspace as ws, ontology
 from .knowledge import n
 from .rdf import RDF_TYPE
-from .validation import component_classes, validate_graph
+from .validation import validate_graph
 
 
 MANIFEST = "library.json"
@@ -32,6 +35,9 @@ PINS = {
     )
 }
 BUILTINS = {m["graph"] for m in ontology.modules()}
+_CURRENT = ContextVar("locked_library", default=None)
+_SNAPSHOT = n("librarySnapshot")
+_ENTRY = n("libraryEntry")
 
 
 def _json(value):
@@ -82,17 +88,17 @@ def _tag(iri):
     return slug + "-" + sha256(iri.encode()).hexdigest()[:16]
 
 
-def _pins(quads, imports):
+def _pins(quads, owners):
     for q in quads:
         if q.predicate in PINS:
             if not isinstance(q.object, NamedNode):
                 raise ValueError(f"Expected revision IRI for {q.predicate}")
             yield q.object.value
         elif q.predicate == ontology.OWL_IMPORTS:
-            owners = imports.resolve(q.object)
-            if len(owners) != 1:
+            revisions = owners(q.object)
+            if len(revisions) != 1:
                 raise ValueError(f"Missing or ambiguous library ontology {q.object}")
-            yield owners[0]
+            yield next(iter(revisions))
 
 
 def _atomic_file(path, raw):
@@ -130,59 +136,122 @@ def locked_library(root, *, writing):
     fd = os.open(parent, os.O_DIRECTORY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX if writing else fcntl.LOCK_SH)
-        yield FileLibrary(root)
+        library = FileLibrary(root)
+        token = _CURRENT.set(library)
+        try:
+            yield library
+        finally:
+            _CURRENT.reset(token)
     finally:
         os.close(fd)
 
 
+def current_library(store=None, *, directory=None):
+    library = _CURRENT.get()
+    if library and (store is None or id(store) == library.store_id) and (
+        directory is None or Path(directory) == library.workspace
+    ):
+        return library
+    return None
+
+
+def _stamp(path):
+    catalog.count("metadata_checks")
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError(f"Expected a regular file: {path}")
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+@lru_cache(maxsize=4)
+def _manifest(path, stamp):
+    raw = path.read_bytes()
+    catalog.count("manifest_reads")
+    catalog.count("manifest_bytes", len(raw))
+    if _stamp(path) != stamp:
+        raise ValueError(f"Library changed during operation: {path}")
+    document = json.loads(raw)
+    if (
+        not isinstance(document, dict)
+        or type(document.get("format")) is not int
+        or document["format"] != FORMAT
+        or not isinstance(document.get("revisions"), list)
+    ):
+        raise ValueError(f"Invalid file library v{FORMAT} manifest {path}")
+    entries, fingerprints, materials = {}, {}, {}
+    for entry in document["revisions"]:
+        graph = NamedNode(entry["graph"]).value
+        if graph in entries or entry["kind"] not in SHAREABLE:
+            raise ValueError(f"Invalid or repeated library revision {graph}")
+        if "admission" in entry:
+            record = entry["admission"]
+            if not isinstance(record, dict) or record != _admission(
+                graph, entry["digest"], record.get("reuse_candidates"), record.get("decision")
+            ):
+                raise ValueError(f"Invalid admission checksum for {graph}")
+        entries[graph] = entry
+        fingerprints[graph] = _digest(_json(entry))
+        for blob in entry["materials"]:
+            materials.setdefault(blob["digest"], blob["path"])
+    return raw, _digest(raw), entries, fingerprints, materials
+
+
 class FileLibrary:
     def __init__(self, root):
-        self.root = root
-        self.manifest = root / MANIFEST
-        self.snapshot = self.manifest.read_bytes() if self.manifest.is_file() else None
-        self.entries = {}
-        if self.snapshot is None:
-            if root.exists() and (not root.is_dir() or any(root.iterdir())):
+        self.root = Path(root).resolve()
+        self.manifest = self.root / MANIFEST
+        self.stamp = _stamp(self.manifest)
+        self.store_id = self.workspace = None
+        self._checked = {}
+        self._selected = {}
+        if self.stamp is None:
+            if self.root.exists() and (not self.root.is_dir() or any(self.root.iterdir())):
                 raise ValueError(f"Expected {self.manifest} in existing nonempty library directory")
-            return
-        document = json.loads(self.snapshot)
-        if (
-            not isinstance(document, dict)
-            or type(document.get("format")) is not int
-            or document["format"] != FORMAT
-            or not isinstance(document.get("revisions"), list)
-        ):
-            raise ValueError(f"Invalid file library v{FORMAT} manifest {self.manifest}")
-        if self.manifest.is_symlink():
-            raise ValueError(f"Expected a regular manifest: {self.manifest}")
-        for entry in document["revisions"]:
-            graph = NamedNode(entry["graph"]).value
-            if graph in self.entries or entry["kind"] not in SHAREABLE:
-                raise ValueError(f"Invalid or repeated library revision {graph}")
-            if "admission" in entry:
-                record = entry["admission"]
-                if not isinstance(record, dict) or record != _admission(
-                    graph, entry["digest"], record.get("reuse_candidates"), record.get("decision")
-                ):
-                    raise ValueError(f"Invalid admission checksum for {graph}")
-            self.entries[graph] = entry
+            self.snapshot, self.digest, self.entries, self.fingerprints, self.materials = (
+                None, "empty", {}, {}, {}
+            )
+        else:
+            self.snapshot, self.digest, self.entries, self.fingerprints, self.materials = (
+                _manifest(self.manifest, self.stamp)
+            )
 
     def check_snapshot(self):
-        current = self.manifest.read_bytes() if self.manifest.is_file() else None
-        if current != self.snapshot:
+        if _stamp(self.manifest) != self.stamp:
             raise ValueError(f"Library changed during operation: {self.manifest}")
+
+    def _read(self, relative, digest, role, *, require_bytes=False):
+        path = self.path(relative)
+        stamp = _stamp(path)
+        if not require_bytes and stamp is not None and self._checked.get(relative) == (stamp, digest):
+            return
+        raw = path.read_bytes()
+        catalog.count(role + "_reads")
+        catalog.count(role + "_bytes", len(raw))
+        catalog.count("source_bytes", len(raw))
+        if _digest(raw) != digest or _stamp(path) != stamp:
+            raise ValueError(f"Library {role} checksum mismatch: {path}")
+        self._checked[relative] = (stamp, digest)
+        return raw
+
+    def read_material(self, ref, *, require_bytes):
+        self.check_snapshot()
+        path = self._selected.get(ref, self.materials[ref])
+        return self._read(path, ref, "material", require_bytes=require_bytes)
 
     def check_execution(self, pins):
         """Check only selected files between workflow steps, including external Git changes."""
         self.check_snapshot()
         for iri in pins:
             entry = self.entries[iri]
-            paths = [(entry["path"], entry["file_digest"])]
-            paths.extend((item["path"], item["digest"]) for item in entry["materials"])
-            for relative, digest in paths:
-                path = self.path(relative)
-                if _digest(path.read_bytes()) != digest:
-                    raise ValueError(f"Library checksum mismatch: {path}")
+            self._read(entry["path"], entry["file_digest"], "graph")
+            for item in entry["materials"]:
+                self._read(item["path"], item["digest"], "material")
+                self._selected[item["digest"]] = item["path"]
+            catalog.count("verified_graphs")
+        self.check_snapshot()
 
     def path(self, relative):
         path = Path(relative)
@@ -198,21 +267,37 @@ class FileLibrary:
             raise ValueError(f"Invalid library path {target}")
         return target
 
-    def synchronize(self, store, workspace):
-        """Verify the checkout before publishing its projection into this workspace."""
+    def synchronize(self, store, workspace, *, audit=False):
+        """Validate changed entries under the workspace lock before advancing its snapshot."""
+        self.store_id, self.workspace = id(store), Path(workspace)
+        key = str(self.root) + "\n" + self.digest
+        marker = Quad(ws.REGISTRY, _SNAPSHOT, Literal(key), ws.REGISTRY)
+        if audit:
+            self._checked.clear()
+        elif marker in store:
+            self.check_snapshot()
+            return
+        prior = list(store.quads_for_pattern(ws.REGISTRY, _SNAPSHOT, None, ws.REGISTRY))
+        if not prior and not self.entries and not any(
+            store.quads_for_pattern(ws.REGISTRY, ws.INDEXED, None, ws.REGISTRY)
+        ):
+            self.check_snapshot()
+            return
+        old = {}
+        for q in store.quads_for_pattern(ws.REGISTRY, _ENTRY, None, ws.REGISTRY):
+            graph, fingerprint = json.loads(q.object.value)
+            old[graph] = (fingerprint, q)
+        same_root = not audit and len(prior) == 1 and prior[0].object.value.rpartition("\n")[0] == str(self.root)
+        changed = {g for g, digest in self.fingerprints.items()
+                   if not same_root or g not in old or digest != old[g][0]}
+        removed = old.keys() - self.entries.keys()
         staged = Store()
-        new, objects = {}, {}
+        new = {}
         current = {NamedNode(g) for g in self.entries}
-        imports = ontology.ImportIndex(store, BUILTINS)
-        for iri in self.entries:
-            imports.owners[iri].add(iri)
-        dependencies = {}
-        for iri, entry in self.entries.items():
+        for iri in sorted(changed):
+            entry = self.entries[iri]
             graph = NamedNode(iri)
-            path = self.path(entry["path"])
-            raw = path.read_bytes()
-            if _digest(raw) != entry["file_digest"]:
-                raise ValueError(f"Library file checksum mismatch: {path}")
+            raw = self._read(entry["path"], entry["file_digest"], "graph", require_bytes=True)
             known = next(store.quads_for_pattern(graph, ws.DIGEST, None, ws.REGISTRY), None)
             kind = Literal(entry["kind"])
             if known and (
@@ -220,6 +305,8 @@ class FileLibrary:
                 or Quad(graph, ws.KIND, kind, ws.REGISTRY) not in store
             ):
                 raise ValueError(f"Conflicting library revision {iri}")
+            if known and ws.fingerprint(store.quads_for_pattern(None, None, None, graph)) != entry["digest"]:
+                raise ValueError(f"Workspace graph checksum mismatch for {iri}")
             if not known and store.contains_named_graph(graph):
                 raise ValueError(f"Library graph identity already in use: {iri}")
             # Also check the RDF digest: a checksum edited alongside a file cannot
@@ -230,26 +317,13 @@ class FileLibrary:
                 or any(q.graph_name != graph for q in rows)
                 or ws.fingerprint(rows) != entry["digest"]
             ):
-                raise ValueError(f"Library graph checksum or identity mismatch: {path}")
-            for q in rows:
-                if q.predicate == RDF_TYPE and q.object == ontology.OWL_ONTOLOGY:
-                    imports.owners[q.subject.value].add(iri)
-                    for version in rows.quads_for_subject(q.subject):
-                        if version.predicate == ontology.OWL_VERSION_IRI:
-                            imports.owners[version.object.value].add(iri)
-            dependencies[iri] = [
-                q for q in rows if q.predicate in PINS or q.predicate == ontology.OWL_IMPORTS
-            ]
+                raise ValueError(f"Library graph checksum or identity mismatch: {entry['path']}")
             refs = bundle.blob_refs(rows)
             blobs = entry["materials"]
             if {blob["digest"] for blob in blobs} != refs or len(blobs) != len(refs):
                 raise ValueError(f"Library material list differs for {iri}")
             for blob in blobs:
-                material = self.path(blob["path"])
-                data = material.read_bytes()
-                if _digest(data) != blob["digest"]:
-                    raise ValueError(f"Library material checksum mismatch: {material}")
-                objects[blob["digest"]] = data
+                self._read(blob["path"], blob["digest"], "material")
             if not known:
                 staged.extend(rows)
                 staged.extend(
@@ -259,35 +333,21 @@ class FileLibrary:
                     ]
                 )
                 new[graph] = entry["digest"]
-        for iri, pins in dependencies.items():
-            for dep in _pins(pins, imports):
-                if dep not in self.entries and dep not in BUILTINS:
-                    raise ValueError(f"Missing library dependency {dep} of {iri}")
-        if new or any("admission" not in entry for entry in self.entries.values()):
-            bundle._check_identities(staged, new, store)
-            for graph in new:
-                bundle._validate_registration(staged, graph, new)
-            # Shapes and subclass axioms may be supplied by another revision.
-            for graph in store.named_graphs():
-                if graph.value in BUILTINS or graph.value in self.entries or graph == ws.REGISTRY:
-                    staged.extend(store.quads_for_pattern(None, None, None, graph))
-            scope = set(map(NamedNode, self.entries)) | {NamedNode(g) for g in BUILTINS}
-            classes = component_classes(staged, scope, ws.COMPONENT)
-            for graph in current:
-                rows = Dataset(staged.quads_for_pattern(None, None, None, graph))
-                if (
-                    _requires_decision(rows, classes)
-                    and "admission" not in self.entries[graph.value]
-                ):
-                    raise ValueError(f"Missing admission for {graph}")
-                if graph not in new:
-                    continue
-                roots = {q.subject for q in rows if q.predicate == RDF_TYPE and q.object in classes}
-                validate_graph(staged, graph, rows, ws.COMPONENT, roots)
+        bundle._check_identities(staged, new, store)
+        for graph in new:
+            bundle._validate_registration(staged, graph, new)
+        self._validate(store, staged, current, new, changed, removed)
         self.check_snapshot()
-        for ref, raw in objects.items():
-            ws.write_blob(workspace, raw)
-        additions = []
+        if marker in store:
+            catalog.count("synced_graphs", len(changed))
+            return
+        # With no completion marker a retry revalidates the entire checkout.
+        for q in prior:
+            store.remove(q)
+        for iri in removed | changed.intersection(old):
+            store.remove(old[iri][1])
+        additions = [Quad(ws.REGISTRY, _ENTRY, Literal(json.dumps([g, self.fingerprints[g]])),
+                          ws.REGISTRY) for g in changed]
         for graph in new:
             additions.extend(staged.quads_for_pattern(None, None, None, graph))
             additions.extend(bundle._registry(staged, graph))
@@ -297,20 +357,72 @@ class FileLibrary:
         absent = indexed - current
         for graph in current - indexed:
             additions.append(Quad(ws.REGISTRY, ws.INDEXED, graph, ws.REGISTRY))
-        store.extend(additions)
         for q in list(store.quads_for_pattern(ws.REGISTRY, ws.ABSENT, None, ws.REGISTRY)):
             if q.object not in absent:
                 store.remove(q)
             else:
                 absent.remove(q.object)
-        store.extend(Quad(ws.REGISTRY, ws.ABSENT, graph, ws.REGISTRY) for graph in absent)
+        additions.extend(Quad(ws.REGISTRY, ws.ABSENT, graph, ws.REGISTRY) for graph in absent)
+        catalog.extend(store, [*additions, marker], new)
+        catalog.count("synced_graphs", len(changed))
+
+    def _validate(self, store, staged, current, new, changed, removed):
+        from .validation import SHAPES_GRAPH, SUBCLASS, EQUIVALENT
+
+        # Resolve imports globally only for ontology headers. A removed revision may
+        # still have users in the unchanged part of this manifest.
+        imports = ontology.ImportIndex(store, BUILTINS)
+        for iri in self.entries:
+            imports.owners[iri].add(iri)
+        for db in (store, staged):
+            for q in db.quads_for_pattern(None, RDF_TYPE, ontology.OWL_ONTOLOGY, None):
+                if q.graph_name in current:
+                    imports.owners[q.subject.value].add(q.graph_name.value)
+                    for v in db.quads_for_pattern(q.subject, ontology.OWL_VERSION_IRI, None, q.graph_name):
+                        imports.owners[v.object.value].add(q.graph_name.value)
+        for db in (store, staged):
+            for q in db.quads_for_pattern(None, ontology.OWL_IMPORTS, None, None):
+                if q.graph_name in current:
+                    list(_pins([q], imports.resolve))
+        for iri in removed:
+            for prop in PINS:
+                for q in store.quads_for_pattern(None, prop, NamedNode(iri), None):
+                    if q.graph_name in current:
+                        raise ValueError(f"Missing library dependency {iri} of {q.graph_name}")
+        extra = [q for prop in (SUBCLASS, EQUIVALENT)
+                 for q in staged.quads_for_pattern(None, prop, None, None)]
+        scope = current | set(map(NamedNode, BUILTINS))
+        classes = catalog.component_classes(store, graphs=scope, proposal=extra, inactive=())
+        if extra:
+            for cls in classes:
+                for q in store.quads_for_pattern(None, RDF_TYPE, cls, None):
+                    if q.graph_name in current and "admission" not in self.entries[q.graph_name.value]:
+                        raise ValueError(f"Missing admission for {q.graph_name}")
+        if new:
+            staged.extend(store.quads_for_pattern(None, None, None, SHAPES_GRAPH))
+        for iri in sorted(changed):
+            graph = NamedNode(iri)
+            db = staged if graph in new else store
+            rows = Dataset(db.quads_for_pattern(None, None, None, graph))
+            if _requires_decision(rows, classes) and "admission" not in self.entries[iri]:
+                raise ValueError(f"Missing admission for {graph}")
+            for dep in _pins(rows, imports.resolve):
+                if dep not in self.entries and dep not in BUILTINS:
+                    raise ValueError(f"Missing library dependency {dep} of {iri}")
+            if graph in new:
+                for q in rows.quads_for_subject(graph):
+                    if q.predicate == n("shapesGraph") and q.object not in new:
+                        staged.extend(store.quads_for_pattern(None, None, None, q.object))
+                        staged.extend(bundle._registry(store, q.object))
+                roots = {q.subject for q in rows if q.predicate == RDF_TYPE and q.object in classes}
+                validate_graph(staged, graph, rows, ws.COMPONENT, roots)
 
     def prepare(self, store, workspace, root):
         """Collect only declared revision pins and the byte references in those graphs."""
         entries, files = {}, {}
         pending = [root]
-        imports = ontology.ImportIndex(store)
-        classes = component_classes(store, ws.semantic_graphs(store), ws.COMPONENT)
+        imports = ontology.Closure(store)
+        classes = catalog.component_classes(store)
         while pending:
             graph = pending.pop()
             iri = graph.value
@@ -324,8 +436,9 @@ class FileLibrary:
             digest = ws.fingerprint(rows)
             if Quad(graph, ws.DIGEST, Literal(digest), ws.REGISTRY) not in store:
                 raise ValueError(f"Graph checksum mismatch for {graph}")
-            pending.extend(NamedNode(g) for g in _pins(rows, imports))
+            pending.extend(NamedNode(g) for g in _pins(rows, imports.owners))
             if iri in self.entries:
+                self.check_execution([iri])
                 entries[iri] = self.entries[iri]
                 continue
             if graph != root and _requires_decision(rows, classes):

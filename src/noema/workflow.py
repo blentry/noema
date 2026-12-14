@@ -57,7 +57,7 @@ from pyoxigraph import (
     Store,
 )
 
-from . import claim_proofs, cwl, knowledge, mappings, material_values, resources
+from . import claim_proofs, context, cwl, inquiry, knowledge, mappings, material_values, resources
 from .rdf import NOEMA
 
 RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
@@ -248,6 +248,8 @@ class State:
     input_ports: dict = field(default_factory=dict)
     output_ports: dict = field(default_factory=dict)
     external: bool | None = None
+    delegated: bool = False
+    delegated_source: str | None = None
     idempotent: bool = False
     runtime: str | None = None
 
@@ -464,6 +466,7 @@ class Program:
         edges = {p: _iri(self.one(node, p)).value for p in EDGES[kind]}
         s = State(kind, edges)
         s.external = self.external_effect(node)
+        s.delegated = self.values(node, n("effect")) == {Literal("delegated")}
         for p in {"next", "then", "else", "body", "join", "branch", "invokes"} - edges.keys():
             if (kind, p) not in {("Fork", "branch"), ("Invoke", "invokes")} and self.values(
                 node, n(p)
@@ -497,6 +500,11 @@ class Program:
             s.component, s.revision = interface, declaration
             s.claims = {_iri(c) for c in self.values(interface, n("claim"), declaration)}
             inherited = self.external_effect(callee, revision)
+            delegated = self.one(node, "delegatedSource", False)
+            if (delegated is not None and s.external is False
+                    and self.values(callee, n("effect"), revision) == {Literal("delegated")}):
+                s.delegated_source = _source(delegated)
+                inherited = False
             if inherited is not None:
                 s.external = inherited or bool(s.external)
             entries = self.values(callee, n("entry"), revision)
@@ -1060,18 +1068,19 @@ class Journal:
                 result.setdefault(claim.value, set()).update(c.value for c in limits)
         return result
 
-    def completed(self, plan):
+    def completed(self, plan, *, individual=False):
         if self.head is None:
             raise WorkflowError("Execution has no checkpoint")
-        if self.one(self.head, "status") != Literal("completed"):
+        status = self.one(self.head, "status")
+        if status != Literal("completed") and not (individual and status == Literal("rejected")):
             raise WorkflowError("Execution is not completed")
         if self.one(self.root, "executesPlan") != plan:
             raise WorkflowError("Execution belongs to a different plan")
-        if self.one(self.root, "status") != Literal("completed"):
+        if self.one(self.root, "status") != status:
             raise WorkflowError("Execution is not terminal and completed")
         judgment = self.one(self.root, "judgment")
         accepted = self.one(judgment, "accepted", False)
-        if accepted != Literal(True) and (
+        if not individual and accepted != Literal(True) and (
             accepted is not None or not self.values(judgment, "condition")
         ):
             raise WorkflowError("Execution has no accepted judgment or conditional result")
@@ -1247,6 +1256,14 @@ def _children(tokens, key):
     return [k for k in tokens if k.rpartition("/")[0] == key]
 
 
+def _caller(tokens, branch):
+    # Inside a fork the invocation frame remains on the suspended parent token.
+    while branch in tokens:
+        if stack := tokens[branch].stack:
+            return stack[-1].invocation
+        branch = branch.rpartition("/")[0]
+
+
 def _merge(tokens, key):
     parent = tokens[key]
     changed = {}
@@ -1407,6 +1424,65 @@ class Machine:
                     self.j.add(event, "port", port.node)
                 return False
         return True
+
+    def delivery(self, invocation, name, key, binding, conditions, evidence, projection=None):
+        j = self.j
+        record = _node(j.root.value, "delivery", key)
+        _, artifact, origins = binding
+        j.add(invocation, "returnedOutput", record)
+        j.add(record, "invocation", invocation)
+        j.add(record, "portName", Literal(name))
+        j.add(record, "dataKey", Literal(key))
+        j.add(record, "artifact", NamedNode(artifact))
+        for origin in origins:
+            j.add(record, "origin", NamedNode(origin))
+        if projection is not None:
+            j.add(record, "projection", projection)
+        j.conditions(record, conditions)
+        for check in evidence:
+            j.add(record, "evidence", check)
+            j.conditions(record, (v.value for v in j.values(check, "condition")))
+
+    def returned(self, caller, invoke, token, mapping, event):
+        j = self.j
+        invocation = caller.invocation
+        j.add(invocation, "returnedBy", event)
+        declared = {v.value for v in self.p.values(invoke.component, n("provides"), invoke.revision)}
+        nested = j.values(invocation, "parentInvocation")
+        for local, key in mapping.items():
+            if local not in token.deps.written or (
+                local not in invoke.output_ports and local not in declared
+            ):
+                continue
+            binding = token.binding(local)
+            # Even an equal-value rewrite has new origins and needs its own check.
+            tested = _node("tested", *binding)
+            evidence = [check for check in j.values(invocation, "checkEvidence")
+                        if tested in j.values(check, "testedBinding")]
+            if nested:
+                key = _node(invocation.value, "output", local).value
+            conditions = token.deps.active().union(token.deps.values.get(local, ()))
+            self.delivery(invocation, local, key, binding, conditions, evidence)
+
+    def projected(self, token, state, event):
+        j = self.j
+        source = _node(j.root.value, "delivery", state.inputs["input"])
+        invocation = j.one(source, "invocation", False)
+        if invocation is None:
+            return
+        invoke = self.p.states[j.one(invocation, "state").value]
+        port = invoke.output_ports.get(j.one(source, "portName").value)
+        if not port:
+            return
+        key = state.outputs["output"]
+        for node in self.p.values(invoke.component, n("outputPort"), invoke.revision):
+            _, view = self.p.read_port(invoke.revision, node)
+            if (view.rules.get("projectFrom") == port.node
+                    and view.rules["pointer"].value == state.connection["pointer"]
+                    and (not state.output_ports or state.output_ports["output"].name == view.name)):
+                self.delivery(invocation, view.name, key, token.binding(key),
+                              token.deps.values.get(key, ()), j.values(source, "evidence"), event)
+                return
 
     def persist_value(self, value):
         if not isinstance(value, bytes):
@@ -1719,6 +1795,12 @@ class Machine:
             if not resources.acquire(j, self.p, t.state, event):
                 return "rejected"
             local = _inputs(s, t.data).copy()
+            if s.delegated_source and s.delegated_source not in _blob_references(local):
+                raise WorkflowError("The delegated program differs from the pinned source")
+            if parent := _caller(tokens, key):
+                j.add(event, "parentInvocation", parent)
+            for source in set(s.inputs.values() if s.inputs else t.data):
+                j.add(event, "inputKey", Literal(source))
             t.stack.append(
                 Frame(t.state, t.data, t.loops, t.passed, t.external, t.deps, invocation=event)
             )
@@ -1756,6 +1838,7 @@ class Machine:
             claim_proofs.require_current(j, caller.invocation, {k: t.binding(k) for k in mapping})
             if invoke.coverage:
                 self.assess_coverage(invoke, caller, t, mapping, event)
+            self.returned(caller, invoke, t, mapping, event)
             active = t.deps.active()
             for local, dest in mapping.items():
                 if invoke.outputs or invoke.inputs or local in t.deps.written:
@@ -1863,7 +1946,12 @@ class Machine:
                 if s.runtime == "CWL12":
                     for iri in cwl.file_locations({**s.parameters, **values}):
                         j.add(event, USED, NamedNode(iri))
-                if s.runtime == "CWL12" or s.external or (s.kind == "Bound" and t.external):
+                external = s.external
+                if s.delegated and s.kind == "Bound" and (caller := _caller(tokens, key)):
+                    invoke = self.p.states[j.one(caller, "state").value]
+                    if invoke.delegated_source and invoke.delegated_source in _blob_references(values):
+                        external = False
+                if s.runtime == "CWL12" or external or (s.kind == "Bound" and t.external):
                     result, native_status = self.dispatch(s, values, event, tokens, key, step)
                     if native_status not in (None, "success"):
                         j.add(j.root, "nativeStatus", Literal(native_status))
@@ -1898,6 +1986,11 @@ class Machine:
                     j.add(event, "passed", Literal(result))
                 if result is not True:
                     return "rejected"
+                if invocation := _caller(tokens, key):
+                    j.add(invocation, "checkEvidence", event)
+                    names = [s.guard[0]] if s.guard else s.subject_ports or values
+                    for name in names:
+                        j.add(event, "testedBinding", _node("tested", *t.binding(s.inputs.get(name, name))))
                 t.passed.add(t.state)
             else:
                 outputs = _outputs(s, result)
@@ -1909,6 +2002,8 @@ class Machine:
                 t.data.update(outputs)
                 for name in outputs:
                     t.deps.write(name, conditions, origins)
+                if s.connection and "pointer" in s.connection and not _caller(tokens, key):
+                    self.projected(t, s, event)
         t.state = target
 
     def answer(self, tokens, answer, status):
@@ -1964,7 +2059,69 @@ class Machine:
             return "running"
         raise WorkflowError("Answer does not identify an outstanding request")
 
+    def inherit(self, plan, root):
+        from .history import check_mode, deliveries
+
+        j, p = self.j, self.p
+        prior_plan = p.one(plan, "previousStagePlan", False, graph=p.header)
+        if p.previous is not None:
+            prior = Journal(j.db, p.previous)
+            prior.completed(prior_plan or prior.one(p.previous, "executesPlan"))
+            j.add(j.root, USED, p.previous)
+        simulation = p.one(plan, "simulation", False, graph=p.header) == Literal(True)
+        history = {}
+        for key, (source, original) in p.stage_sources.items():
+            if source not in history:
+                history[source] = deliveries(j.db, source, read=self.load_blob, include_finals=True)
+                j.add(j.root, USED, source)
+            item = history[source].get(original)
+            if not item or key not in root.data or _json(item["value"]) != _json(root.data[key]):
+                raise WorkflowError(f"Inherited data differs from execution at {key}")
+            check_mode(item, simulation)
+            if item["conditions"]:
+                root.deps.values[key] = frozenset(item["conditions"])
+            root.deps.origins[key] = frozenset(item["origins"]) | {source.value}
+            binding = _node(j.root.value, "inherited", key)
+            j.add(j.root, "inherited", binding)
+            j.add(binding, "dataKey", Literal(key))
+            j.add(binding, "fromExecution", source)
+            j.add(binding, "fromKey", NamedNode(original))
+            j.conditions(binding, item["conditions"])
+            j.add(binding, "simulation", Literal(item["simulation"]))
+            if event := item.get("source_event"):
+                j.add(binding, "invocation", NamedNode(event))
+                j.add(binding, "artifact", NamedNode(item["artifact"]))
+                j.add(binding, "sourceJudgment", NamedNode(item["judgment"]))
+                for check in item["evidence"]:
+                    j.add(binding, "evidence", NamedNode(check))
+                if "dependencies" in item:
+                    j.add(binding, "inputDependencies", _literal(item["dependencies"]))
+                    for graph in item["dependency_graphs"]:
+                        j.add(binding, "usesGraph", NamedNode(graph))
+                    for concept in item["default_for"]:
+                        j.add(binding, "defaultFor", NamedNode(concept))
+
+    def inherited_evidence(self, root, judgment):
+        """Only unchanged, individually witnessed results can pass without a new check."""
+        j = self.j
+        supported = {}
+        for binding in j.values(j.root, "inherited"):
+            key = j.one(binding, "dataKey").value
+            if (key not in self.p.results or key in root.deps.written or root.deps.values.get(key)
+                    or j.values(binding, "condition") or not j.values(binding, "invocation")):
+                continue
+            checks = j.values(binding, "evidence")
+            if checks and j.one(binding, "artifact").value == root.binding(key)[1]:
+                supported[key] = binding
+        if not supported or supported.keys() != self.p.results:
+            return False
+        for binding in supported.values():
+            j.add(judgment, "inheritedEvidence", binding)
+        return True
+
     def finish(self, status, root):
+        from .history import index_returns
+
         j = self.j
         evidence = {
             q.subject for q in j.db.quads_for_pattern(None, TYPE, n("CheckEvidence"), j.root)
@@ -2008,8 +2165,14 @@ class Machine:
         for gap in gaps:
             j.add(judgment, "unverified", gap)
         j.conditions(judgment, limits)
-        if status == "rejected" or (evidence and not gaps and not limits):
-            j.add(judgment, "accepted", Literal(status == "completed"))
+        decision = inquiry.evaluate(self.p, j, root, judgment, status, read=self.load_blob)
+        index_returns(j, self.p)
+        answer = decision["accepted"] if decision is not None else None
+        if status == "rejected" or answer is False:
+            j.add(judgment, "accepted", Literal(False))
+        elif not gaps and not limits and (decision is None or answer is True):
+            if evidence or (answer is True and not self.p.results) or self.inherited_evidence(root, judgment):
+                j.add(judgment, "accepted", Literal(True))
         return status
 
 
@@ -2053,7 +2216,13 @@ def run(
     with _EXECUTION_LOCKS[hash(execution) % len(_EXECUTION_LOCKS)], resources.guard(dataset, plan):
         p = Program(dataset, plan, execution)
         fingerprint = p.fingerprint()
+        from .assessment import rules_digest
+        from .history import check_sources
+
+        rules = Literal(rules_digest())
         j = Journal(dataset, execution)
+        if not j.head or inputs is not None:
+            inputs = context.inputs(dataset, plan, inputs)
         actions = Actions(j, max_actions, deadline)
         if revoked is not None and type(revoked) is not bool and not callable(revoked):
             raise WorkflowError("revoked must be a boolean or callable")
@@ -2072,6 +2241,7 @@ def run(
             if (
                 j.one(execution, "executesPlan") != plan
                 or j.one(execution, "revision").value != fingerprint
+                or j.one(execution, "rulesDigest", False) != rules
             ):
                 raise WorkflowError("Execution is pinned to a different plan revision")
             if inputs is not None and j.one(execution, "initialData") != _literal(inputs):
@@ -2087,6 +2257,12 @@ def run(
             j.add(execution, TYPE, n("WorkflowRun"))
             j.add(execution, "executesPlan", plan)
             j.add(execution, "revision", Literal(fingerprint))
+            j.add(execution, "rulesDigest", rules)
+            simulation = p.one(plan, "simulation", False, graph=p.header) == Literal(True)
+            goal_graph = p.one(plan, "goalGraph", False, graph=p.header)
+            if goal_graph and any(dataset.quads_for_pattern(None, n("inputValues"), None, goal_graph)):
+                check_sources(dataset, context.for_plan(dataset, plan), simulation)
+            j.add(execution, "simulation", Literal(simulation))
             j.add(execution, "initialData", _literal(inputs or {}))
             for graph in p.graphs:
                 j.add(execution, "usesGraph", graph)
@@ -2096,27 +2272,7 @@ def run(
             if not machine.materials_match(p.initial_ports, tokens["root"].data, execution):
                 status = machine.finish("rejected", tokens["root"])
             elif p.previous is not None or p.stage_sources:
-                prior_plan = p.one(plan, "previousStagePlan", False, graph=p.header)
-                history = {}
-                sources = {source for source, _ in p.stage_sources.values()}
-                if p.previous is not None:
-                    sources.add(p.previous)
-                for source in sources:
-                    prior = Journal(dataset, source)
-                    expected = prior_plan if source == p.previous else None
-                    history[source] = prior.completed(expected or prior.one(source, "executesPlan"))
-                    j.add(execution, USED, source)
-                for key, (source, original) in p.stage_sources.items():
-                    previous = history[source]
-                    if original not in previous.data or _json(previous.data[original]) != _json(
-                        inputs[key]
-                    ):
-                        raise WorkflowError(f"Inherited data differs from execution at {key}")
-                    if original in previous.deps.values:
-                        tokens["root"].deps.values[key] = previous.deps.values[original]
-                    tokens["root"].deps.origins[key] = previous.deps.origins.get(
-                        original, frozenset()
-                    ) | {source.value}
+                machine.inherit(plan, tokens["root"])
             j.commit(tokens, steps, status)
 
         if observed_action is not None:
@@ -2185,6 +2341,7 @@ def run(
         if judgment is not None:
             result["judgment"] = judgment.value
             result["claim_results"] = claim_proofs.report(j, judgment)
+            result.update(inquiry.report(j, judgment) or {})
             if conditions := j.values(judgment, "condition"):
                 result["conditions"] = sorted(c.value for c in conditions)
             if gaps := j.values(judgment, "unverified"):
@@ -2221,15 +2378,24 @@ def run(
         return result
 
 
-def completed_outputs(dataset: Store, execution_iri, plan_iri, *, load_blob=None):
-    """Read completed deliveries with their own conditions, preserving pinned blob IRIs."""
+def completed_frame(dataset, execution_iri, plan_iri, *, individual=False):
     execution, plan = _iri(execution_iri), _iri(plan_iri)
     journal = Journal(dataset, execution)
-    root = journal.completed(plan)
+    root = journal.completed(plan, individual=individual)
     program = Program(dataset, plan, execution)
     fingerprint = Literal(program.fingerprint())
     if journal.one(execution, "revision") != fingerprint:
         raise WorkflowError("Execution is pinned to a different plan revision")
+    return journal, program, root
+
+
+def completed_outputs(dataset: Store, execution_iri, plan_iri, *, load_blob=None):
+    """Read completed deliveries with their own conditions, preserving pinned blob IRIs."""
+    _, program, root = completed_frame(dataset, execution_iri, plan_iri)
+    return result_bindings(_iri(plan_iri), program, root, load_blob)
+
+
+def result_bindings(plan, program, root, load_blob):
     data = root.data
     result = {}
     for binding in sorted(program.values(plan, n("resultBinding"), program.header), key=str):

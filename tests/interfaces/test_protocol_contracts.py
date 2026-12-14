@@ -15,6 +15,8 @@ from noema.contracts import ACTIONS, tool_schema
 
 
 VALID = {
+    "explore": {"query": "measurement"},
+    "advance": {"request": "study/1", "want": ["urn:test:output"]},
     "open-project": {},
     "export-bundle": {"roots": ["urn:test:root"], "directory": "bundle"},
     "import-bundle": {"directory": "bundle"},

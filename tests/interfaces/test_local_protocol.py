@@ -199,6 +199,8 @@ class LocalProtocolTests(ProtocolCase):
         path.write_bytes(original)
         self.assertIn("error", self.request("blob", file=path.name))
         ref = self.result("blob", file=str(path))["ref"]
+        self.assertRegex(ref, r"^urn:noema:blob:sha256:[0-9a-f]{64}$")
+        self.assertIn("error", self.request("blob", ref=ref.removeprefix("urn:noema:blob:")))
         path.write_bytes(b"second capture")
         self.assertNotEqual(self.result("blob", file=str(path))["ref"], ref)
         self.assertEqual(base64.b64decode(self.result("blob", ref=ref)["data_base64"]), original)

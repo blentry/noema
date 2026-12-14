@@ -195,7 +195,7 @@ class StageAliasTests(ProtocolCase):
 
         terms = BASE + "reading-types/v1"
         self.publish(document(terms, ":Concrete rdfs:subClassOf :Reading ."))
-        next_goal = self.goal("n:requires :Reading", name="successor")
+        next_goal = self.goal(f"n:requires :Reading ; n:usesGraph <{terms}>", name="successor")
         proposal = self.result("propose", goal=next_goal, previous_execution=previous)
         self.assertEqual(proposal["status"], "proposed", proposal)
         (candidate,) = proposal["candidates"]

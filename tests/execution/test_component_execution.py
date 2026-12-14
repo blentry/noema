@@ -41,7 +41,7 @@ class ComponentExecutionTests(ProtocolCase):
         raw = b"\xff\x00observation"
         ref = "sha256:" + sha256(raw).hexdigest()
         self.assertEqual(result["data"][BASE + "Report"], {"@id": "urn:noema:blob:" + ref})
-        self.assertEqual(b64decode(self.result("blob", ref=ref)["data_base64"]), raw)
+        self.assertEqual(b64decode(self.result("blob", ref="urn:noema:blob:" + ref)["data_base64"]), raw)
         self.assertTrue(
             self.ask(
                 job["execution"],

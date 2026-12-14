@@ -22,7 +22,7 @@ class ReasoningTests(unittest.TestCase):
         store.load(
             input=f"""
                 @prefix owl: <http://www.w3.org/2002/07/owl#> .
-                <urn:test:domain> a owl:Ontology ; owl:imports <{modules['iof-core']['version_iri']}> .
+                <urn:test:domain> a owl:Ontology ; owl:imports <{modules["iof-core"]["version_iri"]}> .
             """,
             format=RdfFormat.TURTLE,
             to_graph=extension,
@@ -64,8 +64,12 @@ class ReasoningTests(unittest.TestCase):
             to_graph=second,
         )
         store.add(
-            Quad(header, NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"),
-                 ontology.OWL_ONTOLOGY, derived)
+            Quad(
+                header,
+                NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"),
+                ontology.OWL_ONTOLOGY,
+                derived,
+            )
         )
         for graph in (first, second):
             store.add(Quad(graph, KIND, Literal("ontology"), REGISTRY))
@@ -81,7 +85,7 @@ class ReasoningTests(unittest.TestCase):
                 "urn:noema:ontology:bfo:2020",
                 "urn:noema:ontology:iao:2022-11-07",
                 "urn:noema:ontology:prov-o:2013-04-30",
-                "urn:noema:ontology:noema-core:4.0.0",
+                "urn:noema:ontology:noema-core:7.0.0",
             },
         )
 
@@ -90,8 +94,14 @@ class ReasoningTests(unittest.TestCase):
         ontology.load(store)
         extension = NamedNode("urn:test:missing-import")
         target = NamedNode("urn:test:not-installed")
-        store.add(Quad(extension, NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"),
-                       ontology.OWL_ONTOLOGY, extension))
+        store.add(
+            Quad(
+                extension,
+                NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"),
+                ontology.OWL_ONTOLOGY,
+                extension,
+            )
+        )
         store.add(Quad(extension, ontology.OWL_IMPORTS, target, extension))
         selected = ontology.scope(store, [extension])
         result = classify(store, selected)
@@ -196,6 +206,47 @@ class ReasoningTests(unittest.TestCase):
         self.assertNotEqual(first["result_ref"], second["result_ref"])
         self.assertNotEqual(first["evidence_graph"], second["evidence_graph"])
 
+    def test_value_only_revision_reuses_inference_with_its_own_goal_and_evidence(self):
+        store = Store()
+
+        def check(name, value, unit="K"):
+            goal = NamedNode("urn:test:" + name)
+            store.load(
+                input=f'''
+                    @prefix n: <{NOEMA}> .
+                    @prefix owl: <http://www.w3.org/2002/07/owl#> .
+                    @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+                    n:Goal a owl:Class . n:inputValues a owl:AnnotationProperty .
+                    n:available a owl:ObjectProperty ; rdfs:domain <urn:test:Bound> .
+                    <urn:test:Bound> a owl:Class .
+                    {goal} a n:Goal ; n:inputValues "{value}" ; n:available [ n:unitCode "{unit}" ] .
+                ''',
+                format=RdfFormat.TURTLE,
+                to_graph=goal,
+            )
+            return classify(store, [goal], diagnostics=True)
+
+        first = check("first", 273)
+        second = check("second", 274)
+        self.assertFalse(first["cache_hit"])
+        self.assertTrue(second["cache_hit"])
+        self.assertEqual(first["cache_key"], second["cache_key"])
+        for key in ("input_digest", "result_ref", "evidence_graph", "reasoning_graph"):
+            self.assertNotEqual(first[key], second[key])
+        current = NamedNode("urn:test:second")
+        evidence = NamedNode(second["evidence_graph"])
+        self.assertIn(
+            Quad(current, NamedNode(NOEMA + "inputValues"), Literal("274"), evidence), store
+        )
+        inferred = NamedNode(second["reasoning_graph"])
+        self.assertTrue(
+            any(store.quads_for_pattern(current, None, NamedNode("urn:test:Bound"), inferred))
+        )
+        self.assertFalse(
+            any(store.quads_for_pattern(NamedNode("urn:test:first"), None, None, inferred))
+        )
+        self.assertFalse(check("third", 274, "m")["cache_hit"])
+
     def test_unknown_is_recorded_and_can_be_retried(self):
         store = Store()
         unknown = classify(store, timeout_seconds=0.001)
@@ -203,6 +254,33 @@ class ReasoningTests(unittest.TestCase):
         root = NamedNode(unknown["result_ref"])
         self.assertIn(Quad(root, NamedNode(NOEMA + "reason"), Literal("timeout"), root), store)
         self.assertEqual(classify(store)["status"], "consistent")
+
+    def test_restriction_operands_and_property_facts_are_logical_cache_inputs(self):
+        store = Store()
+
+        def check(index, filler, actual):
+            graph = NamedNode(f"urn:test:restriction:{index}")
+            store.load(
+                input=f"""
+                @prefix t: <urn:test:> .
+                @prefix owl: <http://www.w3.org/2002/07/owl#> .
+                @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+                t:A a owl:Class ; owl:disjointWith t:B . t:B a owl:Class .
+                t:p a owl:ObjectProperty .
+                t:Subject a owl:Class ; rdfs:subClassOf [ a owl:Restriction ;
+                    owl:onProperty t:p ; owl:allValuesFrom t:{filler} ] .
+                t:s a t:Subject ; t:p t:item . t:item a t:{actual} .
+            """,
+                format=RdfFormat.TURTLE,
+                to_graph=graph,
+            )
+            return classify(store, [graph], diagnostics=True)
+
+        results = [check(1, "A", "A"), check(2, "B", "A"), check(3, "B", "B")]
+        self.assertEqual(
+            [r["status"] for r in results], ["consistent", "inconsistent", "consistent"]
+        )
+        self.assertEqual(len({r["cache_key"] for r in results}), 3)
 
     def test_workspace_call_includes_installed_modules(self):
         store = Store()

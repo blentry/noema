@@ -41,8 +41,8 @@ def component_classes(dataset, graphs, component, proposal=()):
     return {
         candidate
         for candidate in candidates
-        if isinstance(candidate, NamedNode) and types.path(candidate, component, class_only=True)
-        is not None
+        if isinstance(candidate, NamedNode)
+        and types.path(candidate, component, class_only=True) is not None
     }
 
 
@@ -81,3 +81,19 @@ def validate_graph(dataset, graph, quads, component, component_roots):
     conforms, _, report = validate(data_graph=data, shacl_graph=shapes, inference="none")
     if not conforms:
         raise ValueError(f"RDF graph violates its SHACL shape: {report}")
+    from . import context, inquiry
+    from .knowledge import n, read_port
+
+    facts = Facts(data_store, graph)
+    for quad in data_store.quads_for_pattern(None, n("schema"), None, graph):
+        read_port(facts, quad.subject)
+    for root in component_roots:
+        inquiry.assertions(facts, root)
+    for goal in data_store.quads_for_pattern(None, RDF_TYPE, n("Goal"), graph):
+        questions = inquiry.answers(facts, goal.subject)
+        activities = inquiry.activities(facts, goal.subject)
+        if not (questions or activities or facts.values(goal.subject, n("requires"))):
+            raise ValueError("Expected a delivery, question or activity")
+        if facts.values(goal.subject, n("inputValues")):
+            context.bindings(dataset, facts)
+        context.conflicts(dataset, facts)

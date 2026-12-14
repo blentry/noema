@@ -4,10 +4,10 @@ import unittest
 from pyoxigraph import Literal
 
 from noema.workflow import BLOB
-from tests.support.assessment import CaseFixture
+from tests.evidence.test_verification_methods import FoundationCase
 
 
-class MeasurementEvidenceTests(CaseFixture, unittest.TestCase):
+class MeasurementEvidenceTests(FoundationCase, unittest.TestCase):
     def setUp(self):
         super().setUp()
         self.select_verifier("measurement")
@@ -63,3 +63,12 @@ class MeasurementEvidenceTests(CaseFixture, unittest.TestCase):
         )
         result = self.result()
         self.assertEqual((result["positive"], result["verdict"]), (False, "unknown"))
+
+    def test_an_unmarked_execution_is_not_a_measurement_record(self):
+        self.turtle(
+            ":measured <http://www.w3.org/ns/prov#wasGeneratedBy> :run . "
+            ":run a n:WorkflowRun ."
+        )
+        self.assertEqual(self.result()["code"], "invalid_measurement")
+        self.turtle(":run n:simulation true .")
+        self.assertEqual(self.result()["code"], "invalid_measurement")

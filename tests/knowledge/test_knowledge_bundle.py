@@ -74,7 +74,7 @@ class KnowledgeBundleTests(ProtocolCase):
         return snapshot
 
     def _read_blob(self, ref):
-        return b64decode(self.result("blob", ref=ref)["data_base64"])
+        return b64decode(self.result("blob", ref=BLOB_IRI + ref)["data_base64"])
 
     def test_import_preserves_assessment_and_dependencies_and_is_idempotent(self):
         assessment = self.assessment["assessment_graph"]
@@ -110,7 +110,7 @@ class KnowledgeBundleTests(ProtocolCase):
         imported = set(self.result("inspect")["graphs"])
         self.assertTrue(source.keys() <= imported, source.keys() - imported)
         self.assertNotIn(unrelated, imported)
-        self.assertIn("error", self.request("blob", ref=unrelated_blob))
+        self.assertIn("error", self.request("blob", ref=BLOB_IRI + unrelated_blob))
         self.assertEqual(self._snapshot(source), source)
         self.assertIn(assessment, self.result("impact", graph=self.revision)["assessments"])
 
@@ -182,7 +182,7 @@ class KnowledgeBundleTests(ProtocolCase):
                         self.result("discover", output=ex("number").value)["candidates"], []
                     )
                     for ref in self.expected_bytes:
-                        self.assertIn("error", self.request("blob", ref=ref), ref)
+                        self.assertIn("error", self.request("blob", ref=BLOB_IRI + ref), ref)
 
     def test_registry_is_required_and_terminal_pointer_must_be_unique(self):
         self._export_bundle()
@@ -353,7 +353,7 @@ class PublicGraphBundleTests(ProtocolCase):
             }
             <= set(self.result("inspect")["graphs"])
         )
-        self.assertEqual(b64decode(self.result("blob", ref=ref)["data_base64"]), b"7")
+        self.assertEqual(b64decode(self.result("blob", ref=BLOB_IRI + ref)["data_base64"]), b"7")
         self.assertEqual(self.result("run", plan=plan, execution=execution), result)
 
     def test_transitive_pinned_modules_and_graph_names_used_as_plain_values(self):

@@ -9,7 +9,7 @@ from pyoxigraph import Literal, NamedNode, Quad
 
 from . import graph_workspace as ws
 from .contracts import ACTIONS, validate_request
-from . import file_library, governance, resources
+from . import catalog, file_library, governance, resources
 from .library_graph import discover
 from .knowledge import n
 from .project import open_project, project_id, project_root, project_workspace
@@ -22,6 +22,8 @@ def _select(requested, available, label):
 
 
 def _extensions(dataset, p):
+    if not p.get("ontology_graphs"):
+        return ()
     modules = [m["graph"] for m in ws.ontology.modules() if m["role"] != "validation"]
     return _select(
         p.get("ontology_graphs", ()), modules + ws.available_graphs(dataset, "ontology"), "ontology"
@@ -29,21 +31,37 @@ def _extensions(dataset, p):
 
 
 def _knowledge(dataset, p, key, *, include_unavailable=False):
+    if key in p:
+        inactive = set() if include_unavailable else governance.unavailable_graphs(dataset)
+        return _select(
+            p[key],
+            {
+                g
+                for g in p[key]
+                if any(ws.is_available(dataset, g, k, inactive) for k in ("knowledge", "model"))
+            },
+            "knowledge graph",
+        )
     published = ws.published(dataset, "knowledge") + ws.published(dataset, "model")
     available = ws.available_graphs(dataset, "knowledge") + ws.available_graphs(dataset, "model")
     choices = published if include_unavailable else available
     return _select(p.get(key, available), choices, "knowledge graph")
 
 
-def _route(dataset, directory, p, action):
-    from . import route, stages
+def _route(dataset, directory, p, action, *, preview=None):
+    from . import history, route, stages
     from .governance import unavailable_graphs
-    from .planning_scope import checked_semantic_scope
-    from .reasoning import classify
+    from .planning_scope import planning_scope
 
     goal = p["goal"]
-    _select([goal], ws.available_graphs(dataset, "goal"), "goal")
     inactive = unavailable_graphs(dataset)
+    project = dataset
+    if preview:
+        from .requirements import Preview
+
+        dataset = Preview(dataset, preview)
+    if not ws.is_available(dataset, goal, "goal", inactive):
+        raise ValueError(f"Unavailable or unpublished goal: {goal}")
     read = partial(ws.read_blob, directory)
     stage, handoff = stages.context(
         dataset,
@@ -52,47 +70,40 @@ def _route(dataset, directory, p, action):
         p.get("previous_execution"),
         read=read,
         inactive=inactive,
-        executions=ws.project_executions(dataset),
     )
     inherited = {concept: item["source_port"] for concept, item in handoff.items()}
-    knowledge = _knowledge(
-        dataset, p, "knowledge_graphs", include_unavailable=action == "check-plan"
+    # A model describes a particular situation. Only an explicit choice or an
+    # actual dependency makes its assertions premises of this investigation.
+    knowledge = (
+        _knowledge(dataset, p, "knowledge_graphs", include_unavailable=action == "check-plan")
+        if "knowledge_graphs" in p
+        else None
     )
-    port_graphs = {port.graph.value for port in inherited.values() if port is not None}
-    ontology_graphs = _extensions(dataset, p)
-    if action == "propose":
-        roots = {goal, *port_graphs, *knowledge}
-        if stage and "root_goal" in stage:
-            roots.add(stage["root_goal"])
-        semantic_scope = ws.ontology.scope(dataset, roots, ontology_graphs)
-        route_graphs = set(knowledge) | set(semantic_scope)
-    else:
-        scope = checked_semantic_scope(
-            dataset,
-            goal,
-            p["candidate"],
-            knowledge_graph_iris=knowledge,
-            ontology_graph_iris=ontology_graphs,
-            goal_graph_iris=([stage["root_goal"]] if stage and "root_goal" in stage else ()),
-            inherited=inherited,
-            optimality=p.get("optimality", False),
-        )
-        if inactive.intersection(scope.required_graphs):
-            return {
-                "status": "blocked",
-                "goal": goal,
-                "candidates": [],
-                "selected": None,
-                "submitted_calls": p["candidate"],
-                "near_matches": [{"reason": "unavailable_revision"}],
-            }
-        semantic_scope = set(scope.graphs)
-        route_graphs = set(scope.graphs)
-    if inactive.intersection(semantic_scope):
-        raise ValueError("The semantic scope pins an unavailable revision")
-    semantic = classify(dataset, semantic_scope)
+    scope = planning_scope(
+        dataset,
+        goal,
+        candidate=p.get("candidate"),
+        knowledge_graph_iris=knowledge,
+        ontology_graph_iris=_extensions(dataset, p),
+        inactive=inactive,
+        goal_graph_iris=([stage["root_goal"]] if stage and "root_goal" in stage else ()),
+        inherited=inherited,
+        optimality=p.get("optimality", False),
+    )
+    if inactive.intersection(scope.required_graphs):
+        return {
+            "status": "blocked",
+            "goal": goal,
+            "candidates": [],
+            "selected": None,
+            "submitted_calls": p.get("candidate"),
+            "near_matches": [{"reason": "unavailable_revision"}],
+        }
+    catalog.verify(project, scope.graphs)
+    scope, semantic = scope.classify(dataset)
+    semantic.update(scope.diagnostics(semantic), metrics=scope.metrics)
     checking = action == "check-plan"
-    if semantic["status"] == "inconsistent":
+    if semantic["status"] == "inconsistent" or checking and semantic["status"] != "consistent":
         result = {
             "status": semantic["status"],
             "goal": goal,
@@ -104,24 +115,31 @@ def _route(dataset, directory, p, action):
         if checking:
             result.update(submitted_calls=p["candidate"], optimality=p.get("optimality", False))
         return result
-    graphs = route_graphs | port_graphs | set(ws.available_graphs(dataset, "assessment"))
+    graphs = set(scope.graphs) | set(ws.available_graphs(project, "assessment"))
     inferred = semantic.get("reasoning_graph")
     if inferred and dataset.contains_named_graph(NamedNode(inferred)):
         graphs.add(inferred)
     options = {
-        key: p[key] for key in ("candidate", "optimality", "search_budget", "max_calls") if key in p
+        key: p[key]
+        for key in ("candidate", "optimality", "search_budget", "max_calls", "search")
+        if key in p
     }
+    if any(dataset.quads_for_pattern(None, n("decide"), None, NamedNode(goal))):
+        options["proofs"] = history.eligible(dataset, goal, read=read, inactive=inactive)
     quads, result = (route.check_plan if checking else route.propose)(
         dataset,
         goal,
         graphs,
         stage=stage,
         inherited=inherited,
+        history=handoff,
         load_blob=read,
         semantic_basis=semantic["result_ref"],
-        semantic_unknown=semantic["status"] == "unknown",
+        semantic_unknown=semantic["status"] == "unknown" or scope.incomplete,
         **options,
     )
+    if preview:
+        return {**result, "semantic_check": semantic}
     kind = "plan" if checking else "proposal"
     node = NamedNode(result[kind + "_graph"])
     publication = Quad(node, ws.KIND, Literal(kind), ws.REGISTRY)
@@ -138,16 +156,45 @@ def _route(dataset, directory, p, action):
 def _handle(dataset, workspace, directory, action, p, library=None):
     if workspace is not None:
         governance.sync_dispositions(dataset, workspace)
+    if action in {"advance", "explore"} or (
+        action == "inspect" and ("receipt" in p or "task" in p)
+    ):
+        from . import work
+
+        def invoke(name, **params):
+            if name == "analyze":
+                document = params.pop("document")
+                return _route(
+                    dataset,
+                    directory,
+                    {**params, "goal": document["@id"]},
+                    "propose",
+                    preview=document,
+                )
+            return _handle(dataset, None, directory, name, params, library)
+
+        if action == "advance":
+            return work.advance(dataset, directory, invoke, p)
+        if action == "explore":
+            return work.explore(dataset, invoke, p)
+        return work.inspect(dataset, directory, **p)
+    if action == "open-project":
+        from .verifiers import install
+
+        return {"foundations": install(dataset, partial(ws.write_blob, directory))}
     if action in {"export-bundle", "import-bundle"}:
         from .bundle import export_bundle, import_bundle
 
         bundle_dir = Path(p["directory"])
         if action == "export-bundle":
             return export_bundle(dataset, directory, p["roots"], bundle_dir)
-        return import_bundle(dataset, directory, bundle_dir)
+        result = import_bundle(dataset, directory, bundle_dir)
+        catalog.refresh(dataset)
+        return result
     if action == "deliver":
         from .delivery import deliver
 
+        catalog.verify(dataset, p["graph"])
         return deliver(dataset, directory, p["graph"], p["implementation"], p["directory"])
     if action == "impact":
         from .governance import impact
@@ -161,18 +208,27 @@ def _handle(dataset, workspace, directory, action, p, library=None):
             governance.sync_dispositions(dataset, workspace)
         return result
     if action == "blob":
+        from .workflow import BLOB, _source
+
         if "file" in p:
             path = Path(p["file"])
             ref = ws.write_blob(directory, path.read_bytes())
             file_library.remember_name(directory, ref, path.name)
-            return {"ref": ref}
+            return {"ref": BLOB + ref}
         return {
             "ref": p["ref"],
-            "data_base64": b64encode(ws.read_blob(directory, p["ref"])).decode(),
+            "data_base64": b64encode(
+                ws.read_blob(directory, _source(NamedNode(p["ref"])))
+            ).decode(),
         }
     if action == "inspect":
         if "graph" in p:
-            return {"document": ws.export_graph(dataset, p["graph"])}
+            result = {"document": ws.export_graph(dataset, p["graph"])}
+            if p.get("current"):
+                from .work import recheck
+
+                result["recheck"] = recheck(dataset, directory, p["graph"])
+            return result
         return {"graphs": sorted(graph.value for graph in dataset.named_graphs())}
     if action == "import-model":
         from .sysml import import_model
@@ -205,10 +261,11 @@ def _handle(dataset, workspace, directory, action, p, library=None):
 
         return draft(dataset, **p)
     if action == "draft-component":
-        if "from_plan" in p:
+        if "from_plan" in p or "from_receipt" in p:
             from .extraction import draft
-        else:
-            from .authoring import draft
+
+            return draft(dataset, save_blob=partial(ws.write_blob, directory), **p)
+        from .authoring import draft
 
         return draft(dataset, **p)
     if action == "admit":
@@ -232,6 +289,13 @@ def _handle(dataset, workspace, directory, action, p, library=None):
     if action == "assess":
         from .assessment import assess
 
+        catalog.verify(
+            dataset,
+            {
+                q.graph_name
+                for q in dataset.quads_for_pattern(NamedNode(p["case"]), None, None, None)
+            },
+        )
         return assess(
             dataset,
             p["case"],
@@ -301,7 +365,9 @@ def dispatch(workspace, message, *, library=None):
         validate_request(action, parameters)
         root = project_root(parameters.pop("project_root"))
         if action == "open-project":
-            return {"action": action, "result": open_project(root)}
+            project = open_project(root)
+            if not parameters.get("foundations"):
+                return {"action": action, "result": project}
         for field in ("file", "directory"):
             if field in parameters and not Path(parameters[field]).is_absolute():
                 raise ValueError(f"{field} must be an absolute path")
@@ -319,8 +385,13 @@ def dispatch(workspace, message, *, library=None):
                 # the checkout is missing a file or midway through a git switch.
                 if (
                     action == "inspect"
-                    and "graph" in parameters
-                    and dataset.contains_named_graph(NamedNode(parameters["graph"]))
+                    and not parameters.get("current")
+                    and (
+                        "receipt" in parameters
+                        or "task" in parameters
+                        or "graph" in parameters
+                        and dataset.contains_named_graph(NamedNode(parameters["graph"]))
+                    )
                 ):
                     result = _handle(dataset, workspace, directory, action, parameters)
                 else:
@@ -329,6 +400,8 @@ def dispatch(workspace, message, *, library=None):
                         result = _handle(dataset, workspace, directory, action, parameters, catalog)
             finally:
                 del dataset
+        if action == "open-project":
+            result.update(project)
         return {"action": action, "result": result}
     except (OSError, ValueError, SyntaxError, KeyError, TypeError, RuntimeError) as error:
         return {

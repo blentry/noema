@@ -103,6 +103,7 @@ class Port:
     name: str
     facets: dict
     rules: dict = data_field(default_factory=dict)
+    schema: dict | None = None
 
     def witness(self):
         result = {"graph": self.graph.value, "name": self.name}
@@ -116,8 +117,8 @@ def position(port, concept):
 
 
 _RULES = frozenset("""
-    dataKey requireActivity requiredComponent requiredGraph differentFromPort sameSourceAs
-    projectFrom pointer fromExecution fromKey
+    dataKey requireActivity preferGiven requiredComponent requiredGraph differentFromPort sameSourceAs
+    projectFrom pointer fromExecution fromKey derivedFromActivity
 """.split())
 
 
@@ -133,7 +134,7 @@ _FACETS = frozenset(
 def _port_facets(facts, node):
     rows = facts.rows.get(node, {})
     result = {}
-    supported = _FACETS | _RULES | {"portName", "concept", "direction", "field"}
+    supported = _FACETS | _RULES | {"portName", "concept", "direction", "field", "schema"}
     unknown = sorted(
         p.value
         for p in rows
@@ -196,7 +197,7 @@ def read_port(facts, node):
         if len(terms) != 1:
             raise ValueError(f"Ambiguous {prop} on {node}")
         (term,) = terms
-        if prop == "requireActivity":
+        if prop in ("requireActivity", "preferGiven"):
             if term not in (Literal(True), Literal(False)):
                 raise ValueError(f"Expected boolean {prop} on {node}")
         elif prop == "pointer":
@@ -208,7 +209,13 @@ def read_port(facts, node):
     for left, right in (("projectFrom", "pointer"), ("fromExecution", "fromKey")):
         if (left in rules) != (right in rules):
             raise ValueError(f"{left} requires {right} on {node}")
-    return concepts[0], Port(node, facts.graph, name.value, facets, rules)
+    from . import usage
+
+    declarations = facts.values(node, n("schema"))
+    schema = None
+    if declarations:
+        schema = usage.read(declarations, node, facets)
+    return concepts[0], Port(node, facts.graph, name.value, facets, rules, schema)
 
 
 def match_port(source, target, bindings):
@@ -261,7 +268,7 @@ def bound_output(port, bindings):
             key, value = bindings[variable]
             resolved[key] = value
         facets[path] = resolved
-    return Port(port.node, port.graph, port.name, facets, port.rules)
+    return Port(port.node, port.graph, port.name, facets, port.rules, port.schema)
 
 
 def component_membership(facts, root, types):

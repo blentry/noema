@@ -4,7 +4,20 @@
 @prefix owl: <http://www.w3.org/2002/07/owl#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 
-n:ontology a owl:Ontology ; owl:versionInfo "4.0.0" .
+n:ontology a owl:Ontology ; owl:versionInfo "7.0.0" .
+n:schema a owl:AnnotationProperty .
+n:study a owl:AnnotationProperty .
+n:coverageRecord a owl:AnnotationProperty .
+n:observationRecord a owl:AnnotationProperty .
+n:methodPolicy a owl:AnnotationProperty .
+n:historyAnchor a owl:DatatypeProperty .
+
+n:Receipt a owl:Class .
+n:workRecord a owl:AnnotationProperty .
+n:derivedFromActivity a owl:ObjectProperty .
+n:effect a owl:AnnotationProperty .
+n:delegatedSource a owl:ObjectProperty .
+n:adoptionBasis a owl:AnnotationProperty .
 
 n:Component a owl:Class ; rdfs:subClassOf obo:IAO_0000030 ;
     rdfs:comment "A reusable specification identified independently of a particular implementation or release."@en .
@@ -47,6 +60,23 @@ n:available a owl:ObjectProperty .
 n:availablePort a owl:ObjectProperty ; rdfs:range n:Port .
 n:requiredPort a owl:ObjectProperty ; rdfs:range n:Port .
 n:requireActivity a owl:DatatypeProperty .
+n:preferGiven a owl:DatatypeProperty .
+n:adopt a owl:ObjectProperty .
+n:inherit a owl:DatatypeProperty .
+n:inputValues a owl:AnnotationProperty .
+n:assumptions a owl:AnnotationProperty .
+n:decide a owl:AnnotationProperty .
+n:activities a owl:AnnotationProperty .
+n:assertions a owl:AnnotationProperty .
+n:proposition a owl:ObjectProperty .
+n:argumentBinding a owl:ObjectProperty .
+n:proofSource a owl:ObjectProperty .
+n:decisionRecord a owl:DatatypeProperty .
+n:decisionPlan a owl:DatatypeProperty .
+n:stepPosition a owl:DatatypeProperty .
+n:returnedOutput a owl:ObjectProperty .
+n:returnedBy a owl:ObjectProperty .
+n:parentInvocation a owl:ObjectProperty .
 n:requiredComponent a owl:ObjectProperty ; rdfs:range n:Component .
 n:requiredGraph a owl:ObjectProperty .
 n:differentFromPort a owl:ObjectProperty ; rdfs:range n:Port .

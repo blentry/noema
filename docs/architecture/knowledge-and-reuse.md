@@ -12,6 +12,8 @@
 
 已有修订满足需求时，在候选调用中引用它。若交付承诺相同而实现不同，可为该组件修订发布独立实现。交付承诺或适用范围改变时，记录修订、细化、组合、替代、互补或新建的理由。
 
+分离输入的标准是哪些事实会独立变化。停用储能的基线只消费负荷与馈线，不能把整份电池控制请求一并送给它，再凭某次恰好没读电价宣称与电价无关。独立可用的输出或投影需要具名、声明契约并接受检查。给判定方法写 `assertions` 时，要区分命题实参和用于证明的额外材料。两者都是运行依赖，后者不改变问题本身。[声明示例](inquiry.md)
+
 优先沿用已有的对象、信息、来源和量值词汇。确有领域差异时，在本地模型或本体里明确关系和约束，待多个使用者需要同一语义时再提炼共享词汇。[本体与互操作](ontology-and-interoperability.md)
 
 能确定的计算、接线、检查和恢复交给内核或固定实现。需要创作、调查或判断的整项工作可以设为 `External`，事先声明允许的答者、给出的上下文、交付端口、验收依据和无法完成时的处理。答复是带来源的材料，仍须经过检查。不要让 AI 扮演另一个身份为自己的输出作证。[交接与条件传播](execution-and-recovery.md)
@@ -38,9 +40,36 @@
 }}
 ```
 
-普通对象端口默认 JSON 对象和信息使用；其它类型显式写 `valueType`、`encoding`、`resource`。`outputs` 中增加 `projectFrom: "report", pointer: "/value/model"` 可把已有报告中的模型作为独立交付，需声明该端口的概念和边界。字段名相似不是自动投影依据。`execution` 可写 `mode: "bound"`、`source`（`urn:noema:blob:` 加上 `blob` 回执）、`function` 和可选 `parameters`。内嵌 `checker` 同样指定源码和函数，检查器接收具名输入和输出。其他流程用原生图。两种入口均通过相同的组件图与端口核查。
+普通对象端口默认 JSON 对象和信息使用。其它类型可写 `valueType`、`encoding`、`resource`。`outputs` 中增加 `projectFrom: "report", pointer: "/value/model"` 可把已有报告中的模型作为独立交付，需声明该端口的概念和边界。字段名相似不是自动投影依据。`execution` 可写 `mode: "bound"`、`source`、`function` 和可选 `parameters`。`blob(file=绝对路径)` 返回的 `ref` 已是完整 `urn:noema:blob:sha256:…`，直接用作 `source` 或 `blob(ref=...)` 的实参。内嵌 `checker` 同样指定源码和函数，检查器接收具名输入和输出。其他流程用原生图。两种入口均通过相同的组件图与端口核查。
 
-也可以传 `from_plan` 代替 `spec`，可选 `component`、`version` 和 `open_steps`（从零开始的步骤序号）。先查看 `fixed`、`recheck` 和 `blocked`。工具将保留步骤的未满足输入变成开放位置；如有不能直接提炼的实物变化、联合实现或证据责任，只起草接口，不提供入口。修订前复核适用范围与科学依据，补全验证责任。原计划和原判断保持不变。
+自动推进依赖 `effect` 声明。纯计算用 `pure`，外部读取用 `read`，外部写入用 `external`。`bound` 实现的执行步骤默认沿用组件声明，检查器要单独声明。通用运行器可声明 `delegated`，调用方在 `Invoke` 上声明本次任务的影响，并用 `delegatedSource` 固定入口材料。核查会沿可达流程展开子调用和检查器。声明缺失或未知时暂停自动执行。实物状态变化及外部写入需要显式活动要求。声明的真实性仍由作者负责。
+
+## 让使用者能填写输入
+
+在端口 `schema` 中写自包含的 JSON Schema 2020-12 对象。用 `description` 交代填写方法，用 `required`、`properties`、`items` 等限定实际结构。一个端口可用本地 `#/$defs/...` 指针引用共用的子结构，禁止运行时从网络或文件系统查找未固定的引用。批量作者工具可将已验证摘要的共享结构内联。发布图的 `n:schema` 保存 `rdf:JSON`，随图固定版本。
+
+```json
+{
+  "name": "window", "concept": "urn:bench:Window",
+  "schema": {
+    "type": "object", "description": "从零时刻起，按相同采样间隔填写每拍有功，购电为正。",
+    "properties": {
+      "period_s": {"type": "number", "minimum": 1},
+      "power_kw": {"type": "array", "minItems": 1, "items": {"type": "number"}}
+    },
+    "required": ["period_s", "power_kw"], "additionalProperties": false
+  },
+  "fields": [{"pointer": "/period_s", "unitCode": "s"}]
+}
+```
+
+`fields` 指定参与接线的语义位置。编译器把对应位置的单一类型和闭区间上下界投影为 `valueType`、`min`、`max`，重复声明不一致会拒绝草稿。只有在每个合法值中都存在的字段才适合写入 `fields`。协议、对象、单位和方向由 RDF 契约约束。跨序列的时钟是否一致、是否满足守恒等由声明的领域程序核验。结构合格本身不能支持这些结论。
+
+`discover` 的每个候选给出 `effect` 和 `usage`。在 `usage.inputs`、`usage.outputs` 中按本地名查看结构和位置规则，在 `ports` 中核对语义约束。`usage.examples` 按固定案例列出 `case`、`basis` 和 `inputs`。将 `inputs` 中某个完整引用交给 `blob`，解码 `data_base64` 后即可看原件。案例和结构里的 `default` 都不会自动填入目标。实际采用的缺省规则应由明确声明的供应或固定实现给出，如允许显式结算价优先的 `preferGiven`。`no_input_schema` 表示有输入尚缺机器可核对的结构。
+
+应用中可用 `usage.check_inputs(facts, component, values)` 逐个检查本地名对应的具体输入。`usage.issues(port)` 列出缺项，传入 `value` 则核对该值，显式 `null` 与未提供分别处理。探索和运行均通过 `material_values.point_port` 检查结构。错误里 `pointer` 定位实际值，`keyword` 指明约束，`schema_pointer` 在可用时定位声明。`/power_kw/2` 表示第三拍。示例和反例见[使用契约测试](../../tests/knowledge/test_usage.py)。
+
+也可从 `from_plan` 或 `from_receipt` 提炼组件，明确开放的事实、方法或实现位置，查看固定依据与复核责任。原计划和原判断保持不变，无法随新情境沿用的证明须重新核对。
 
 ## 正式收录
 

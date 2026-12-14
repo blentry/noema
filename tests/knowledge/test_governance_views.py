@@ -155,6 +155,32 @@ def load(db, graph, body):
 
 
 class DispositionTests(unittest.TestCase):
+    def test_partial_reuse_follows_selected_revisions_without_inheriting_other_failures(self):
+        db = Store()
+        kept, lost = release(db, "kept"), release(db, "lost")
+        for name, kind, body in [
+            ("initial", "plan", ":initial a n:Plan ; n:usesGraph :kept, :lost ."),
+            ("old", None, ":old a n:WorkflowRun ; n:executesPlan :initial ."),
+            ("question", "goal", ":port n:fromExecution :old ; n:fromKey :reading ."),
+            ("later", "plan", """:later a n:Plan ; n:goalGraph :question ;
+                n:stageInput [ n:fromExecution :old ; n:fromKey :reading ; n:usesGraph :kept ] ."""),
+            ("proof", "plan", """:proof a n:Plan ;
+                n:proofSource [ n:fromExecution :old ; n:usesGraph :kept ] ."""),
+            ("whole", "plan", ":whole a n:Plan ; n:stageInput [ n:fromExecution :old ] ."),
+            ("receipt", None, ":receipt a n:Receipt ; n:usesGraph :old, :later, :proof ."),
+        ]:
+            load(db, BASE + name, body)
+            if kind:
+                db.add(Quad(NamedNode(BASE + name), KIND, Literal(kind), REGISTRY))
+        disposition(db, lost, "withdrawn", "invalid", BASE + "remove-one")
+        affected = unavailable_graphs(db)
+        self.assertEqual(affected, {lost, *(BASE + k for k in ("initial", "old", "whole", "receipt"))})
+        disposition(db, kept, "withdrawn", "invalid", BASE + "remove-two")
+        self.assertTrue(impact(db, BASE + "question")["unavailable"])
+        for plan in (BASE + "later", BASE + "proof"):
+            self.assertEqual(revoked_prerequisites(db, plan), {kept})
+            self.assertIn(plan, impact(db, kept)["plans"])
+
     def test_import_by_unique_ontology_identity_excludes_copied_headers(self):
         db = Store()
         source, importer = BASE + "observations-v1", BASE + "derived-units"
@@ -305,6 +331,7 @@ class DispositionTests(unittest.TestCase):
             self.assertEqual((report["state"], report["unavailable"]), ("active", False))
             self.assertEqual(original, set(db.quads_for_pattern(None, None, None, NamedNode(g))))
             self.assertEqual(len(db), size)
+            del db
 
     def test_invalid_requests_leave_no_governance_facts(self):
         db = Store()

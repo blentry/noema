@@ -284,9 +284,7 @@ class RouteTests(RouteFixture):
             with self.assertRaisesRegex(ValueError, "positive integer"):
                 propose(self.db, goal, [lib], search_budget=invalid)
 
-    def test_default_budget_bounds_a_wide_pareto_frontier(self):
-        from noema.route import DEFAULT_SEARCH_BUDGET
-
+    def test_unscored_routes_need_no_pairwise_comparisons(self):
         goal = self.goal("n:requires :report")
         lib = self.load(
             "lib",
@@ -296,8 +294,8 @@ class RouteTests(RouteFixture):
             ),
         )
         graph, result = propose(self.db, goal, [lib])
-        self.assertEqual((result["status"], result["explored"]), ("unknown", DEFAULT_SEARCH_BUDGET))
-        self.assertGreater(len(result["candidates"]), 1)
+        self.assertEqual(result["status"], "proposed")
+        self.assertEqual(len(result["candidates"]), 150)
         self.assertFalse(any(q.predicate == n("entry") for q in graph))
 
     def test_repeated_calls_bind_their_own_keys_and_obey_the_call_limit(self):

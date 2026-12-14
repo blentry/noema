@@ -10,6 +10,10 @@ import re
 class MaterialMismatch(ValueError):
     """An actual value does not satisfy the port at the indicated JSON Pointer."""
 
+    def __init__(self, message, *, issues=()):
+        super().__init__(message)
+        self.issues = list(issues)
+
 
 _JSON_TYPES = {
     "number": (int, float, Decimal),
@@ -51,6 +55,15 @@ def number(value):
 
 def point_port(port, constraints, raw):
     """Validate all declared fields and return the exact bounds witnessed by the value."""
+    from . import usage
+
+    for descriptor in (port,) if constraints is port else (port, constraints):
+        if failures := usage.issues(descriptor, raw):
+            first = failures[0]
+            raise MaterialMismatch(
+                f"{descriptor.name}{first['pointer']}: {first['message']}",
+                issues=[{**descriptor.witness(), **issue} for issue in failures],
+            )
     facets = {}
     for path, declared in port.facets.items():
         fields = dict(declared)

@@ -22,6 +22,10 @@
 
 这个问题里，调度计划上的功率、逆变器允许的功率和电网实际收到的功率可能不同。要回答电费问题，需要用同一计费点的两条功率轨迹结算。[储能对照案例](https://github.com/blentry/noema-components/tree/main/authoring/earth/storage-economic-comparison)展示了这个区别如何改变结论。
 
+> 刚才的运行方式不变，售电公司更正了结算价。需要重新仿真吗？
+
+第一次只要账单。第二次只改结算价，Noema 可以找回已核查的运行轨迹，重新计费。改的是调度价，就还要重新计算启用储能的轨迹。每次推进都返回一份能继续使用的[工程回执](docs/architecture/local-interfaces.md)，记录本次问题、实际采用的依据和仍待决定的事项。
+
 ## 快速开始
 
 需要 **Python 3.12**、**uv**、**Java 17** 和 **Codex CLI**。以下命令在 `noema` 仓库根目录执行。
@@ -70,16 +74,19 @@ flowchart LR
 
 组件是一份带有适用条件和验证责任的知识。它可以独立完成一个目标，也可以成为另一条路线中的一步。多项工作可以交给同一个求解器，但每项主张仍需各自的依据。
 
+同一问题可以经历多轮求证。以次日水价为例，专业方法可能已经证明某方案在价格达到 3 时最优。只问方案是否最优时，确认价格是否达到 3 就够了。要回答实际费用，还需确定具体价格。Noema 保留每条结论引用的条件、材料和检查记录。[持续求解与回执](docs/architecture/local-interfaces.md#工程回执)
+
 | 你关心的问题 | 常用 MCP 工具 | 得到什么 |
 | --- | --- | --- |
-| 已经有哪些工作可以利用？ | `open-project` · `discover` | 工程笔记、候选修订、实现和历史交付 |
-| 现有材料够不够？ | `draft-goal` · `propose` | 各个位置的可用来源、候选路线和缺口 |
+| 已经有哪些工作可以利用？ | `open-project` · `explore` | 工程笔记、候选方法、输入契约与缺口 |
+| 能算到哪里？条件变了怎么办？ | `advance` | 结果、沿用的证据、待答问题和下一次可用的回执 |
+| 想检查具体步骤？ | `inspect` · `draft-goal` · `propose` | 当时记录、当前依据和备选路线 |
 | 选定方案能否执行？ | `check-plan` · `run` · `resume` | 固定的调用与绑定、运行记录和恢复点 |
 | 哪些结论有证据支持？ | `assess` · `inspect` · `impact` | 逐项判断、适用范围、条件和变更影响 |
 | 怎样留给下一次使用？ | `draft-component` · `publish` · `admit` | 可编辑的草稿、工程修订和独立的入库决定 |
 
 > [!IMPORTANT]
-> `ready` 表示计划可以执行，`completed` 表示运行已完成。判断目标是否达成，要看 `accepted` 和 `claim_results`。证据不足时，保留尚未核实的条件。
+> `ready` 表示可执行，`completed` 表示已完成，`accepted` 表示本次目标的验收结果。问“是否最优”时，找到一个更便宜的可行方案就是有效答案；要求“必须最优”时，同一反例会使验收失败。查看 `decisions`、`activities` 和 `claim_results` 可分别追查判定、实际工作和逐项凭据。[判定与活动](docs/architecture/inquiry.md)
 
 ## 工程与交付
 

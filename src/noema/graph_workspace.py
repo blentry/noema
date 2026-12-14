@@ -75,6 +75,16 @@ def available_graphs(dataset, kind):
     return [graph for graph in published(dataset, kind) if graph not in inactive]
 
 
+def is_available(dataset, graph, kind, inactive=None):
+    from .governance import unavailable_graphs
+
+    if not isinstance(graph, NamedNode):
+        graph = NamedNode(graph)
+    if inactive is None:
+        inactive = unavailable_graphs(dataset)
+    return graph.value not in inactive and Quad(graph, KIND, Literal(kind), REGISTRY) in dataset
+
+
 def project_executions(dataset):
     """Only native journals of checked plans, never case runs or authored lookalikes."""
     return sorted(
@@ -100,7 +110,17 @@ def _blob_path(workspace, ref):
 
 
 def read_blob(workspace, ref):
-    raw = _blob_path(workspace, ref).read_bytes()
+    from .file_library import current_library
+
+    path = _blob_path(workspace, ref)
+    library = current_library(directory=workspace)
+    if library and ref in library.materials:
+        missing = not path.exists()
+        raw = library.read_material(ref, require_bytes=missing)
+        if missing:
+            write_blob(workspace, raw)
+            return raw
+    raw = path.read_bytes()
     if sha256(raw).hexdigest() != ref[7:]:
         raise ValueError(f"File checksum mismatch for {ref}")
     return raw
@@ -180,9 +200,10 @@ def publish(dataset, quads, kind):
         or dataset.contains_named_graph(name)
     ):
         raise ValueError(f"Graph IRI already used or reserved: {name.value}")
-    from .validation import component_classes, validate_graph
+    from . import catalog
+    from .validation import validate_graph
 
-    classes = component_classes(dataset, semantic_graphs(dataset), COMPONENT, quads)
+    classes = catalog.component_classes(dataset, proposal=quads)
     roots = {q.subject for q in quads if q.predicate == TYPE and q.object in classes}
     if roots and kind != "knowledge":
         raise ValueError("Component declarations require a knowledge publication")
@@ -214,19 +235,24 @@ def publish(dataset, quads, kind):
                     if Quad(q.graph_name, KIND, Literal(kind), REGISTRY) in dataset:
                         raise ValueError(f"Component version already published: {root} {version}")
     validate_graph(dataset, name, quads, COMPONENT, roots)
-    dataset.extend(
+    catalog.extend(
+        dataset,
         [
             *quads,
             local,
             Quad(name, DIGEST, Literal(digest), REGISTRY),
             Quad(name, KIND, Literal(kind), REGISTRY),
-        ]
+        ],
+        [name] if kind in ("knowledge", "ontology", "model") else (),
     )
     return result
 
 
 @contextmanager
 def open_workspace(directory, *, lock_root=None):
+    from . import catalog
+
+    catalog.reset_metrics()
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     with ((lock_root or directory) / "workspace.lock").open("a+b") as lock:
@@ -234,7 +260,8 @@ def open_workspace(directory, *, lock_root=None):
         dataset = Store(directory / "dataset")
         try:
             ontology.load(dataset)
-            yield dataset
+            with catalog.workspace(dataset, directory):
+                yield dataset
         finally:
             dataset.flush()
             del dataset

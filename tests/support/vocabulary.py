@@ -115,7 +115,7 @@ class ProtocolCase(unittest.TestCase):
 
     def upload(self, filename, raw):
         (self.base / filename).write_bytes(raw)
-        return self.result("blob", file=str(self.base / filename))["ref"]
+        return self.result("blob", file=str(self.base / filename))["ref"].removeprefix("urn:noema:blob:")
 
     def constant_component(self, name, value, *, properties="", version="1"):
         ref = self.upload("report.json", json.dumps(value).encode())

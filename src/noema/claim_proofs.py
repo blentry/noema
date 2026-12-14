@@ -41,6 +41,45 @@ class Decision:
     evidence: frozenset = frozenset()
 
 
+def weigh(alternatives, *, conflict=False, incomplete=False):
+    """The alternatives are disjunctive. Each one's required observations are conjunctive."""
+    positive = set()
+    conditional = {}
+    for proof in alternatives:
+        direction = proof["verdict"]
+        conditions = set(proof["conditions"])
+        for need in proof.get("requirements", ()):
+            if need.get("direction") != need["expect"]:
+                proof["usable"] = False
+                break
+            conditions.update(need["conditions"])
+        else:
+            proof["usable"] = True
+            proof["conditions"] = sorted(conditions)
+            if direction == "unknown":
+                continue
+            if conditions:
+                choice = sorted(conditions)
+                previous = conditional.get(direction)
+                if previous is None or (len(choice), choice) < (len(previous), previous):
+                    conditional[direction] = choice
+            else:
+                positive.add(direction)
+    if conflict or "conflict" in positive or len(positive) > 1:
+        return {"verdict": "conflict"}
+    if incomplete:
+        return {"verdict": "unknown"}
+    if positive:
+        (direction,) = positive
+        if conditional.keys() - positive:
+            return {"verdict": "unknown"}
+        return {"verdict": direction, "direction": direction}
+    if len(conditional) == 1 and "conflict" not in conditional:
+        ((direction, conditions),) = conditional.items()
+        return {"verdict": "conditional", "direction": direction, "conditions": conditions}
+    return {"verdict": "unknown"}
+
+
 _CONTEXT = {
     "claim": "claim",
     "invocation": "invocation",

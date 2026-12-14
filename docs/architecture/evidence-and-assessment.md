@@ -39,6 +39,24 @@
 
 主张或检查可用 `n:premise` 声明前提主张。前提必须在同一调用、映射、范围和实际绑定上有依据；它的条件和证据会随证明传递。推导从已取得的证据开始，互相引用本身不能证明任何一项。带条件结果经投影、换算或 `stageInput` 改名后仍保留其条件；`fromExecution` 与 `fromKey` 成对指定各自的历史来源。[逐项证明](../../src/noema/claim_proofs.py) · [反例测试](../../tests/evidence/test_claim_proofs.py)
 
+## 命题及其依据
+
+组件的 `assertions[].arguments` 将每个具名实参映射到局部端口。使用 `"candidate"` 时取整个值，使用 `{"port":"candidate","pointer":"/point"}` 时只取候选点。`decisions[].identity` 包括关系、范围、各实参的语义契约和所取值的摘要。对象身份随端口契约保留。`proposition` 由该结构的摘要确定。方法修订、证明材料和实际事件分别保存在 `evidence`。同一点补入另一个解作为反例时，`materials` 可以改变，最优性命题的身份保持不变。旧证明能否继续使用，要另核对完整输入依赖。
+
+断言可用 `premises` 指定一组需要共同满足的前提，每项有 `relation`、`scope`、映射到本方法局部输入名的 `arguments`，以及可选的 `expect`。缺省要求 `pass`，可指定 `fail`。前提的实际命题、判断方向和检查来源见 `evidence[].requirements`。条件会传给依赖它的证明。前提缺证或方向不符时，其他独立证明仍可成立。相反的无条件证据会产生冲突。计划固定的证据未完成核查时，不能只凭其中一条无条件背书。为证明结论追加的判断随 `premises` 单列，目标验收只对原本提出的问题逐项核对。
+
+`inspect` 指定执行图并传 `current: true`，会在 `recheck.then` 中保留当时的验收、判定与问题，在 `recheck.now` 中按原题采用的方法重核现有交付及证明。指定工作回执时，按其中的执行分别复核。`now.changes` 按命题列出当时与当前的判断、失效依据、新证明和反例。撤回一个方法可以使冲突消失，也可能让结论失去全部依据。这项读取不重新调用组件，不修改旧执行。
+
+同一候选点收到新证书时，检查器可以使用整份证书。复核按原声明的指针和实参契约核实候选点，再比对其余依赖、来源和科学假设。每条证明的 `materials` 都指向该次检查实际使用的材料。新证书中的其他字段不会改写原计算结果。输入结构在实际使用时校验，命题身份只包含对应的语义属性和实参摘要。[命题与撤回反例](../../tests/evidence/test_proposition_support.py)
+
+### 求证较小的条件
+
+专业方法可以在 `unknown` 的 `questions` 中给出一个足以判断原命题的条件。`condition` 与判定要求同形，`given` 给出其中已确定的参数。`branches` 只列检查器验证过的推导方向，每一项都要给出 `verdict` 和 `basis`。只核实其中一个方向时，另一个方向仍然未知。`concept` 保留直接取得实值的途径。
+
+两日配水样例中，次日单价在 2 到 5 之间。价格为 2 的更优方案已经反驳了全称命题。实际价格下是否最优还可以单独求证。换水证书和独立检查表明，只需知道单价是否至少为 3。等于 3 时允许并列。若已按回执执行首日外购，首日选择已经固定，样例中的临界价变为 1。需要精确费用时，仍须取得足以确定账目的信息。
+
+条件回答必须对应同一关系、范围、具名实参和已固定的值。已核查的专业回答保留原检查事件。外部回答保留问题、来源、答者、角色、依据和条件。AI 建议自动带上问题标识作为待核实条件。派生证明在 `evidence[].condition_answer` 保存所用回答和分支依据，原始证明继续保留。相反的无条件证明产生 `conflict`。[条件测试](../../tests/evidence/test_decision_conditions.py)
+
 ## 如何追查融合实现的证据
 
 `n:internalBinding` 描述实现内部的信息传递。执行图中的 `n:coverageResult` 区分每项映射的检查、条件和缺口。同名主张出现在不同成员中时，按映射核对责任；共同检查要明确覆盖哪些映射。
@@ -55,14 +73,58 @@
 
 用例可以期望成功，也可以期望在指定阶段以指定原因拒绝错误输入。读取报告时应把 `status`、`positive`、`stage`、`code` 和 `scope` 放在一起。负例按预期被拒绝时，该用例可标为 `passed`，其 `positive` 为假。独立参考与被测代码同源、输入与参考共享采集来源、测量依据不足等情况会影响证据资格。发布图上的历史检查也有自己的适用范围。[评估语义](../../src/noema/assessment.py)
 
-对实物准确度的主张，要追溯具体测量对象、单位、采集、仪器、校准及不确定度，并在同一坐标中比较输出。设差值绝对值为 d，参考绝对误差界为 u，允许偏差为 t。当 d + u ≤ t 时，整个误差区间位于容差内。当 d − u > t 时，整个区间位于容差外。区间与边界交叠时，结论为未知。[测量判据](../../src/noema/assessment.py) · [测量证据测试](../../tests/evidence/test_measurement_evidence.py)
+对实物准确度的主张，要追溯具体测量对象、单位、采集、仪器、校准及不确定度，并在同一坐标中比较输出。设差值绝对值为 d，参考绝对误差界为 u，允许偏差为 t。当 d + u ≤ t 时，整个误差区间位于容差内。当 d − u > t 时，整个区间位于容差外。区间与边界交叠时，结论为未知。[测量判据](../../src/noema/verifiers/measurement.py) · [测量证据测试](../../tests/evidence/test_measurement_evidence.py)
 
 目标可以用 `n:requiresEvidence` 声明复用证据的前提，包括组件修订、实现、主张、证据种类、评估维度和适用范围。规划器寻找覆盖该范围的实际判断，并把证据缺口和原因记录在证据判断中。有范围证书时，仿射区间按已验证边界使用。有限总体抽样保留抽样前提和原始结果，条件性结论需要目标显式接受。
 
-## 固定验证器和采用的证据
+## 将专业核查作为普通组件使用
 
 资格用例固定被测组件图、实际实现图、样例、独立参考、检查方法、主张和范围。组件自带入口和独立实现都使用同一套端口、效果与必过检查。只声明为组件领域子类的组件也可以参加评估，其类型依据来自本次的语义范围。
 
-整数仿射区间、有限总体抽样及测量判据是可选的验证方法。选择它们时，用例同时给出 verifier 的 IRI、verifierVersion 和 verifierDigest。摘要是实际验证器代码的 SHA-256。评估把选用的验证器及前提写入回执，核查后续复用时仍要与所需版本及范围一致。缺少匹配验证器或适用条件时，范围扩展保留未知。可用本地 descriptor 查询标识、版本和摘要。[验证器注册与固定](../../src/noema/verifiers/__init__.py)
+空工程默认没有安装方法。`open-project` 传 `foundations: true` 会把[随核心分发的声明](../../src/noema/datasets/semantic/verifiers.json)、实现和[输出检查器](../../src/noema/verifiers/checks.py)登记到本工程，重复调用返回相同修订，无需共享库。登记只表示可用。以测量为例，`discover` 传 `relation: "urn:noema:check:measurement.within_tolerance"` 能找到方法、端口、修订图和 `assertions`。用 `draft-goal` 提交如下参数，发布目标，再走 `propose`、`check-plan`、`run`：
+
+```json
+{
+  "goal": "urn:bench:guard-band",
+  "adopt": ["urn:noema:verifier:measurement:2"],
+  "available": [
+    {"concept": "urn:noema:verification:AbsoluteErrorObservation",
+     "value": {"observed": "5.7", "bound": "0.2", "tolerance": "0.5"}},
+    {"concept": "urn:noema:verification:Prediction", "valueType": "number", "value": 6}
+  ],
+  "decide": [{
+    "relation": "urn:noema:check:measurement.within_tolerance",
+    "scope": "urn:noema:scope:absolute-error-bound",
+    "arguments": {"observation": "urn:noema:verification:AbsoluteErrorObservation",
+                  "prediction": "urn:noema:verification:Prediction"}
+  }]
+}
+```
+
+这个问题只核查数值：`0.3 + 0.2 = 0.5`，恰好满足容差。它没有证明仪器经过校准。物理验证用例还要固定并核对上述测量来源。类似地，整数仿射方法检查单一直接表达式，在输入、输出端口和见证值均匹配时才扩展到闭区间；范围包含与交叠由同一方法判断。有限总体方法核对总体摘要、有序样本和逐个二值观测，精确计算超几何尾概率。达到阈值时仍有两项 `conditions`：观测前等概率不放回抽样；每个抽中单元恰有一个分类正确的结果且无遗漏。目标必须显式接受条件才能复用，原条件仍保留。
+
+### 新增工程方法
+
+无需修改核心清单。用 `blob` 固定实现和检查器，在 `draft-component` 的普通 `execution` 中给出入口和 `checker`，用 `assertions` 声明判断的位置。例如，增益核查的两个输入概念相同，必须区分激励和响应：
+
+```json
+{
+  "assertions": [{
+    "relation": "urn:test:gain-within-limit", "scope": "urn:test:positive-gain",
+    "arguments": {"x": "stimulus", "y": "response"},
+    "output": "report", "pointer": "/gain"
+  }]
+}
+```
+
+`report.gain` 返回含 `verdict` 的对象，可以附 `conditions` 和 `questions`。发布知识图后，目标用 `adopt` 选择确切图修订，`decide.arguments` 指向本次输入位置。只问“是否满足”时，经过核查的 `fail` 也能回答问题；明确要求 `expect: "pass"` 时则不能验收。仅声明 `assertions`、未实际核查返回值或检查器本身失败，都不能证明输出。
+
+### 固定资格与复用
+
+额外核查一个固定资格主张时，在 `QualificationCase` 上用 `n:adopt` 和 `n:usesGraph` 指向同一方法修订，`n:verifier` 指向组件，`n:verifierVersion` 和 `n:verifierDigest` 分别固定版本与入口代码的 `sha256:` 摘要。基础方法的这些字段可从 `noema.verifiers.descriptor` 获取。需要证书时，用例给出 `n:certificate`，独立参考检查器必须同时确认范围及该证书。基础方法的资格输入从已核对的固定材料、坐标与实际输出构造。
+
+工程方法在用例上另声明一项 `n:decide`（`rdf:JSON` 数组），关系与主张 `n:predicate` 一致，范围与方法断言一致。上例中 `arguments.x` 和 `arguments.y` 分别填写被测组件的输入与输出端口 IRI，绑定所有核查输入且至少测试一个实际输出。此处只支持已有固定范围，不授予扩大范围的能力。复用时，目标也须采用此工程方法修订。错版、未采用或撤回的核查不能支持该目标的正面或反面结论。
+
+资格计划在独立参考检查之后执行普通 `Invoke`，经[同一断言求值](../../src/noema/inquiry.py)生成 `decisionRecord`。核查器自身错误使资格未知，不构成被测组件的反例。`assess` 回执中的 `verifier` 和 `decisions` 可追溯到采用图、实际事件、结果制品与检查证据。评估图同时固定版本、图摘要和执行摘要。`rulesDigest` 按 [assessment.py](../../src/noema/assessment.py) 中 `_RULE_FILES` 的顺序拼接各文件原始字节再做 SHA-256，离线审查直接读取此清单和 `_ORACLE` 字面量。[完整工程用例与反例](../../tests/evidence/test_verification_methods.py) · [范围与证书](../../tests/evidence/test_qualification_scope.py)
 
 计划能沿依赖查到采用的评估图、判断、验证器和来源。撤回被采用的评估图后，impact 能找出受影响的计划，开始新执行时需要复核。未被选用的备选材料留在提案记录中。已完成执行的回执保留当时观察到的事实。

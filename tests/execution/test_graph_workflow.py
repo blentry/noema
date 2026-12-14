@@ -609,6 +609,7 @@ def run(inputs, params, *, action_key):
             del db
             db = Store(Path(directory, "db"))
             result = run(db, PLAN, EXEC)
+            del db
             self.assertEqual(result["status"], "completed")
             self.assertEqual(result["actions_used"], 1)
             self.assertEqual(result["data"]["actual"], 9)

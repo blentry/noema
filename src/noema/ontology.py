@@ -22,6 +22,8 @@ from pyoxigraph import (
     Store,
 )
 
+from .rdf import NOEMA
+
 
 _ROOT = Path(str(files("noema").joinpath("datasets/ontology"))).resolve()
 _LOCK_PATH = _ROOT / "lock.json"
@@ -114,17 +116,23 @@ def import_closure(graph_names):
 def _names(values):
     if isinstance(values, (str, NamedNode)):
         values = [values]
-    return {value.value if isinstance(value, NamedNode) else NamedNode(value).value for value in values}
+    return {
+        value.value if isinstance(value, NamedNode) else NamedNode(value).value for value in values
+    }
 
 
 def _source_names(dataset):
     from .graph_workspace import KIND, KINDS, REGISTRY
 
-    absent = {row.object for row in dataset.quads_for_pattern(
-        REGISTRY, NamedNode("https://w3id.org/noema/absentLibraryRevision"), None, REGISTRY
-    )}
+    absent = {
+        row.object
+        for row in dataset.quads_for_pattern(
+            REGISTRY, NamedNode("https://w3id.org/noema/absentLibraryRevision"), None, REGISTRY
+        )
+    }
     return {entry["graph"] for entry in _entries() if entry.get("role") != "validation"} | {
-        q.subject.value for q in dataset.quads_for_pattern(None, KIND, None, REGISTRY)
+        q.subject.value
+        for q in dataset.quads_for_pattern(None, KIND, None, REGISTRY)
         if q.object.value in KINDS and q.subject not in absent
     }
 
@@ -140,8 +148,12 @@ class ImportIndex:
         names = _source_names(dataset) if graph_iris is None else _names(graph_iris)
         self.owners = defaultdict(set)
         self.errors = []
-        pinned = {entry[key]: entry["graph"] for entry in _entries()
-                  for key in ("ontology_iri", "version_iri") if key in entry}
+        pinned = {
+            entry[key]: entry["graph"]
+            for entry in _entries()
+            for key in ("ontology_iri", "version_iri")
+            if key in entry
+        }
         for name in sorted(names):
             graph = NamedNode(name)
             if not dataset.contains_named_graph(graph):
@@ -149,7 +161,10 @@ class ImportIndex:
             self.owners[name].add(name)
             for q in dataset.quads_for_pattern(None, _RDF_TYPE, OWL_ONTOLOGY, graph):
                 header = q.subject
-                versions = {v.object for v in dataset.quads_for_pattern(header, OWL_VERSION_IRI, None, graph)}
+                versions = {
+                    v.object
+                    for v in dataset.quads_for_pattern(header, OWL_VERSION_IRI, None, graph)
+                }
                 if len(versions) > 1 or any(not isinstance(v, NamedNode) for v in versions):
                     self.errors.append(("invalid_version", str(header)))
                 for alias in {header, *versions}:
@@ -165,39 +180,84 @@ class ImportIndex:
         return tuple(sorted(self.owners.get(key, ())))
 
 
-def scope(dataset, graph_iris, extensions=()):
-    """Select source graphs for one semantic check. Keep unresolved pins observable.
+BASE = frozenset(entry["graph"] for entry in _entries() if entry.get("role") == "base")
+_BUNDLED = {entry["graph"] for entry in _entries() if entry.get("role") != "validation"}
+_PINS = tuple(
+    NamedNode(NOEMA + key)
+    for key in ("usesGraph", "componentGraph", "implementationGraph", "portGraph", "requiredGraph")
+)
 
-    Caller-supplied fact graphs (including model facts) and explicit domain
-    graphs are roots. Both usesGraph and componentGraph identify exact revisions.
-    OWL document IRIs are resolved locally. All competing owners of an ambiguous
-    import enter the scope so classify can record the ambiguity.
-    """
+
+class Closure:
+    """Resolve just the requested pins and aliases, never copies in premises or caches."""
+
+    def __init__(self, dataset, sources=()):
+        self.store = dataset
+        self.explicit = _names(sources)
+        self.dependencies = {}
+
+    def _source(self, graph):
+        from .graph_workspace import ABSENT, KIND, KINDS, PROJECT, REGISTRY
+
+        if not isinstance(graph, NamedNode):
+            return False
+        if graph.value in self.explicit or graph.value in _BUNDLED:
+            return True
+        if (
+            Quad(REGISTRY, ABSENT, graph, REGISTRY) in self.store
+            and Quad(REGISTRY, PROJECT, graph, REGISTRY) not in self.store
+        ):
+            return False
+        return any(
+            q.object.value in KINDS
+            for q in self.store.quads_for_pattern(graph, KIND, None, REGISTRY)
+        )
+
+    def owners(self, iri):
+        if not isinstance(iri, NamedNode):
+            return set()
+        lookup = self.store.quads_for_pattern
+        graphs = {q.graph_name for q in lookup(iri, _RDF_TYPE, OWL_ONTOLOGY, None)}
+        graphs.update(
+            q.graph_name
+            for q in lookup(None, OWL_VERSION_IRI, iri, None)
+            if Quad(q.subject, _RDF_TYPE, OWL_ONTOLOGY, q.graph_name) in self.store
+        )
+        if self.store.contains_named_graph(iri):
+            graphs.add(iri)
+        return {g.value for g in graphs if self._source(g)}
+
+    def _direct(self, graph):
+        lookup = self.store.quads_for_pattern
+        for pred in _PINS:
+            for q in lookup(None, pred, None, graph):
+                if isinstance(q.object, NamedNode):
+                    yield q.object.value
+        for q in lookup(None, OWL_IMPORTS, None, graph):
+            yield from self.owners(q.object)
+        for q in lookup(None, _RDF_TYPE, OWL_ONTOLOGY, graph):
+            yield from self.owners(q.subject)
+            for version in lookup(q.subject, OWL_VERSION_IRI, None, graph):
+                yield from self.owners(version.object)
+
+    def expand(self, roots):
+        pending = list(_names(roots))
+        closure = set()
+        while pending:
+            name = pending.pop()
+            if name in closure:
+                continue
+            closure.add(name)
+            if name not in self.dependencies:
+                self.dependencies[name] = set(self._direct(NamedNode(name)))
+            pending.extend(self.dependencies[name])
+        return closure
+
+
+def scope(dataset, graph_iris, extensions=()):
+    """Keep explicit sources, fixed dependencies and all competing local OWL owners."""
     selected = _names(graph_iris) | _names(extensions)
-    base = {entry["graph"] for entry in _entries() if entry.get("role") == "base"}
-    index = ImportIndex(dataset, _source_names(dataset) | selected)
-    pending = list(selected | base)
-    closure = set()
-    pins = (NamedNode("https://w3id.org/noema/usesGraph"), NamedNode("https://w3id.org/noema/componentGraph"))
-    while pending:
-        name = pending.pop()
-        if name in closure:
-            continue
-        closure.add(name)
-        graph = NamedNode(name)
-        for pred in pins:
-            pending.extend(q.object.value for q in dataset.quads_for_pattern(None, pred, None, graph)
-                           if isinstance(q.object, NamedNode))
-        for q in dataset.quads_for_pattern(None, OWL_IMPORTS, None, graph):
-            pending.extend(index.resolve(q.object))
-        for q in dataset.quads_for_pattern(None, _RDF_TYPE, OWL_ONTOLOGY, graph):
-            pending.extend(index.resolve(q.subject))
-            pending.extend(
-                owner
-                for version in dataset.quads_for_pattern(q.subject, OWL_VERSION_IRI, None, graph)
-                for owner in index.resolve(version.object)
-            )
-    return sorted(closure)
+    return sorted(Closure(dataset, selected).expand(selected | BASE))
 
 
 def standards():

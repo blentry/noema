@@ -31,8 +31,13 @@ BOUNDS = {
 ANSWER = {
     "type": "object",
     "properties": {
-        "request": STRING, "respondent": STRING, "role": {"enum": ["author", "ai"]},
-        "basis": STRING, "conditions": STRINGS, "value": {}, "unable": STRING,
+        "request": STRING,
+        "respondent": STRING,
+        "role": {"enum": ["author", "ai"]},
+        "basis": STRING,
+        "conditions": STRINGS,
+        "value": {},
+        "unable": STRING,
     },
     "required": ["request", "respondent", "role", "basis", "conditions"],
     "oneOf": [{"required": ["value"]}, {"required": ["unable"]}],
@@ -51,7 +56,9 @@ CALL = {
     "type": "object",
     "properties": {
         **{key: STRING for key in ("component", "graph", "implementation", "implementation_graph")},
-        **{key: {"type": "object", "additionalProperties": STRING} for key in ("inputs", "outputs")},
+        **{
+            key: {"type": "object", "additionalProperties": STRING} for key in ("inputs", "outputs")
+        },
     },
     "required": ["component", "graph"],
     "dependentRequired": {
@@ -67,24 +74,98 @@ PORT_REF = {
     "additionalProperties": False,
 }
 POSITION = {
-    "type": "object", "required": ["concept"], "additionalProperties": False,
+    "type": "object",
+    "required": ["concept"],
+    "additionalProperties": False,
     "properties": {
-        **{key: STRING for key in """concept name hasUnit unitCode quantityKind role subjectType
+        **{
+            key: STRING
+            for key in """concept name hasUnit unitCode quantityKind role subjectType
            subjectInstance subjectResource subjectVariable frame positiveDirection property environment
            geometry protocol resource resourceState valueType encoding requiredComponent requiredGraph
-           differentFromPort sameSourceAs""".split()},
-        "min": {"type": "number"}, "max": {"type": "number"},
-        "requireActivity": {"type": "boolean"}, "fields": {"type": "array", "items": OBJECT},
+           differentFromPort sameSourceAs""".split()
+        },
+        "min": {"type": "number"},
+        "max": {"type": "number"},
+        "requireActivity": {"type": "boolean"},
+        "fields": {"type": "array", "items": OBJECT},
     },
 }
-SUPPLY = {"oneOf": [PORT_REF, {**POSITION, "properties": {
-    **POSITION["properties"], "execution": STRING, "key": STRING, "value": {},
-}, "oneOf": [{"required": ["value"]}, {"required": ["execution", "key"]}]}]}
+SUPPLY = {
+    "oneOf": [
+        PORT_REF,
+        {
+            **POSITION,
+            "properties": {
+                **POSITION["properties"],
+                "execution": STRING,
+                "key": STRING,
+                "value": {},
+                "parameter": {"type": "boolean"},
+                "source": STRING,
+            },
+            "oneOf": [{"required": ["value"]}, {"required": ["execution", "key"]}],
+        },
+    ]
+}
+QUESTION = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "relation": STRING,
+        "scope": STRING,
+        "arguments": {"type": "object", "additionalProperties": STRING},
+        "expect": {"enum": ["pass", "fail"]},
+    },
+    "required": ["relation", "scope", "arguments"],
+}
+ACTIVITY = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "name": STRING,
+        "component": STRING,
+        "graph": STRING,
+        "arguments": {"type": "object", "additionalProperties": STRING},
+    },
+    "required": ["component"],
+}
+SEARCH = {
+    "enum": ["sufficient", "any", "all"],
+    "description": "any permits a checked witness, never a claim of uniqueness",
+}
+OBSERVATION = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "question": STRING,
+        "source": STRING,
+        "respondent": STRING,
+        "role": {"enum": ["author", "ai"]},
+        "basis": STRING,
+        "conditions": STRINGS,
+        "verdict": {"enum": ["pass", "fail"]},
+    },
+    "required": ["question", "source", "respondent", "role", "basis", "conditions", "verdict"],
+}
+STEPS = {"type": "array", "uniqueItems": True, "items": {"type": "integer", "minimum": 0}}
 ACTIONS = {
-    "open-project": ("Open the engineering directory and list its task notes.", {}, []),
-    "export-bundle": ("Copy pinned roots, dependencies and materials to a local directory.",
-                      {"roots": {**STRINGS, "minItems": 1}, "directory": STRING}, ["roots", "directory"]),
-    "import-bundle": ("Verify and register a complete local bundle.", {"directory": STRING}, ["directory"]),
+    "open-project": (
+        "Open the engineering directory and list its task notes. Set foundations=true "
+        "to register the bundled verification methods for this project.",
+        {"foundations": {"type": "boolean"}},
+        [],
+    ),
+    "export-bundle": (
+        "Copy pinned roots, dependencies and materials to a local directory.",
+        {"roots": {**STRINGS, "minItems": 1}, "directory": STRING},
+        ["roots", "directory"],
+    ),
+    "import-bundle": (
+        "Verify and register a complete local bundle.",
+        {"directory": STRING},
+        ["directory"],
+    ),
     "disposition": (
         "Record the availability of a fixed publication revision.",
         {
@@ -103,7 +184,7 @@ ACTIONS = {
     "publish": (
         "Publish one JSON-LD named graph. Pass document or an absolute file path. "
         "The outer @id is the revision IRI and @graph contains the nodes. A goal node "
-        "has @type n:Goal and n:requires pointing to an output concept. Project registration "
+        "has @type n:Goal with delivery, decision or activity requirements. Project registration "
         "does not modify the shared library.",
         {"file": STRING, "document": DOCUMENT, "kind": KIND},
         ["kind"],
@@ -120,15 +201,31 @@ ACTIONS = {
     ),
     "draft-component": (
         "Draft reusable knowledge from spec (component, version, inputs, outputs, promise, scope, "
-        "verification, optional execution), or extract a checked from_plan into a draft spec.",
-        {"spec": OBJECT, "from_plan": STRING, "component": STRING, "version": STRING,
-         "open_steps": {"type": "array", "uniqueItems": True,
-                        "items": {"type": "integer", "minimum": 0}}}, [],
+        "verification, optional assertions and execution), or extract from_receipt or from_plan. "
+        "Open only the selected fact IRIs and zero-based method or implementation positions.",
+        {
+            "spec": OBJECT,
+            "from_plan": {"oneOf": [STRING, {**STRINGS, "minItems": 1}]},
+            "from_receipt": STRING,
+            "component": STRING,
+            "version": STRING,
+            "open_steps": STEPS,
+            "open_facts": STRINGS,
+            "open_methods": STEPS,
+            "open_implementations": STEPS,
+        },
+        [],
     ),
     "discover": (
-        "Find knowledge by output concept or label. Inspect ports, relations, implementation "
+        "Find knowledge by output concept, assertion relation or label. Inspect ports, relations, implementation "
         "and evidence gaps. A partial match is not a runnable plan.",
-        {"output": STRING, "query": STRING, "ontology_graphs": STRINGS},
+        {
+            "output": STRING,
+            "query": STRING,
+            "relation": STRING,
+            "ontology_graphs": STRINGS,
+            "limit": POSITIVE,
+        },
         [],
     ),
     "draft-goal": (
@@ -136,22 +233,74 @@ ACTIONS = {
         "supplies. Give repeated positions distinct name IRIs. Supply {concept,value} for actual "
         "JSON, {concept,execution,key} for an earlier delivery or {graph,port} for a named source "
         "contract. Optional pareto selection requires minimize or maximize metric IRIs. "
-        "Review gaps, then publish the document as goal. Does not publish or execute.",
+        "Values are fixed unless parameter=true. Set revises with inherit=true to branch and "
+        "supply only changes. Ask decide for a verdict; omit expect when either answer settles "
+        "the question. Only adopt independently chosen method revision IRIs. An argument is a "
+        "position IRI (defaults to its concept). Activities require a fresh invocation. Review, then publish.",
         {
             "goal": STRING,
-            "requires": {"type": "array", "minItems": 1, "items": {"oneOf": [STRING, PORT_REF, POSITION]}},
+            "requires": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                    "oneOf": [
+                        STRING,
+                        PORT_REF,
+                        {
+                            **POSITION,
+                            "properties": {**POSITION["properties"], "derivedFromActivity": STRING},
+                        },
+                    ]
+                },
+            },
             "available": {"type": "array", "items": SUPPLY},
             "minimize": STRINGS,
             "maximize": STRINGS,
             "selection": {"enum": ["pareto"]},
-            "revises": STRING, "simulation": {"type": "boolean"}, "acceptance": STRINGS,
+            "revises": STRING,
+            "simulation": {"type": "boolean"},
+            "acceptance": STRINGS,
+            "inherit": {"type": "boolean"},
+            "remove": STRINGS,
+            "adopt": STRINGS,
+            "adoption_basis": {
+                "type": "object",
+                "additionalProperties": {
+                    "oneOf": [
+                        STRING,
+                        {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                k: STRING for k in ("source", "reason", "scope", "limits")
+                            },
+                            "required": ["source", "reason", "scope", "limits"],
+                        },
+                    ]
+                },
+            },
+            "assumptions": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "name": STRING,
+                        "source": STRING,
+                        "value": {"not": {"type": "null"}},
+                    },
+                    "required": ["name", "source", "value"],
+                },
+            },
+            "decide": {"type": "array", "items": QUESTION, "uniqueItems": True},
+            "activities": {"type": "array", "items": ACTIVITY, "uniqueItems": True},
         },
-        ["goal", "requires"],
+        ["goal"],
     ),
     "propose": (
         "Search for complete routes and report non-executable partial contributions. "
         "Only an explicitly authorized, conclusive choice can be selected automatically.",
-        ROUTE_SCOPE,
+        {**ROUTE_SCOPE, "search": SEARCH},
         ["goal"],
     ),
     "check-plan": (
@@ -181,13 +330,20 @@ ACTIONS = {
         ["plan", "execution"],
     ),
     "inspect": (
-        "Export a named graph as JSON-LD, or list the workspace graphs.",
-        {"graph": STRING},
+        "Read a receipt by IRI or the latest receipt by task. view=records expands exact inputs, "
+        "route, checks and run. current=true rechecks evidence today. Or inspect a graph as JSON-LD.",
+        {
+            "graph": STRING,
+            "receipt": STRING,
+            "task": STRING,
+            "current": {"type": "boolean"},
+            "view": {"enum": ["summary", "records"]},
+        },
         [],
     ),
     "blob": (
-        "Store a local file or retrieve its pinned bytes.",
-        {"file": STRING, "ref": STRING},
+        "Store a local file or read pinned bytes using the complete urn:noema:blob:sha256:... IRI.",
+        {"file": STRING, "ref": {**STRING, "pattern": "^urn:noema:blob:sha256:[a-f0-9]{64}$"}},
         [],
     ),
     "classify": (
@@ -207,13 +363,73 @@ ACTIONS = {
     ),
 }
 
+GOAL_FIELDS = {
+    k: v for k, v in ACTIONS["draft-goal"][1].items() if k not in {"goal", "inherit", "revises"}
+}
+FACTS = {"oneOf": [OBJECT, GOAL_FIELDS["available"]]}
+ACTIONS["explore"] = (
+    "Explore a partial question without execution. Returns fillable uses, derivable values, "
+    "alternative external requirements, conflicts, and conditions requiring execution.",
+    {
+        **ACTIONS["discover"][1],
+        **GOAL_FIELDS,
+        "want": GOAL_FIELDS["requires"],
+        "given": FACTS,
+        "base": STRING,
+        "change": FACTS,
+        "search_budget": POSITIVE,
+        "max_calls": POSITIVE,
+        "knowledge_graphs": STRINGS,
+        "study": OBJECT,
+    },
+    [],
+)
+ACTIONS["advance"] = (
+    "Ask a question and automatically plan, check and run applicable work. Use a fresh request key "
+    "per change. First send want=[concept IRI] and given={concept IRI: JSON value}. Then send "
+    "base=prior receipt IRI and only change={concept IRI: new value}. No intermediate results or "
+    "history keys needed. For a verdict use decide, adopt method graph(s) with adoption_basis. "
+    "Activities request actual fresh work. Retry identical requests safely.",
+    {
+        **GOAL_FIELDS,
+        **BOUNDS,
+        "request": STRING,
+        "task": STRING,
+        "base": STRING,
+        "want": GOAL_FIELDS["requires"],
+        "given": FACTS,
+        "change": FACTS,
+        "candidate": {"type": "array", "items": CALL},
+        "study": OBJECT,
+        "search": SEARCH,
+        "observations": {"type": "array", "items": OBSERVATION, "minItems": 1},
+        "project_adoption": {
+            "type": "boolean",
+            "description": "Explicitly set the project's default method revisions and their justification. An empty adopt resets the default.",
+        },
+        "answer": ANSWER,
+        "observed_action": OBJECT,
+        **{
+            k: ROUTE_SCOPE[k]
+            for k in ("knowledge_graphs", "ontology_graphs", "max_calls", "search_budget")
+        },
+    },
+    ["request"],
+)
+
 
 @cache
 def tool_schema(action):
     _, properties, required = ACTIONS[action]
     schema = {
         "type": "object",
-        "properties": {"project_root": {**STRING, "description": "Absolute path to the current engineering directory."}, **properties},
+        "properties": {
+            "project_root": {
+                **STRING,
+                "description": "Absolute path to the current engineering directory.",
+            },
+            **properties,
+        },
         "required": ["project_root", *required],
         "additionalProperties": False,
     }
@@ -221,8 +437,22 @@ def tool_schema(action):
         keys = ("file", "ref") if action == "blob" else ("file", "document")
         schema["oneOf"] = [{"required": [key]} for key in keys]
     if action == "draft-component":
-        schema["oneOf"] = [{"required": [key]} for key in ("from_plan", "spec")]
-        schema["dependentRequired"] = {k: ["from_plan"] for k in ("open_steps", "component", "version")}
+        schema["oneOf"] = [{"required": [key]} for key in ("from_plan", "from_receipt", "spec")]
+        schema["if"] = {"required": ["spec"]}
+        schema["then"] = {"maxProperties": 2}
+    if action == "draft-goal":
+        schema["anyOf"] = [
+            {"required": [k]} for k in ("requires", "decide", "activities", "revises")
+        ]
+    if action == "advance":
+        schema["dependentRequired"] = {
+            key: ["base"]
+            for key in ("answer", "observed_action", "change", "remove", "observations")
+        }
+    if action == "inspect":
+        schema["oneOf"] = [{"required": [key]} for key in ("graph", "receipt", "task")] + [
+            {"maxProperties": 1}
+        ]
     return schema
 
 

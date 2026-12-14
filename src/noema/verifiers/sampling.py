@@ -3,10 +3,16 @@
 from fractions import Fraction
 from math import comb
 
-from .. import material_values
-from ..scope_evidence import (
-    SAMPLE, TYPE, _claim_params, _expect_properties, _json_material, _value_key,
-    claim_predicate, json_digest, n, require,
+from noema import material_values
+from noema.scope_evidence import (
+    _claim_params,
+    _expect_properties,
+    _json_material,
+    _value_key,
+    claim_predicate,
+    json_digest,
+    n,
+    require,
 )
 
 
@@ -80,33 +86,52 @@ def sample_result(raw, params):
     }
 
 
-def verify(case, data, load):
+def prepare(case, load):
     f, spec = case.f, case.certificate
     require(len(case.claims) == 1 and case.expect == "pass", "Coverage proves one positive claim")
     (claim,) = case.claims
     predicate = claim_predicate(f, claim)
     params = _claim_params(f, claim)
-    kind = f.one(spec, TYPE)
     _expect_properties(f, spec, ())
     require(
-        kind == n("FinitePopulationCertificate")
-        and predicate == SAMPLE
-        and case.axis == "uncertainty"
+        predicate is not None
+        and predicate.value == case.verifier.assertion["relation"]
         and case.scope_kind == n("FixedMaterialScope"),
         "Population inference requires a fixed sample and uncertainty axis",
     )
     material = case.materials[params["input"]]
     sample = _json_material(f, material, load)
-    require(
-        _value_key(sample) == _value_key(data["output/" + params["port"]]),
-        "Reported observations differ from the fixed input sample",
-    )
-    result = sample_result(sample, params)
-    require(result["supported"], "The sample does not establish the requested success fraction")
-    return {
+    case.certificate_basis.update(inputMaterial=material, source=f.one(material, "source"))
+    return {"sample": sample, "parameters": params}, params["port"], ""
+
+
+def run(values, parameters):
+    request = values["request"]
+    sample = request["sample"]
+    if _value_key(sample) != _value_key(values["actual"]):
+        return {
+            "report": {
+                "decision": {
+                    "verdict": "unknown",
+                    "code": "unverified_certificate",
+                    "detail": "Reported observations differ from the fixed input sample",
+                }
+            }
+        }
+    try:
+        result = sample_result(sample, request["parameters"])
+    except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
+        return {
+            "report": {
+                "decision": {
+                    "verdict": "unknown",
+                    "code": "unverified_certificate",
+                    "detail": str(exc),
+                }
+            }
+        }
+    certificate = {
         "method": result["method"],
-        "inputMaterial": material,
-        "source": f.one(material, "source"),
         "populationDigest": result["population_ref"],
         "sampleIds": result["sample_ids"],
         "successes": result["successes"],
@@ -117,5 +142,18 @@ def verify(case, data, load):
         "alpha": result["alpha"],
         "minimumFraction": result["minimum_fraction"],
         "inference": "conditional_on_sampling_design",
-        "premises": result["premises"],
     }
+    decision = (
+        {
+            "verdict": "pass",
+            "code": "conditional_on_sampling_design",
+            "conditions": result["premises"],
+        }
+        if result["supported"]
+        else {
+            "verdict": "unknown",
+            "code": "unverified_certificate",
+            "detail": "The sample does not establish the requested success fraction",
+        }
+    )
+    return {"report": {"decision": decision, "certificate": certificate}}

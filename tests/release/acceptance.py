@@ -111,7 +111,7 @@ async def main(directory, binaries):
         assert all((workspace / "library" / name).is_file() for name in preview_files)
         ref = (await a("blob", file=str(first / "sample.bin")))["ref"]
         other = (await b("blob", file=str(second / "sample.bin")))["ref"]
-        assert ref == "sha256:" + sha256(source).hexdigest() and other != ref
+        assert ref == "urn:noema:blob:sha256:" + sha256(source).hexdigest() and other != ref
         assert b64decode((await a("blob", ref=ref))["data_base64"]) == source
         await b("blob", ref=ref, expect_error=True)
         candidate, = (await b("discover", output=BASE + "value"))["candidates"]

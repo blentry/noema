@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from decimal import Decimal
+from functools import cache
 from graphlib import TopologicalSorter
 from hashlib import sha256
 from importlib.resources import files
@@ -9,7 +10,7 @@ import json
 
 from pyoxigraph import Dataset, Literal, NamedNode, Quad
 
-from . import claim_proofs, knowledge, mappings, material_values, ontology, scope_evidence, selected_call, verifiers, workflow
+from . import claim_proofs, inquiry, knowledge, mappings, material_values, ontology, scope_evidence, selected_call, verifiers, workflow
 from .scope_evidence import Facts, iri
 from .graph_workspace import KIND, REGISTRY, fingerprint, published
 from .governance import unavailable_graphs
@@ -17,6 +18,30 @@ from .workflow import BLOB, PROV, TYPE, USED, n
 
 DERIVED = NamedNode(PROV + "wasDerivedFrom")
 GENERATED_BY = NamedNode(PROV + "wasGeneratedBy")
+
+# The offline verifier reads this literal with ast.literal_eval, without importing Noema.
+_RULE_FILES = (
+    "assessment.py",
+    "claim_proofs.py",
+    "context.py",
+    "history.py",
+    "stages.py",
+    "mappings.py",
+    "material_values.py",
+    "usage.py",
+    "knowledge.py",
+    "selected_call.py",
+    "verifiers/__init__.py",
+    "workflow.py",
+    "scope_evidence.py",
+    "authoring.py",
+    "inquiry.py",
+    "datasets/semantic/verifiers.json",
+    "verifiers/affine.py",
+    "verifiers/checks.py",
+    "verifiers/sampling.py",
+    "verifiers/measurement.py",
+)
 
 # The compiled Check takes flat workflow port bindings. The published Python oracle
 # receives its ordinary (outputs, parameters) interface, including binary inputs.
@@ -45,6 +70,11 @@ def check(values, parameters):
 
 def _digest(data):
     return "sha256:" + sha256(data).hexdigest()
+
+
+@cache
+def rules_digest():
+    return _digest(b"".join(files("noema").joinpath(name).read_bytes() for name in _RULE_FILES))
 
 
 def _published_ontology_graphs(db):
@@ -286,8 +316,8 @@ class Case:
         if not self.claims:
             raise ValueError("Missing acceptance claim")
         self.axis = f.one(case, "axis").value
-        if self.axis not in ("integration", "verification", "validation", "uncertainty"):
-            raise ValueError("Unknown qualification axis")
+        if not self.axis.strip():
+            raise ValueError("A qualification axis is required")
         if (declaration.one(case, "version") != self.version or
                 declaration.one(case, "scopeVersion", True) not in (None, self.scope_version)):
             raise ValueError("Component, case and scope versions disagree")
@@ -300,7 +330,7 @@ class Case:
             raise ValueError("Invalid expected outcome or rejection diagnostic")
         self.checker, self.oracle = (f.one(case, p) for p in ("checker", "oracle"))
         self.materials = {}
-        witness_owner = case if self.scope_kind == n("IntegerIntervalScope") else self.scope
+        witness_owner = case if self.scope_kind in verifiers.domains() else self.scope
         for m in f.values(witness_owner, "material"):
             key = f.one(f.one(m, "port"), "portName").value
             if key in self.materials:
@@ -320,36 +350,30 @@ class Case:
         self.verifier = None
         self.verifier_error = None
         try:
-            self.verifier = verifiers.selected(declaration, case)
-        except ValueError as exc:
-            self.verifier_error = str(exc)
-        self.measurement_basis = set()
+            self.verifier = verifiers.select(
+                declaration, case, f, self.graphs, kind=self.scope_kind,
+                predicates={scope_evidence.claim_predicate(f, claim) for claim in self.claims},
+                axis=self.axis, kinds=self.kinds,
+            )
+            if self.verifier and len(self.claims) != 1:
+                raise verifiers.MethodError("A method must target a single qualification claim")
+        except verifiers.MethodError as exc:
+            self.verifier_error = Outcome("unknown", exc.stage, exc.code, str(exc))
+        except (TypeError, KeyError, ValueError) as exc:
+            self.verifier_error = Outcome("unknown", "verifier", "unverified_verifier", str(exc))
+        self.method_basis = set()
+        self.method_conditions = []
+        self.certificate_basis = {}
         self.comparison = {}
         # Bind executions and judgments to graph contents even in an unpublished in-memory Store.
         self.digests = {g: fingerprint(db.quads_for_pattern(None, None, None, g)) for g in pins}
-        self.rules = _digest(
-            b"".join(
-                files("noema").joinpath(name).read_bytes()
-                for name in (
-                    "assessment.py",
-                    "claim_proofs.py",
-                    "mappings.py",
-                    "material_values.py",
-                    "knowledge.py",
-                    "selected_call.py",
-                    "verifiers/__init__.py",
-                    "workflow.py",
-                    "scope_evidence.py",
-                )
-            )
-        )
+        self.rules = rules_digest()
         key = json.dumps(
             [
                 case.value,
                 sorted((g.value, digest) for g, digest in self.digests.items()),
                 self.rules,
-                self.verifier,
-                self.verifier_error,
+                self.verifier_error and vars(self.verifier_error),
                 self.semantic_result,
             ]
         ).encode()
@@ -381,7 +405,7 @@ class Case:
             if f.one(m, "name").value.endswith(".py")
         )
 
-    def compile(self, save):
+    def compile(self, save, method_inputs=None):
         """Run the component before bringing the oracle into the workflow's data."""
         f, graph = self.f, Dataset()
         plan = self.plan
@@ -455,7 +479,7 @@ class Case:
         refstep = child("reference")
         data(refstep, self.oracle, "reference")
         check = self.verify
-        chain.extend([refstep, check, child("final")])
+        chain.extend([refstep, check])
         add(plan, "requiresCheck", check)
         add(check, TYPE, n("Check"))
         add(check, "evidence", self.checker)
@@ -502,6 +526,41 @@ class Case:
         ]
         for i, key in enumerate(keys):
             binding(check, "input", key, key, i)
+        if self.verifier:
+            method = self.verifier
+            call = method.call
+            add(plan, "adopt", call.graph)
+            if method.adapter:
+                request, output, pointer = method_inputs
+                payload = workflow._json(request).encode()
+                if save(payload) != _digest(payload):
+                    raise ValueError("Verifier input digest mismatch")
+                request_step = child("method/request")
+                chain.append(request_step)
+                add(request_step, TYPE, n("Data"))
+                add(request_step, "source", iri(BLOB + _digest(payload)))
+                add(request_step, "mediaType", Literal("application/json"))
+                add(request_step, "resultKey", Literal("method/request"))
+                actual = "output/" + output
+                if pointer:
+                    projection = child("method/projection")
+                    chain.append(projection)
+                    project[projection] = actual, "method/actual", {"pointer": pointer}
+                    actual = "method/actual"
+                method_inputs = {"request": "method/request", "actual": actual}
+            step = child("method/invoke")
+            chain.append(step)
+            add(step, TYPE, n("Invoke"))
+            add(step, "stepPosition", Literal(1))
+            add(plan, "decisionPlan", Literal(json.dumps(method.plan(method_inputs), sort_keys=True)))
+            selected_call.bind_invoke(call, step, plan, add)
+            for required in call.checks:
+                add(plan, "requiresCheck", required)
+            for i, (name, key) in enumerate(sorted(method_inputs.items())):
+                binding(step, "input", name, key, i)
+            output = method.assertion["output"]
+            binding(step, "output", output, "method/report", 0)
+        chain.append(child("final"))
         add(chain[-1], TYPE, n("Final"))
         add(plan, "entry", chain[0])
         for here, after in zip(chain, chain[1:]):
@@ -515,12 +574,33 @@ class Case:
         else:
             self.f.db.extend(graph)
 
-    def source_overlap(self, program):
-        for state in program.states.values():
+    @staticmethod
+    def reachable(program, entry):
+        pending, seen = [entry.value], set()
+        while pending:
+            name = pending.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            state = program.states[name]
+            pending.extend(state.edges.values())
+            pending.extend(state.branches)
+        return seen
+
+    def source_overlap(self, program, method_states):
+        # Keep checker dependencies separate from the producer, also for nested calls.
+        sources = set(self.sources)
+        for name in method_states:
+            state = program.states[name]
+            if state.source and state.kind in {"Bound", "Check"}:
+                sources.update(iri(BLOB + ref) for ref in (state.source, *state.modules.values()))
+                sources.update(iri(BLOB + ref) for name, ref in state.resources.items() if name.endswith(".py"))
+        for name in self.reachable(program, self.entry):
+            state = program.states[name]
             if state.kind == "Bound" and state.source:
                 refs = {state.source, *state.modules.values(), *state.resources.values()}
                 refs.update(workflow._blob_references(state.parameters))
-                if any(iri(BLOB + r) in self.sources for r in refs):
+                if any(iri(BLOB + r) in sources for r in refs):
                     return True
         return False
 
@@ -543,37 +623,24 @@ class Case:
             origins.update(self.f.values(item, "acquisitionId"))
         return identities, origins
 
+    def check_observation_sources(self):
+        """A labelled observation cannot change the mode of its generating activity."""
+        observations = self.f.values(self.oracle, "measurement")
+        materials = {m for obs in observations for m in self.f.values(obs, "material")}
+        for item in self.ancestors(observations | materials):
+            for node in {item, *self.f.values(item, GENERATED_BY)}:
+                mode = self.f.values(node, "simulation")
+                if Literal(True) in mode or Literal("simulation") in self.f.values(node, "evidenceKind"):
+                    raise ValueError("Simulated observations cannot establish physical validation")
+                if n("WorkflowRun") in self.f.values(node, TYPE) and mode != {Literal(False)}:
+                    raise ValueError("A recorded observation requires an identified execution mode")
+
     def observe(self, load, save):
         if self.semantic_result is not None and self.semantic_result["status"] != "consistent":
             code = "semantic_inconsistent" if self.semantic_result["status"] == "inconsistent" else "semantic_unknown"
             return Outcome("unknown", "semantic", code, self.semantic_result.get("reason", ""))
-        population_claim = any(
-            scope_evidence.claim_predicate(self.f, c) == scope_evidence.SAMPLE for c in self.claims
-        )
-        if (
-            self.scope_kind == n("IntegerIntervalScope") or population_claim
-        ) and self.certificate is None:
-            return Outcome("unknown", "certificate", "missing_certificate")
-        if self.axis == "validation" and self.kinds != {"measurement"}:
-            return Outcome("unknown", "validation", "measurement_required")
-        needs_verifier = self.certificate is not None or self.axis == "validation"
-        if self.verifier_error or needs_verifier and self.verifier is None:
-            return Outcome("unknown", "verifier", "unverified_verifier",
-                           self.verifier_error or "The case must pin a verifier, its version and digest")
-        if self.verifier and not needs_verifier:
-            return Outcome("unknown", "verifier", "inapplicable_verifier")
-        if self.verifier and self.axis == "validation" and (
-            self.verifier["verifier"] != "urn:noema:verifier:measurement"
-        ):
-            return Outcome("unknown", "verifier", "inapplicable_verifier")
-        if self.verifier and self.certificate is not None:
-            certificate_kind = self.f.one(self.certificate, TYPE)
-            expected_verifier = {
-                n("IntegerAffineCertificate"): "urn:noema:verifier:integer-affine",
-                n("FinitePopulationCertificate"): "urn:noema:verifier:finite-population",
-            }.get(certificate_kind)
-            if expected_verifier != self.verifier["verifier"]:
-                return Outcome("unknown", "verifier", "inapplicable_verifier")
+        if self.verifier_error:
+            return self.verifier_error
         for node, graph in ((self.component, self.component_graph),
                             (self.implementation, self.implementation_graph)):
             scopes = self.graphs[graph].values(node, n("scope"))
@@ -582,9 +649,21 @@ class Case:
         mismatch = _interface(self)
         if mismatch:
             return Outcome("reject", "plan", "interface_mismatch", mismatch)
-        self.compile(save)
+        method_inputs = None
+        if self.verifier:
+            try:
+                method = self.verifier
+                if self.axis == "validation":
+                    self.check_observation_sources()
+                scope_evidence._blob(method.source, load)
+                method_inputs = (method.adapter.prepare(self, load) if method.adapter
+                                 else method.bindings(self))
+            except (ValueError, KeyError, TypeError, IndexError, ArithmeticError, OSError, SyntaxError) as exc:
+                return self.invalid_method(exc)
+        self.compile(save, method_inputs)
         program = workflow.Program(self.f.db, self.plan, self.execution)
-        if self.source_overlap(program):
+        method_states = self.reachable(program, self.verifier.call.entry) if self.verifier else set()
+        if self.source_overlap(program, method_states):
             return Outcome("unknown", "oracle", "same_source")
         try:
             inputs, origins = self.lineage(self.materials.values(), load)
@@ -630,10 +709,10 @@ class Case:
         except Exception as exc:
             # Only an actual target binding may supply a specified negative run outcome.
             journal = workflow.Journal(self.f.db, self.execution)
-            active = (
-                [program.states[t.state] for t in journal.tokens().values()] if journal.head else []
-            )
-            target = len(active) == 1 and active[0].kind == "Bound"
+            active = [t.state for t in journal.tokens().values()] if journal.head else []
+            if method_states.intersection(active):
+                return self.invalid_method(exc)
+            target = len(active) == 1 and program.states[active[0]].kind == "Bound"
             source_failure = any(
                 frame.tb_frame.f_globals.get("__name__", "").startswith("_noema_")
                 for frame in _traceback(exc.__traceback__)
@@ -648,13 +727,20 @@ class Case:
                 return Outcome("reject", "run", type(exc).__name__, str(exc))
             return Outcome("unknown", "run" if target else "oracle", type(exc).__name__, str(exc))
         if mismatch := result.get("material_mismatch"):
+            if self.verifier and any(self.f.db.quads_for_pattern(
+                None, n("state"), iri(self.base + "/method/invoke"), self.execution
+            )):
+                return self.invalid_method(mismatch)
             return Outcome("reject", "run", "interface_mismatch", mismatch)
         events = self.f.db.quads_for_pattern(None, TYPE, n("CheckEvidence"), self.execution)
         journal = Facts(self.f.db, [self.execution])
         for event in events:
             outcome = journal.one(event.subject, "outcome").value
             if outcome != "pass":
-                oracle = journal.one(event.subject, "state") == self.verify
+                state = journal.one(event.subject, "state")
+                if state.value in method_states:
+                    return self.invalid_method("The verification component failed its own checker")
+                oracle = state == self.verify
                 grade = int(journal.one(event.subject, "grade").value)
                 if outcome == "unknown" and 0 < grade < self.min_grade:
                     return Outcome("unknown", "oracle", "insufficient_grade", grade=grade)
@@ -665,34 +751,47 @@ class Case:
                     if outcome == "fail"
                     else "inconclusive",
                 )
-        if result["status"] != "completed" or result["accepted"] is not True:
+        if result["status"] != "completed" or result.get("unverified") or result.get("conditions"):
             return Outcome("unknown", "run", result["status"])
-        measured = None
-        if self.axis == "validation":
-            decision = verifiers.verify(self.verifier, self, result["data"], load)
-            measured = Outcome(decision.kind, decision.stage, decision.code, decision.detail)
-            if measured.kind != "accept":
-                return measured
+        if self.verifier:
+            try:
+                outcome = self.method_result(result)
+            except (ValueError, KeyError, TypeError, IndexError) as exc:
+                return self.invalid_method(exc)
+            if conditional and outcome.kind in {"accept", "conditional"}:
+                return Outcome("conditional", "oracle", "independence_premise", conditional)
+            return outcome
+        if result["accepted"] is not True:
+            return Outcome("unknown", "run", result["status"])
         if conditional:
             return Outcome("conditional", "oracle", "independence_premise", conditional)
-        if self.certificate is not None:
-            try:
-                self.checked_certificate = verifiers.verify(
-                    self.verifier, self, result["data"], load
-                )
-            except (
-                ValueError,
-                KeyError,
-                TypeError,
-                IndexError,
-                ArithmeticError,
-                SyntaxError,
-                OSError,
-            ) as exc:
-                return Outcome("unknown", "certificate", "unverified_certificate", str(exc))
-            if self.checked_certificate.get("premises"):
-                return Outcome("conditional", "certificate", "conditional_on_sampling_design")
-        return measured or Outcome("accept", "oracle", "pass")
+        return Outcome("accept", "oracle", "pass")
+
+    def invalid_method(self, exc):
+        rule = self.verifier.policy
+        return Outcome("unknown", rule.get("stage", "verifier"),
+                       rule.get("invalid", "unverified_verifier"), str(exc))
+
+    def method_result(self, result):
+        method = self.verifier
+        report = result["data"]["method/report"]
+        decision = inquiry.decision(report, method.assertion.get("pointer", ""))
+        (answer,) = result["decisions"]
+        (proof,) = answer["evidence"]
+        self.method_basis.add(method.source)
+        self.method_conditions = proof["conditions"]
+        verdict = answer["verdict"]
+        if verdict == "conditional" and proof["verdict"] != "pass":
+            return self.invalid_method("An unproven condition cannot establish a counterexample")
+        if verdict == "pass" and result["accepted"] is not True:
+            return self.invalid_method("Missing accepted execution")
+        if method.adapter:
+            self.comparison.update({key: Literal(v) for key, v in report.get("comparison", {}).items()})
+            if self.certificate and verdict in {"pass", "conditional"}:
+                self.checked_certificate = {**self.certificate_basis, **report["certificate"]}
+        kind = {"pass": "accept", "fail": "reject"}.get(verdict, verdict)
+        return Outcome(kind, method.policy.get("stage", "verifier"),
+                       str(decision.get("code", verdict)), str(decision.get("detail", "")))
 
 
 def assess(
@@ -732,8 +831,10 @@ def assess(
     if grade and grade < c.min_grade:
         observed = Outcome("unknown", "oracle", "insufficient_grade")
     if observed.kind == "conditional":
-        status = "passed" if c.checked_certificate else "blocked"
+        status = "passed" if c.method_conditions and observed.stage != "oracle" else "blocked"
         verdict = "conditional"
+    elif observed.kind == "conflict":
+        status, verdict = "failed", "conflict"
     elif observed.kind == "unknown":
         status, verdict = "blocked", "unknown"
     elif (
@@ -767,7 +868,7 @@ def assess(
         add(graph, "usesGraph", pin)
         add(pin, "graphDigest", Literal(c.digests[pin]))
     scope = c.scope
-    if c.scope_kind == n("IntegerIntervalScope") and not c.checked_certificate:
+    if c.scope_kind in verifiers.domains() and not c.checked_certificate:
         scope = iri(graph.value + "/witness-scope")
         add(scope, TYPE, n("FixedMaterialScope"))
         add(scope, "version", c.scope_version)
@@ -806,9 +907,7 @@ def assess(
             context["reasoningGraph"] = c.semantic_graph
 
     if c.verifier:
-        context.update(verifier=iri(c.verifier["verifier"]),
-                       verifierVersion=Literal(c.verifier["version"]),
-                       verifierDigest=Literal(c.verifier["digest"]))
+        context.update(c.verifier.pins())
     package = c.f.one(c.case, "package", True)
     if package is not None:
         context["package"] = package
@@ -818,6 +917,8 @@ def assess(
         add(node, GENERATED_BY, graph)
         for prop, value in context.items():
             add(node, prop, value)
+        for text in c.method_conditions:
+            add(node, "condition", Literal(text))
 
     record(judgment)
     if c.checked_certificate:
@@ -827,19 +928,17 @@ def assess(
         add(cert, DERIVED, c.certificate)
         add(cert, "claim", c.claims[0])
         add(cert, "scope", scope)
+        for text in c.method_conditions:
+            add(cert, "condition", Literal(text))
         for key, value in c.checked_certificate.items():
-            if key == "premises":
-                for text in value:
-                    add(cert, "condition", Literal(text))
-                    add(judgment, "condition", Literal(text))
-            elif isinstance(value, list):
+            if isinstance(value, list):
                 add(cert, key, Literal(json.dumps(value), datatype=workflow.JSON))
             else:
                 add(cert, key, value if isinstance(value, NamedNode) else Literal(value))
     if observed.detail:
         add(
             judgment,
-            "condition" if verdict == "conditional" else "reason",
+            "condition" if verdict == "conditional" and observed.stage == "oracle" else "reason",
             Literal(observed.detail),
         )
     concrete = {}
@@ -860,6 +959,11 @@ def assess(
                 invocation = journal.one(instance, "invocation")
                 if journal.values(invocation, "state") == {iri(c.base + "/invoke")}:
                     concrete.setdefault(journal.one(item, "claim"), set()).add(item)
+        if c.verifier:
+            for q in dataset.quads_for_pattern(None, n("state"), c.verifier.call.entry, c.execution):
+                if c.verifier.source in journal.values(q.subject, USED):
+                    add(judgment, "evidence", q.subject)
+                    add(graph, USED, c.verifier.source)
         for q in dataset.quads_for_pattern(None, TYPE, n("CheckEvidence"), c.execution):
             add(judgment, "evidence", q.subject)
             if journal.one(q.subject, "state") == c.verify:
@@ -901,7 +1005,7 @@ def assess(
     for material in [c.oracle, *c.materials.values()]:
         add(graph, USED, material)
         add(graph, USED, c.f.one(material, "source"))
-    for item in c.measurement_basis:
+    for item in c.method_basis:
         add(graph, USED, item)
     for prop, value in c.comparison.items():
         add(judgment, prop, value)
@@ -923,12 +1027,21 @@ def _result(dataset, graph):
         for key in ("verdict", "positive", "stage", "code", "grade", "axis", "scope")
     }
     execution = facts.one(graph, "execution", True)
+    if verifier := facts.one(judgment, "verifier", True):
+        result["verifier"] = {
+            "component": verifier.value,
+            "graph": facts.one(judgment, "adopt").value,
+            "version": facts.one(judgment, "verifierVersion").value,
+            "digest": facts.one(judgment, "verifierDigest").value,
+        }
     claims = sorted(facts.values(graph, "claimJudgment"), key=str)
     concrete = {}
     if execution:
         journal = workflow.Journal(dataset, execution)
         if run_judgment := journal.one(execution, "judgment", False):
             concrete = {r["judgment"]: r for r in claim_proofs.report(journal, run_judgment)}
+            if verifier:
+                result["decisions"] = inquiry.report(journal, run_judgment).get("decisions", [])
     results = []
     for item in claims:
         links = facts.values(item, "executionJudgment")

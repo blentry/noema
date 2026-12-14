@@ -142,7 +142,8 @@ class RunnableDraftTests(ProtocolCase):
         self.publish(result["document"])
         goal = self.result(
             "draft-goal", goal=BASE + "goal", requires=[BASE + "sum", BASE + "scaled"],
-            available=[{"concept": BASE + "left", "value": 3}, {"concept": BASE + "right", "value": 4}],
+            available=[{"concept": BASE + "left", "value": 3, "parameter": True},
+                       {"concept": BASE + "right", "value": 4}],
         )
         plan = self.checked(goal=self.publish(goal["document"], "goal")["graph"])
         self.assertEqual(plan["status"], "ready", plan)
