@@ -1,9 +1,9 @@
-<p align="center"><img src="docs/assets/noema.svg" width="76" height="76" alt=""></p>
+<p align="center"><img src="docs/assets/noema.svg" width="76" height="76" alt="Noema logo"></p>
 
 <h1 align="center">Noema</h1>
 
 <p align="center"><strong>NOEMA</strong> &nbsp;·&nbsp; Nested, Ontology-guided Engineering Methods Architecture</p>
-<p align="center"><samp>v0.6.0 &nbsp; / &nbsp; Python 3.12 &nbsp; / &nbsp; Java 17 &nbsp; / &nbsp; MCP</samp></p>
+<p align="center"><samp>Explicit engineering processes &nbsp; / &nbsp; Local execution &nbsp; / &nbsp; Scoped evidence</samp></p>
 <p align="center"><strong>Core</strong> &nbsp; / &nbsp; <a href="https://github.com/blentry/noema-components">Components</a> &nbsp; / &nbsp; <a href="https://github.com/blentry/noema-tui">Terminal viewer</a></p>
 
 <p align="center">
@@ -13,82 +13,76 @@
 
 ---
 
-**Turn an engineering question into a checked, repeatable plan.**
+**Run an engineering process locally and trace each conclusion to its evidence.**
 
-Noema runs locally as a Model Context Protocol (MCP) server. You and your AI assistant define the question, design the approach and decide what counts as evidence. Noema finds compatible methods, runs the work and records which results support each claim.
+Noema is a local engineering process kernel for one person and their AI tools. Choose a component or write a definition, bind its inputs, and execute the declared steps. Noema records calls, questions, artifacts, checks and recovery state. Discovery returns candidates for you to select.
 
-## Quick start
+A component is a `noema.component/1` JSON definition with typed inputs and outputs, an explicit process and scoped claims. The same definition can describe a first experiment, a reusable method or a complete deliverable. Numerical solvers are ordinary components with declared calls and checks.
 
-With Python 3.12, uv, Java 17 and the Codex CLI installed, clone the core and install its locked dependencies.
+## Start Locally
+
+Install Python 3.12 and uv, then install the core.
 
 ```bash
 git clone https://github.com/blentry/noema.git
 cd noema
 uv sync --locked
+uv run noema open_project --project-root "$PWD" <<<'{}'
 ```
 
-To use the published library, clone it next to the core and register the server once.
+For MCP, configure your client to launch `.venv/bin/noema-mcp` over stdio. The core works on its own. To browse the optional engineering library, clone it alongside the core and add it to the project. These Bash commands use the current directory as the example project.
 
 ```bash
 git clone https://github.com/blentry/noema-components.git ../noema-components
-codex mcp add noema -- "$PWD/.venv/bin/noema-mcp" --library "$PWD/../noema-components"
+uv run noema open_project --project-root "$PWD" <<<'{"libraries":["../noema-components"]}'
+uv run noema discover --project-root "$PWD" <<<'{"query":"longitudinal"}'
 ```
 
-<details>
-<summary>Start with the core alone</summary>
+Execution needs the Python environment or native tools declared by the selected component. [Driver setup](docs/architecture/drivers.md) · [Library qualification](https://github.com/blentry/noema-components/blob/main/docs/qualification/basis.md)
 
-```bash
-codex mcp add noema -- "$PWD/.venv/bin/noema-mcp"
-```
+## Make Work Explicit
 
-The default local library can be empty. Create a method with `draft-component` and register it in the project with `publish`.
-
-</details>
-
-Start a new Codex session in your engineering directory. With the library attached, try this question before installing any domain solvers.
-
-> Use Noema to find a model for wheel force given acceleration. Can I use it on a cart that continuously unloads as it moves?
-
-The longitudinal model assumes **constant mass**. Retrieval can reveal that limit before you run a calculation. Each implementation declares its own runtime requirements. [Offline setup](https://github.com/blentry/noema-components/blob/main/docs/qualification/offline.md)
-
-## Does storage lower the bill?
-
-> Compare the bill with and without storage. The retailer corrected the settlement price. Which parts of the calculation do we need to repeat?
-
-Both runs use the same metering point. A new settlement price lets Noema reuse the two checked power traces and recalculate the bill. A new dispatch price can change the operating schedule, so the storage run needs a fresh simulation. [Storage comparison](https://github.com/blentry/noema-components/tree/main/authoring/earth/storage-economic-comparison/)
+Suppose a program computes peak displacement and a separate program checks it against a limit. Declare the two programs as `run` steps, bind the limit as an input and attach a claim to the check. The [complete example](docs/architecture/processes.md) includes the definition and Python functions.
 
 ```mermaid
 flowchart LR
-    G["Goal"] --> P["Candidate routes"]
-    K["Methods and prior results"] --> P
-    P --> R["Checked plan"] --> X["Execution"] --> E["Evidence"]
-    E -.-> K
+    D[Component definition] --> P[Typed Program]
+    I[Inputs and sources] --> R[Run]
+    P --> R
+    R --> A[Artifacts and events]
+    A --> J[Scoped claim judgments]
 ```
 
-A component can solve a goal on its own or become one step in a larger plan. Semantics describe what it means. Connections determine its role. The goal guides composition, and evidence limits the conclusions you can draw.
+Start with an inline definition or a fixed component reference. Use `mode="preview"` to validate the selected process. Use `mode="run"` to execute it. A typed `ask` step can pause for a fact, assumption, evidence or method choice. Resume the same run with answers. Revise from a base run when the inputs or selected process change.
 
-## Working with Noema
+Changing only the acceptance limit can reuse an unchanged pure computation and rerun its check. A changed input, program, contract or environment invalidates the corresponding cached work. Reads and external actions run fresh. Every reused value retains its source event.
 
-| MCP tools | What they do |
+## CLI and MCP
+
+| Command or tool | Purpose |
 | --- | --- |
-| `open-project` · `explore` | Open a project, find applicable methods and identify missing inputs. |
-| `advance` | Ask for the final result. Continue from a receipt with `base` and supply only the `change`. |
-| `inspect` | Trace the selected work, reused results and unresolved questions. Use `current=true` to recheck support. |
-| `draft-goal` · `propose` · `check-plan` | Specify requirements, compare routes and check a selected sequence. |
-| `run` · `resume` · `assess` | Run a checked plan, resume a checkpoint or evaluate a fixed evidence case. |
-| `draft-component` · `publish` · `admit` | Draft reusable knowledge, register it locally and review it for library admission. |
+| `open_project` | Open a project, list recent runs and configure its libraries. |
+| `discover` | Find component candidates and workspace leads by description, concept or relation. |
+| `advance` | `start`, `resume` or `revise` an explicitly selected process. |
+| `inspect` | Read runs, events, questions, artifacts and judgments. |
+| `operate` | `define`, `qualify`, `publish`, `extract`, `deliver`, `export_bundle`, `import_bundle`, `material`, `configure_runtime`, `inspect_lead`, `select_lead` or `recheck`. |
 
-> [!NOTE]
-> `completed` means the run finished. `accepted` depends on the question. A cheaper feasible alternative answers “Is this optimal?” but fails a requirement that the design must be optimal.
+[Interface guide](docs/architecture/local-interfaces.md)
 
-## Projects and handoff
+## Read the Evidence
 
-The `.noema/` directory holds the project identity and task notes. The workspace keeps graphs, runs and evidence separate by project UUID. Use `deliver` to obtain an implementation with its dependencies and license. Use `export-bundle` and `import-bundle` to transfer a study with its evidence.
+Process status and scientific judgment are separate. A completed run can report `pass`, `fail`, `conditional`, `unknown` or `conflict` for an individual claim. An intentionally failing scenario can satisfy its qualification case when the expected failure is demonstrated.
 
-From the core repository, run the behavior tests and verify the source distribution, wheel and installed MCP server.
+Evidence identifies the proposition, actual inputs, scope, code, environment and check events. A declaration of independence has a stated scope and supporting provenance. A selection answer records a choice. Facts, assumptions and evidence retain their own conditions. Simulation records and physical material state remain separate.
 
-```bash
-uv run --locked python -m tests
-```
+Project records live in `.noema/ledger.sqlite3`. Content-addressed bytes live in `.noema/objects/` under SHA-256 identities. Extract reusable definitions and deliver pinned files with their dependencies and licenses. Use bundles to exchange components and run records.
 
-[Architecture](docs/architecture/README.md) · [MCP reference](docs/architecture/local-interfaces.md) · [Authoring guide](docs/architecture/knowledge-and-reuse.md) · [Evidence](docs/architecture/evidence-and-assessment.md) · [Glossary](CONTEXT.md) · [Tests](tests/README.md)
+Use `inspect_lead` to read a selected workspace source and `select_lead` to record its use as `reference`, `method` or `evidence`. Selection preserves provenance and conditions. Applying imported evidence in a receiving project requires an explicit claim and applicable checks. `recheck` reassesses recorded evidence without executing scientific code and preserves the original findings.
+
+## Read More
+
+[Architecture](docs/architecture/README.md) · [Process definitions](docs/architecture/processes.md) · [Evidence](docs/architecture/evidence-and-assessment.md) · [Authoring and reuse](docs/architecture/knowledge-and-reuse.md) · [Glossary](CONTEXT.md)
+
+The optional [component library](https://github.com/blentry/noema-components) contains 81 entries with 154 declared cases. These comprise 69 domain definitions with 138 cases, eight studies with no separate cases and four ordinary methods with 16 cases. To check a component, select its `id` and `revision` from `discover`, run `qualify` through `operate` and inspect the case results and recorded environment.
+
+The [terminal viewer](https://github.com/blentry/noema-tui) has a documented design contract.

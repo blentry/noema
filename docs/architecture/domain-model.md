@@ -1,42 +1,37 @@
-# Identity of knowledge, materials and executions
+# Domain Model
 
-Noema keeps separate records of the goal, reusable descriptions of work, the selected route, the actual execution and the judgments supported by evidence. Versioned graphs and content digests link these records.
+## Definition and Program
 
-## Main records
+A `Component` carries `id`, `revision`, `definition`, `directory` and `assets`. Its definition uses `format="noema.component/1"`. Named `inputs` and `outputs` describe concepts, structure and semantic constraints. Every output has an explicit `binding`. The `process` array declares operations and `claims` describe what their checks can establish.
 
-| Record | What it captures |
-| --- | --- |
-| Component graph | Component identity, revision, scope, claims and the verification method for each claim. It can also declare members, inputs, outputs, resources, side effects and checks. |
-| Admission record | A separate decision in the file library manifest that identifies the knowledge revision, the candidates compared, the author and the rationale. |
-| Implementation graph | Implementation identity, the component revision it implements, the program or workflow entry point, the environment and runtime dependencies. |
-| Goal graph | Required deliveries, activities and decisions, along with the current facts, assumptions, adopted methods and revision history. |
-| Knowledge or model graph | Reusable components, domain facts, system models and their provenance. |
-| Ontology graph | Domain vocabulary, logical axioms, versions and imports. |
-| Material record | Source, media type, units, identity and conditions of use for data, files or physical materials. The record can refer to the physical object it describes. |
-| Raw object | The bytes of source code, inputs, references or outputs, addressed by SHA-256. |
-| Proposal graph | Search scope, candidate calls, evidence for the proposed connections and reasons the search left requirements unresolved. |
-| Plan graph | The checked sequence of calls, exact implementations, actual dependencies, mandatory checks, and the arguments and sources for each decision. A plan can require zero new calls. |
-| Execution graph | The plan, events, checkpoints, action receipts and outputs for one run. |
-| Assessment graph | Inputs, references, actual run, criteria and judgment for a fixed qualification case. |
+`revision` is the digest of the normalized definition and its asset digest map. Labels and human-readable versions help discovery. The content digest pins the exact revision used by a run.
 
-Separating a component from its implementation allows several implementations to fulfill the same component's claims. A single implementation can also cover several components through explicit mappings. Components can describe composition patterns. Each candidate call references a component revision and may also reference an implementation revision. The executor follows the choices pinned in the plan graph.
+`Program` contains the chosen `root`, resolved `components`, `fingerprint`, `bindings` and `unresolved` positions. Compilation resolves only dependencies and calls named in the definition. Recursive calls retain their identity and execute through nested frames. A finite depth limit bounds recursion.
 
-## Graph and file digests
+## Contracts and Bindings
 
-Each published graph has its own IRI. Noema computes its SHA-256 digest after applying RDF Dataset Canonicalization 1.0. For a raw file, it hashes the bytes directly. A retry with identical content reuses the same identity. Publish changed content under a new graph IRI.
+A port contract has a `concept`, optional `schema` and optional `semantics`. Schemas use JSON Schema Draft 2020-12. A schema can validate a value's shape and bounds. Semantic fields describe its interpretation, such as unit, quantity kind, protocol and the object or window to which it belongs.
 
-The plan references the dependency graphs used during checking. The execution references the plan and the graphs the run actually used. The assessment graph pins the component, implementation, case, materials and basis for the semantic judgment. A later release leaves the identity of the original run intact.
+Two equal numbers can describe different sensors or acquisitions. Reusing one binding preserves one source identity. Independent experiments require independent source records.
 
-## Material records and physical objects
+Bindings name the supplying input or step. JSON Pointers select fields without changing their meaning. Numerical transformations, reference changes and conversions are explicit process operations.
 
-The water temperature recorded in a file, the tank under test, the act of taking the reading and the resulting report each have a distinct identity. A file can describe the tank's temperature and also be the product of a measurement. Noema represents the tank as a BFO object, the measurement as a BFO process, and the recorded value and report as IAO information entities.
+Use `fields` to attach a contract to a JSON Pointer. `sameSourceAs` and `differentFromPort` compare source occurrences. `projectFrom` and `pointer` identify a projection of another port's source. A nominal type relationship can use an explicitly adopted `witnesses` entry with `id`, `source`, `target`, `relation` and `adopted=true`. Such a relationship leaves unit, protocol and reference-frame requirements intact.
 
-Ports can specify a concept, unit, quantity kind, role, object identity, reference frame, fields and numeric bounds. Planning also accounts for the identity of physical materials and how an operation consumes them. Noema tracks a single-use item by its physical identity. An information record can be read repeatedly, with provenance recorded for each use.
+## Execution Records
 
-## Connecting stages
+The ledger records a run's selected component revision, Program fingerprint, inputs, base run, simulation mode and status. Events identify actual invocations, actions, answers and reused results. Frames store progress through nested processes.
 
-Each stage has its own goal and plan and can reference a root goal for the entire sequence. `previous_execution` identifies the preceding stage's run. The pair `fromExecution` and `fromKey` pins a specific earlier delivery, so a stage can combine deliveries from different sources.
+Artifacts are immutable bytes with `sha256:` references. A file path identifies where bytes can be obtained. Its digest identifies which bytes were used. Events and findings refer to the exact artifacts and environment behind the result.
 
-`revises` on its own records the revision link. With `inherit: true`, Noema starts from the earlier context and rechecks which results and proofs still apply. It checks deliveries against the actual ports, preserves conditions on the evidence and rejects any attempt to supply simulated materials as physical ones.
+An input source records provenance and outstanding conditions. An answer identifies its `question`, `source`, `basis`, `value` and `conditions`. Recording a choice establishes the selection. Recording an assumption retains that assumption in dependent conclusions.
 
-Resuming a run keeps its original execution IRI. The execution graph records state transitions and completion. It distinguishes a pause for an answer from a pause to observe the outcome of an external action. See [Execution and recovery](execution-and-recovery.md).
+## Claims and State
+
+A claim names a relation, scope and arguments, plus the checks and premises required to support it. Its proposition identity includes the selected values, semantics and assumptions. Check implementation and run identity remain in the evidence.
+
+Process status, claim verdict and acceptance are separate. See [evidence](evidence-and-assessment.md) for expectations and conflicting proof.
+
+Physical objects have identity and state independent of files describing them. Reservations and consumption track physical use. Simulation state is stored separately from real physical state. A simulated result carries simulation provenance through reuse and delivery.
+
+Ordinary information is a JSON value without a `resource` declaration. It never reserves or consumes a resource. An explicit `resource` declaration identifies `object_id`, `state` and a `mode` of `read`, `exclusive` or `consumable`. An object's identity and state can be supplied by selectors into the value. A record describing an object can be read without consuming that object.

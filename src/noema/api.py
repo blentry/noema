@@ -1,413 +1,540 @@
-"""Native graph operations behind the MCP tools."""
+"""Application operations shared by MCP and the command line."""
 
-from base64 import b64encode
-from functools import partial
+from __future__ import annotations
+
+from copy import deepcopy
+import base64
 import json
+import os
+from functools import wraps
 from pathlib import Path
+from uuid import uuid4
 
-from pyoxigraph import Literal, NamedNode, Quad
-
-from . import graph_workspace as ws
-from .contracts import ACTIONS, validate_request
-from . import catalog, file_library, governance, resources
-from .library_graph import discover
-from .knowledge import n
-from .project import open_project, project_id, project_root, project_workspace
+from . import components, evidence, interface, knowledge_index, reports, reuse, transfer
+from .compiler import compile_component, key, select_method, validate_value
+from .executor import Execution
+from .ledger import Ledger
+from .model import Component, ContractError, Program, canonical, digest, select
 
 
-def _select(requested, available, label):
-    if extra := set(requested) - set(available):
-        raise ValueError(f"Unavailable or unpublished {label}: {sorted(extra)}")
-    return requested
+def _write(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + "." + str(uuid4()))
+    temporary.write_bytes(canonical(value))
+    os.replace(temporary, path)
 
 
-def _extensions(dataset, p):
-    if not p.get("ontology_graphs"):
-        return ()
-    modules = [m["graph"] for m in ws.ontology.modules() if m["role"] != "validation"]
-    return _select(
-        p.get("ontology_graphs", ()), modules + ws.available_graphs(dataset, "ontology"), "ontology"
-    )
-
-
-def _knowledge(dataset, p, key, *, include_unavailable=False):
-    if key in p:
-        inactive = set() if include_unavailable else governance.unavailable_graphs(dataset)
-        return _select(
-            p[key],
-            {
-                g
-                for g in p[key]
-                if any(ws.is_available(dataset, g, k, inactive) for k in ("knowledge", "model"))
-            },
-            "knowledge graph",
-        )
-    published = ws.published(dataset, "knowledge") + ws.published(dataset, "model")
-    available = ws.available_graphs(dataset, "knowledge") + ws.available_graphs(dataset, "model")
-    choices = published if include_unavailable else available
-    return _select(p.get(key, available), choices, "knowledge graph")
-
-
-def _route(dataset, directory, p, action, *, preview=None):
-    from . import history, route, stages
-    from .governance import unavailable_graphs
-    from .planning_scope import planning_scope
-
-    goal = p["goal"]
-    inactive = unavailable_graphs(dataset)
-    project = dataset
-    if preview:
-        from .requirements import Preview
-
-        dataset = Preview(dataset, preview)
-    if not ws.is_available(dataset, goal, "goal", inactive):
-        raise ValueError(f"Unavailable or unpublished goal: {goal}")
-    read = partial(ws.read_blob, directory)
-    stage, handoff = stages.context(
-        dataset,
-        goal,
-        p.get("root_goal"),
-        p.get("previous_execution"),
-        read=read,
-        inactive=inactive,
-    )
-    inherited = {concept: item["source_port"] for concept, item in handoff.items()}
-    # A model describes a particular situation. Only an explicit choice or an
-    # actual dependency makes its assertions premises of this investigation.
-    knowledge = (
-        _knowledge(dataset, p, "knowledge_graphs", include_unavailable=action == "check-plan")
-        if "knowledge_graphs" in p
-        else None
-    )
-    scope = planning_scope(
-        dataset,
-        goal,
-        candidate=p.get("candidate"),
-        knowledge_graph_iris=knowledge,
-        ontology_graph_iris=_extensions(dataset, p),
-        inactive=inactive,
-        goal_graph_iris=([stage["root_goal"]] if stage and "root_goal" in stage else ()),
-        inherited=inherited,
-        optimality=p.get("optimality", False),
-    )
-    if inactive.intersection(scope.required_graphs):
-        return {
-            "status": "blocked",
-            "goal": goal,
-            "candidates": [],
-            "selected": None,
-            "submitted_calls": p.get("candidate"),
-            "near_matches": [{"reason": "unavailable_revision"}],
-        }
-    catalog.verify(project, scope.graphs)
-    scope, semantic = scope.classify(dataset)
-    semantic.update(scope.diagnostics(semantic), metrics=scope.metrics)
-    checking = action == "check-plan"
-    if semantic["status"] == "inconsistent" or checking and semantic["status"] != "consistent":
-        result = {
-            "status": semantic["status"],
-            "goal": goal,
-            "candidates": [],
-            "selected": None,
-            "near_matches": [{"reason": "semantic_" + semantic["status"]}],
-            "semantic_check": semantic,
-        }
-        if checking:
-            result.update(submitted_calls=p["candidate"], optimality=p.get("optimality", False))
-        return result
-    graphs = set(scope.graphs) | set(ws.available_graphs(project, "assessment"))
-    inferred = semantic.get("reasoning_graph")
-    if inferred and dataset.contains_named_graph(NamedNode(inferred)):
-        graphs.add(inferred)
-    options = {
-        key: p[key]
-        for key in ("candidate", "optimality", "search_budget", "max_calls", "search")
-        if key in p
+def _project(project_root):
+    if not isinstance(project_root, (str, Path)):
+        raise ContractError("project_root must name an existing engineering directory")
+    root = Path(project_root).expanduser().resolve()
+    if not root.is_dir():
+        raise ContractError("project_root must be an existing engineering directory")
+    path = root / ".noema" / "project.json"
+    config = json.loads(path.read_bytes()) if path.exists() else {
+        "format": "noema.project/1", "id": str(uuid4()), "enabled": False,
+        "libraries": [], "workspace": str(root.parent),
     }
-    if any(dataset.quads_for_pattern(None, n("decide"), None, NamedNode(goal))):
-        options["proofs"] = history.eligible(dataset, goal, read=read, inactive=inactive)
-    quads, result = (route.check_plan if checking else route.propose)(
-        dataset,
-        goal,
-        graphs,
-        stage=stage,
-        inherited=inherited,
-        history=handoff,
-        load_blob=read,
-        semantic_basis=semantic["result_ref"],
-        semantic_unknown=semantic["status"] == "unknown" or scope.incomplete,
-        **options,
-    )
-    if preview:
-        return {**result, "semantic_check": semantic}
-    kind = "plan" if checking else "proposal"
-    node = NamedNode(result[kind + "_graph"])
-    publication = Quad(node, ws.KIND, Literal(kind), ws.REGISTRY)
-    if dataset.contains_named_graph(node):
-        if publication not in dataset or ws.fingerprint(
-            dataset.quads_for_pattern(None, None, None, node)
-        ) != ws.fingerprint(quads):
-            raise ValueError(f"{kind} identity conflicts with existing graph {node}")
-    else:
-        dataset.extend([*quads, publication])
-    return {**result, "semantic_check": semantic}
+    if not isinstance(config, dict) or config.get("format") != "noema.project/1":
+        raise ContractError("The engineering directory requires the current project format")
+    interface.validate("open_project", {name: config[name] for name in
+                       ("enabled", "libraries", "workspace") if name in config})
+    if not isinstance(config.get("id"), str) or not {"enabled", "libraries", "workspace"} <= config.keys():
+        raise ContractError("The project configuration is incomplete")
+    if not path.exists():
+        _write(path, config)
+    return Ledger(root, config["workspace"]), config
 
 
-def _handle(dataset, workspace, directory, action, p, library=None):
+def _guidance(root, enabled):
+    path = root / "AGENTS.md"
+    text = path.read_bytes() if path.is_file() else b""
+    begin, end = b"<!-- noema:begin -->", b"<!-- noema:end -->"
+    if text.count(begin) != text.count(end) or text.count(begin) > 1:
+        raise ContractError("Ambiguous Noema block in AGENTS.md")
+    if begin in text:
+        start, finish = text.index(begin), text.index(end) + len(end)
+        if finish < start:
+            raise ContractError("Invalid Noema block in AGENTS.md")
+        text = text[:start] + text[finish:]
+    if enabled:
+        text += (b"\n" if text and not text.endswith(b"\n") else b"") + begin + b"\n" + (
+            b"Use Noema for recorded engineering work. Select an explicit component and preserve "
+            b"the scope of its evidence.\n") + end
+    reports._atomic(path, text)
+
+
+def _index_run(ledger, config, result):
+    if not config["enabled"]:
+        return
+    card = reports.for_run(ledger.root.parent, result["run"])
+    if card is None:
+        return
+    record_path = ledger.root.parent / card["record"]
+    record = json.loads(record_path.read_bytes())
+    program = record.get("program") or {}
+    root = program.get("components", {}).get(program.get("root"), {}).get("definition", {})
+    knowledge_index.store(config["workspace"], {
+        "id": digest([str(ledger.root.parent), result["run"]]),
+        "project": str(ledger.root.parent), "kind": "run", "path": str(record_path),
+        "title": card["component"], "run": card["run"], "status": card["status"],
+        "revision": card["revision"], "recorded_at": card["recorded_at"],
+        "concepts": sorted({value["concept"] for value in root.get("outputs", {}).values()}),
+        "relations": sorted({claim["relation"] for claim in record["judgments"] if claim.get("relation")}),
+    }, enabled=True)
+
+
+def _publish_result(ledger, config, result):
+    reports.write(ledger, result)
+    _index_run(ledger, config, result)
+
+
+def open_project(project_root: str, *, enabled: bool | None = None,
+                 libraries: list[str] | None = None, workspace: str | None = None) -> dict:
+    interface.validate("open_project", {"enabled": enabled, "libraries": libraries, "workspace": workspace})
+    ledger, config = _project(project_root)
+    root = ledger.root.parent
+    was_enabled, previous_workspace = config["enabled"], config["workspace"]
+    if enabled is not None:
+        _guidance(root, enabled)
+        config["enabled"] = enabled
+    if libraries is not None:
+        config["libraries"] = [str(Path(p).expanduser().resolve()) for p in libraries]
     if workspace is not None:
-        governance.sync_dispositions(dataset, workspace)
-    if action in {"advance", "explore"} or (
-        action == "inspect" and ("receipt" in p or "task" in p)
-    ):
-        from . import work
+        config["workspace"] = str(Path(workspace).expanduser().resolve())
+    if previous_workspace != config["workspace"] or (was_enabled and not config["enabled"]):
+        knowledge_index.store(previous_workspace, {"project": str(root)}, enabled=False)
+    _write(ledger.root / "project.json", config)
+    if config["enabled"] and (not was_enabled or previous_workspace != config["workspace"]):
+        with ledger.connection() as db:
+            runs = [row["id"] for row in db.execute("SELECT id FROM runs ORDER BY created_at")]
+        for run_id in runs:
+            _index_run(ledger, config, {"run": run_id})
+    return {"project": str(root), **config, "recent": reports.recent(root),
+            "reports_dir": str(ledger.root / "reports")}
 
-        def invoke(name, **params):
-            if name == "analyze":
-                document = params.pop("document")
-                return _route(
-                    dataset,
-                    directory,
-                    {**params, "goal": document["@id"]},
-                    "propose",
-                    preview=document,
-                )
-            return _handle(dataset, None, directory, name, params, library)
 
-        if action == "advance":
-            return work.advance(dataset, directory, invoke, p)
-        if action == "explore":
-            return work.explore(dataset, invoke, p)
-        return work.inspect(dataset, directory, **p)
-    if action == "open-project":
-        from .verifiers import install
+def discover(project_root: str, *, query: str | None = None, concept: str | None = None,
+             relation: str | None = None, libraries: list[str] | None = None) -> dict:
+    interface.validate("discover", {"query": query, "concept": concept, "relation": relation,
+                                    "libraries": libraries})
+    _, config = _project(project_root)
+    return {"components": components.discover(
+        libraries if libraries is not None else config["libraries"],
+        query=query, concept=concept, relation=relation),
+        "leads": knowledge_index.search(config["workspace"], query=query, concept=concept,
+                                        relation=relation), "selection_required": True}
 
-        return {"foundations": install(dataset, partial(ws.write_blob, directory))}
-    if action in {"export-bundle", "import-bundle"}:
-        from .bundle import export_bundle, import_bundle
 
-        bundle_dir = Path(p["directory"])
-        if action == "export-bundle":
-            return export_bundle(dataset, directory, p["roots"], bundle_dir)
-        result = import_bundle(dataset, directory, bundle_dir)
-        catalog.refresh(dataset)
-        return result
-    if action == "deliver":
-        from .delivery import deliver
+def _snapshot(ledger, program):
+    records = {}
+    for identity, component in program.components.items():
+        directory = ledger.root / "packages" / component.revision.removeprefix("sha256:")
+        directory.mkdir(parents=True, exist_ok=True)
+        for name, expected in component.assets.items():
+            data = (Path(component.directory) / name).read_bytes()
+            if digest(data) != expected:
+                raise ContractError(f"Component material changed: {name}")
+            ledger.put(data)
+            target = directory / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target.exists() and target.read_bytes() != data:
+                raise ContractError(f"Conflicting pinned material: {name}")
+            target.write_bytes(data)
+        records[identity] = {"id": component.id, "revision": component.revision,
+            "definition": component.definition, "directory": str(directory), "assets": component.assets}
+    return {"root": key(program.root), "components": records, "fingerprint": program.fingerprint,
+            "bindings": program.bindings, "unresolved": list(program.unresolved)}
 
-        catalog.verify(dataset, p["graph"])
-        return deliver(dataset, directory, p["graph"], p["implementation"], p["directory"])
-    if action == "impact":
-        from .governance import impact
 
-        return impact(dataset, p["graph"])
-    if action == "disposition":
-        _, result = governance.disposition(
-            dataset, p["graph"], p["state"], p["reason"], p["request"], workspace=workspace
-        )
-        if workspace is not None:
-            governance.sync_dispositions(dataset, workspace)
-        return result
-    if action == "blob":
-        from .workflow import BLOB, _source
+def _restore(value):
+    installed = {identity: Component(**record) for identity, record in value["components"].items()}
+    for identity, component in installed.items():
+        if identity != key(component):
+            raise ContractError("Pinned component identity does not match its program key")
+        for name, expected in component.assets.items():
+            if digest((Path(component.directory) / name).read_bytes()) != expected:
+                raise ContractError(f"Pinned component material changed: {name}")
+        pinned = components.freeze(component.definition, component.directory)
+        if pinned.revision != component.revision or pinned.assets != component.assets:
+            raise ContractError(f"Pinned component declaration changed: {component.id}")
+    return Program(installed[value["root"]], installed, value["fingerprint"],
+                   tuple(value.get("unresolved", [])), value["bindings"])
 
-        if "file" in p:
-            path = Path(p["file"])
-            ref = ws.write_blob(directory, path.read_bytes())
-            file_library.remember_name(directory, ref, path.name)
-            return {"ref": BLOB + ref}
-        return {
-            "ref": p["ref"],
-            "data_base64": b64encode(
-                ws.read_blob(directory, _source(NamedNode(p["ref"])))
-            ).decode(),
-        }
-    if action == "inspect":
-        if "graph" in p:
-            result = {"document": ws.export_graph(dataset, p["graph"])}
-            if p.get("current"):
-                from .work import recheck
 
-                result["recheck"] = recheck(dataset, directory, p["graph"])
-            return result
-        return {"graphs": sorted(graph.value for graph in dataset.named_graphs())}
-    if action == "import-model":
-        from .sysml import import_model
+def _inputs(ledger, value):
+    if (isinstance(value, dict) and "file" in value
+            and set(value) <= {"file", "media_type", "encoding"}):
+        path = Path(value["file"])
+        path = path if path.is_absolute() else ledger.root.parent / path
+        data = path.read_bytes()
+        ref = ledger.put(data, value.get("media_type", "application/octet-stream"))
+        if value.get("encoding") == "json":
+            return json.loads(data)
+        return {"artifact": ref}
+    if isinstance(value, dict):
+        return {name: _inputs(ledger, item) for name, item in value.items()}
+    if isinstance(value, list):
+        return [_inputs(ledger, item) for item in value]
+    return value
 
-        raw = Path(p["file"]).read_bytes()
-        quads, report = import_model(json.loads(raw), p["model"])
-        model = NamedNode(p["model"])
-        source = NamedNode("urn:noema:blob:" + ws.write_blob(directory, raw))
-        quads.add(Quad(model, NamedNode("http://www.w3.org/ns/prov#wasDerivedFrom"), source, model))
-        quads.add(
-            Quad(
-                model,
-                NamedNode(ws.NAMESPACE + "mappingReport"),
-                Literal(
-                    json.dumps(report, sort_keys=True, ensure_ascii=False),
-                    datatype=NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON"),
-                ),
-                model,
-            )
-        )
-        return {**ws.publish(dataset, quads, "model"), "report": report}
-    if action == "discover":
-        return discover(
-            dataset,
-            **{**p, "ontology_graphs": _extensions(dataset, p)},
-            load_blob=partial(ws.read_blob, directory),
-        )
-    if action == "draft-goal":
-        from .goal import draft
 
-        return draft(dataset, **p)
-    if action == "draft-component":
-        if "from_plan" in p or "from_receipt" in p:
-            from .extraction import draft
+def _serialized(function):
+    @wraps(function)
+    def call(project_root, **parameters):
+        import fcntl
+        interface.validate(function.__name__, parameters)
+        ledger, _ = _project(project_root)
+        with (ledger.root / "execution.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                return function(project_root, **parameters)
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+    return call
 
-            return draft(dataset, save_blob=partial(ws.write_blob, directory), **p)
-        from .authoring import draft
 
-        return draft(dataset, **p)
-    if action == "admit":
-        return file_library.admit(library, dataset, directory, **p)
-    if action == "publish":
-        from .bundle import blob_refs
+def _preflight_method(program, frames, question, value, libraries):
+    path = question["detail"].get("step", "")
+    frame_path, separator, local = path.rpartition("/")
+    frame = frames.get(frame_path)
+    if not separator or not isinstance(frame, dict):
+        raise ContractError("The method question has no pinned execution frame")
+    owner = program.components.get(frame.get("component"))
+    if owner is None:
+        # Branch frames carry their enclosing component's identity through the
+        # nearest component frame, while lexical_steps fixes the exact branch.
+        parent = frame_path
+        while owner is None and "/" in parent:
+            parent = parent.rpartition("/")[0]
+            owner = program.components.get(frames.get(parent, {}).get("component"))
+    if owner is None:
+        raise ContractError("The method question has no pinned owning component")
+    candidates = [step for step in frame.get("lexical_steps", []) if step.get("id") == local]
+    if len(candidates) != 1 or candidates[0].get("op") != "call":
+        raise ContractError("The method question does not name one declared method position")
+    mapping = value.get("mapping") if isinstance(value, dict) else None
+    reference = value.get("component", value) if isinstance(value, dict) else value
+    return select_method(program, owner, candidates[0], reference, mapping=mapping, libraries=libraries)
 
-        document = p["document"] if "document" in p else json.loads(Path(p["file"]).read_bytes())
-        rows = ws.jsonld(document)
-        for ref in sorted(blob_refs(rows)):
-            ws.read_blob(directory, ref)
-        return ws.publish(dataset, rows, p["kind"])
-    if action == "classify":
-        from .reasoning import classify
 
-        return classify(
-            dataset, ws.ontology.scope(dataset, p.get("graphs", ())), p.get("timeout_seconds", 30)
-        )
-    if action in {"propose", "check-plan"}:
-        return _route(dataset, directory, p, action)
-    if action == "assess":
-        from .assessment import assess
-
-        catalog.verify(
-            dataset,
-            {
-                q.graph_name
-                for q in dataset.quads_for_pattern(NamedNode(p["case"]), None, None, None)
-            },
-        )
-        return assess(
-            dataset,
-            p["case"],
-            _knowledge(dataset, p, "graphs"),
-            ontology_graphs=_extensions(dataset, p),
-            load_blob=partial(ws.read_blob, directory),
-            save_blob=partial(ws.write_blob, directory),
-        )
-    from . import stages
-    from .governance import revoked_prerequisites, unavailable_graphs
-    from .workflow import run
-
-    plan = stages.ready_plan(dataset, NamedNode(p["plan"]))
-    existing = dataset.contains_named_graph(NamedNode(p["execution"]))
-    if action == "resume" and not existing:
-        raise ValueError("Unknown execution")
-    inactive = unavailable_graphs(dataset)
-    revoked = plan.value in inactive
-    if not existing and revoked:
-        raise ValueError(
-            f"The plan pins unavailable revisions: {sorted(revoked_prerequisites(dataset, plan))}"
-        )
-    inputs = p.get("inputs")
-    if not existing or inputs is not None:
-        inputs = stages.inputs(
-            dataset, plan, inputs, read=partial(ws.read_blob, directory), inactive=inactive
-        )
-    pins = {q.object.value for q in dataset.quads_for_pattern(plan, n("usesGraph"), None, plan)}
-    file_pins = library.entries.keys() & pins if library else set()
-
-    def check_availability():
-        if file_pins:
-            library.check_execution(file_pins)
-        return revoked
-
-    result = run(
-        dataset,
-        plan,
-        p["execution"],
-        revoked=check_availability,
-        inputs=inputs,
-        load_blob=partial(ws.read_blob, directory),
-        save_blob=partial(ws.write_blob, directory),
-        **{
-            key: p[key]
-            for key in (
-                "answer",
-                "max_steps",
-                "max_actions",
-                "deadline",
-                "observed_action",
-            )
-            if key in p
-        },
-    )
-    if result["status"] == "recheck_required":
-        result["unavailable_revisions"] = sorted(revoked_prerequisites(dataset, plan))
+def _drive(ledger, config, request, payload, active, paths):
+    frames = ledger.frames(active["id"])
+    program = _restore(frames["$program"])
+    context = frames["$context"]
+    if active["status"] == "completed":
+        result = deepcopy(active["detail"])
+    else:
+        result = Execution(ledger, program, active, limits=context["limits"], sources=context["sources"],
+                           libraries=paths, pin=lambda selected: _snapshot(ledger, selected)).drive(context["inputs"])
+    result.update(request=request, component=program.root.id, revision=program.root.revision,
+                  recorded_at=ledger.run(active["id"])["updated_at"], **reports.paths(request))
+    ledger.receipt(request, payload, result)
+    _publish_result(ledger, config, result)
     return result
 
 
-def dispatch(workspace, message, *, library=None):
-    action = message.get("action") if isinstance(message, dict) else None
-    try:
-        if not isinstance(action, str) or action not in ACTIONS:
-            raise ValueError("Unknown action")
-        parameters = {k: v for k, v in message.items() if k != "action"}
-        validate_request(action, parameters)
-        root = project_root(parameters.pop("project_root"))
-        if action == "open-project":
-            project = open_project(root)
-            if not parameters.get("foundations"):
-                return {"action": action, "result": project}
-        for field in ("file", "directory"):
-            if field in parameters and not Path(parameters[field]).is_absolute():
-                raise ValueError(f"{field} must be an absolute path")
-        workspace = Path(workspace).resolve()
-        identifier = project_id(root)
-        directory = project_workspace(workspace, identifier)
-        with (
-            ws.open_workspace(directory, lock_root=workspace) as dataset,
-            resources.workspace(workspace, identifier),
-        ):
+@_serialized
+def advance(project_root: str, *, request: str, action: str = "start", component=None,
+            definition: dict | None = None, inputs: dict | None = None, sources: dict | None = None,
+            run: str | None = None, base: str | None = None, change: dict | None = None,
+            answers: list[dict] | None = None, limits: dict | None = None, mode: str = "run",
+            libraries: list[str] | None = None, simulation: bool = False) -> dict:
+    if action not in {"start", "resume", "revise"} or mode not in {"run", "preview"}:
+        raise ContractError("Choose start, resume or revise and run or preview")
+    if action == "start" and (run is not None or base is not None or change is not None or answers):
+        raise ContractError("Start requires a selected process and initial inputs")
+    if action in {"resume", "revise"} and (run is None) == (base is None):
+        raise ContractError("Select exactly one prior run")
+    if action != "resume" and answers:
+        raise ContractError("Answers belong to a pending question on a resumed run")
+    if not isinstance(request, str) or not request.strip():
+        raise ContractError("A work request requires a nonempty identity")
+    ledger, config = _project(project_root)
+    payload = {"action": action, "component": component, "definition": definition,
+               "inputs": inputs, "sources": sources, "base": base, "run": run, "change": change,
+               "answers": answers or [], "limits": limits or {}, "simulation": simulation,
+               "libraries": libraries, "mode": mode}
+    previous = ledger.request(request, payload)
+    if previous is not None:
+        _publish_result(ledger, config, previous)
+        return previous
+    paths = libraries if libraries is not None else config["libraries"]
+    bound_run = ledger.request_run(request, payload)
+    if bound_run is not None:
+        return _drive(ledger, config, request, payload, ledger.run(bound_run), paths)
+    actual_sources, prior = deepcopy(sources or {}), None
+    if action in {"resume", "revise"}:
+        prior = ledger.run(run or base)
+        if not prior:
+            raise ContractError("The selected run does not exist")
+        frames = ledger.frames(prior["id"])
+        program = _restore(frames["$program"])
+        context = frames["$context"]
+        actual_inputs = deepcopy(context["inputs"])
+        actual_sources = {**context.get("sources", {}), **actual_sources}
+        limits = {**context.get("limits", {}), **(limits or {})}
+        simulation = bool(prior["simulation"])
+        if action == "resume" and (definition is not None or component is not None or inputs or change or sources):
+            raise ContractError("Resuming preserves the pinned process and inputs")
+        if action == "revise":
+            inherited = frames.get("root", {})
+            for name, value in inherited.get("inputs", {}).items():
+                if name not in actual_inputs and name not in (inputs or {}):
+                    contract = program.root.inputs.get(name, {})
+                    if "default" not in contract:
+                        actual_inputs[name] = deepcopy(value)
+                        actual_sources.setdefault(name, deepcopy(inherited["input_sources"][name]))
+            actual_inputs.update(inputs or {})
+            if change and "append" in change:
+                if component is not None or definition is not None or set(change) - {"inputs", "append"}:
+                    raise ContractError("Append extends one fixed process and accepts only added declarations and inputs")
+                extended = reuse.append(program.root.definition, change["append"])
+                selected = components.extend(program.root, extended, ledger.root.parent,
+                                             ledger.root / "drafts" / digest(payload)[7:])
+                program = compile_component(selected, paths, pinned=program.components)
+                actual_inputs.update(change.get("inputs", {}))
+            else:
+                actual_inputs.update((change or {}).get("inputs", change or {}))
+    else:
+        actual_inputs = inputs or {}
+    if action == "start" or definition is not None or component is not None:
+        if (definition is None) == (component is None):
+            raise ContractError("Select exactly one component or inline definition")
+        selected = components.freeze(definition, project_root) if definition is not None \
+            else components.resolve(component, paths)
+        program = compile_component(selected, paths)
+    actual_inputs = _inputs(ledger, actual_inputs)
+    if set(actual_sources) - set(program.root.inputs):
+        raise ContractError("Input sources must name a declared input")
+    for name, source in actual_sources.items():
+        if source.get("simulation") is True and not simulation:
+            raise ContractError(f"A simulated source cannot supply a physical run: {name}")
+    if mode == "preview":
+        extra = set(actual_inputs) - program.root.inputs.keys()
+        if extra and not program.root.definition.get("allow_extra_inputs", False):
+            raise ContractError(f"Undeclared process inputs: {sorted(extra)}")
+        for name, contract in program.root.inputs.items():
+            if name in actual_inputs:
+                validate_value(contract, actual_inputs[name], name=name)
+        missing = [{"kind": "input", "name": name, "contract": contract}
+                   for name, contract in program.root.inputs.items()
+                   if name not in actual_inputs and "default" not in contract]
+        return {"status": "preview", "component": program.root.id, "revision": program.root.revision,
+                "unresolved": [*program.unresolved, *missing], "inputs": actual_inputs,
+                "calls": program.bindings, "executed": False}
+    if action == "resume":
+        active = prior
+        allowed = {q["id"]: q for q in ledger.questions(prior["id"], pending_only=False)}
+        checked_program = program
+        for answer in answers or []:
+            if answer.get("question") not in allowed:
+                raise ContractError("The answer does not belong to this execution")
+            if bool("value" in answer) == bool("unable" in answer):
+                raise ContractError("An answer supplies either a value or a reason it is unavailable")
+            if not all(isinstance(answer.get(k), str) and answer[k].strip() for k in ("source", "basis")):
+                raise ContractError("An answer requires its actual source and basis")
+            if "value" in answer:
+                validate_value(allowed[answer["question"]]["detail"]["contract"], answer["value"])
+                if allowed[answer["question"]]["detail"].get("kind") == "method":
+                    checked_program = _preflight_method(checked_program, frames,
+                        allowed[answer["question"]], answer["value"], paths)
+        with ledger.atomic():
+            ledger.request_run(request, payload, active["id"])
+            for answer in answers or []:
+                ledger.answer(answer["question"], {k: v for k, v in answer.items() if k != "question"})
+            if limits != context.get("limits", {}):
+                ledger.save_frame(active["id"], "$context", {**context, "limits": limits})
+                ledger.event(active["id"], "limits_changed", {"before": context.get("limits", {}),
+                                                              "after": limits})
+    else:
+        with ledger.atomic():
+            active = ledger.start(program, actual_inputs, base=prior["id"] if prior else None,
+                                  simulation=simulation)
+            snapshot = _snapshot(ledger, program)
+            ledger.save_frame(active["id"], "$program", snapshot)
+            origins = {edge: origin for edge, origin in frames.get("$methods", {}).items()
+                       if edge in program.bindings} if prior else {}
+            if origins:
+                ledger.save_frame(active["id"], "$methods", origins)
+            ledger.save_frame(active["id"], "$context", {
+                "inputs": actual_inputs, "sources": actual_sources, "limits": limits or {}})
+            ledger.event(active["id"], "program_pinned", {"fingerprint": program.fingerprint,
+                "method_origins": origins,
+                "record": ledger.put(canonical(snapshot)), "sources_digest": digest(actual_sources)})
+            ledger.request_run(request, payload, active["id"])
+    return _drive(ledger, config, request, payload, active, paths)
+
+
+def inspect(project_root: str, *, run: str | None = None, current: bool = False,
+            pointer: str | None = None, offset: int = 0, limit: int | None = None,
+            operation: str | None = None) -> dict:
+    interface.validate("inspect", {"run": run, "current": current, "pointer": pointer,
+                                  "offset": offset, "limit": limit, "operation": operation})
+    if operation is not None:
+        if run is not None or current or pointer is not None or offset or limit is not None:
+            raise ContractError("Operation inspection cannot also select a run")
+        return interface.describe(operation)
+    if run is None:
+        raise ContractError("Run inspection requires a run")
+    if offset and limit is None:
+        raise ContractError("An offset requires a page limit")
+    if limit is not None and pointer is None:
+        raise ContractError("A page limit requires a pointer")
+    ledger, _ = _project(project_root)
+    record = ledger.run(run)
+    if not record:
+        raise KeyError(f"Unknown run {run}")
+    result = {"run": record, "events": ledger.events(run), "artifacts": ledger.artifacts(run),
+              "questions": ledger.questions(run, pending_only=False), "judgments": ledger.findings(run)}
+    if current:
+        review = evidence.recheck(ledger, run)
+        result["current"] = {**review, "material_integrity": review["integrity"]["ok"]}
+        result["events"] = ledger.events(run)
+    if pointer is not None:
+        return reports.page(result, pointer=pointer, offset=offset, limit=limit)
+    return result
+
+
+def _store_materials(ledger, imported):
+    for reference, material in imported.get("objects", {}).items():
+        raw = Path(material["path"]).read_bytes()
+        if digest(raw) != reference or len(raw) != material["size"]:
+            raise ContractError(f"Selected material fingerprint mismatch: {reference}")
+        ledger.put(raw)
+
+
+def _select_lead(ledger, config, *, id, purpose, reason):
+    selected = knowledge_index.detail(config["workspace"], id)
+    metadata, record = selected["metadata"], selected["record"]
+    if record.get("format") != "noema.report/1" or record.get("summary", {}).get("run") != metadata.get("run"):
+        raise ContractError("The selected lead does not identify a current run report")
+    source_root = Path(metadata["project"])
+    if not (source_root / ".noema" / "ledger.sqlite3").is_file():
+        raise ContractError("The selected source project's ledger is unavailable")
+    source = Ledger(source_root, config["workspace"])
+    source_run = source.run(metadata["run"])
+    if source_run["revision"] != metadata["revision"]:
+        raise ContractError("The selected lead no longer matches its source run")
+    directory = ledger.root / "selections" / digest([id, purpose, metadata["digest"]])[7:]
+    selection_path = directory / "selection.json"
+    if selection_path.is_file():
+        selection = json.loads(selection_path.read_bytes())
+        if selection["reason"] != reason:
+            raise ContractError("An existing selection has a different recorded reason")
+        return selection
+    directory.mkdir(parents=True, exist_ok=True)
+    selection = {"id": id, "purpose": purpose, "reason": reason,
+                 "source_project": str(source_root), "source_run": metadata["run"],
+                 "source_record": metadata["digest"], "active_evidence": False}
+    if purpose == "method":
+        program = _restore(source.frames(metadata["run"])["$program"])
+        method_bundle = directory / "method-bundle"
+        if not (method_bundle / "bundle.json").is_file():
+            objects = {}
+            for component in program.components.values():
+                for reference in components.artifact_refs(component.definition):
+                    objects[reference] = source.get(reference)
+            components.export_bundle(program, method_bundle, artifacts=objects,
+                                     local=program.components, libraries=config["libraries"])
+        imported = components.import_bundle(method_bundle, directory / "library")
+        _store_materials(ledger, imported)
+        library = str(directory / "library")
+        if library not in config["libraries"]:
+            config["libraries"].append(library)
+            _write(ledger.root / "project.json", config)
+        selection.update(component={"id": program.root.id, "revision": program.root.revision},
+                         library=library, material_count=len(imported["objects"]), transferred_runs=0)
+    else:
+        bundle = directory / "bundle"
+        if not (bundle / "bundle.json").is_file():
+            transfer.export_bundle(source, destination=bundle, runs=[metadata["run"]],
+                                   libraries=config["libraries"])
+        imported = transfer.import_bundle(ledger, bundle=bundle, library_path=directory / "materials")
+        _store_materials(ledger, imported)
+        selection.update(materials=imported["objects"], run_records=imported["run_records"],
+                         programs=imported["programs"], applicable_as_new_evidence=False)
+    _write(selection_path, selection)
+    return selection
+
+
+def operate(project_root: str, *, operation: str, arguments: dict) -> dict:
+    interface.validate(operation, arguments)
+    ledger, config = _project(project_root)
+    args = dict(arguments)
+    if operation == "define":
+        component = components.freeze(args["definition"], project_root)
+        program = compile_component(component, config["libraries"])
+        component = program.root
+        return {"id": component.id, "revision": component.revision,
+                "definition": component.definition, "unresolved": list(program.unresolved)}
+    if operation == "configure_runtime":
+        executable = Path(args["python"]).expanduser().absolute()
+        if not executable.is_file() or not os.access(executable, os.X_OK):
+            raise ContractError("The runtime must be an executable file")
+        path = ledger.root / "runtimes.json"
+        runtimes = json.loads(path.read_bytes()) if path.exists() else {}
+        runtimes[args["profile"]] = {
+            "python": str(executable), "digest": digest(executable.read_bytes())}
+        _write(path, runtimes)
+        return runtimes
+    if operation == "qualify":
+        return qualify(project_root, args["component"], libraries=args.get("libraries"))
+    if operation == "publish":
+        return components.publish(args["component"], args["library"])
+    if operation in {"deliver", "extract", "export_bundle", "import_bundle"}:
+        result = transfer.operate(ledger, config, operation, args)
+        if operation == "import_bundle":
+            _store_materials(ledger, result)
+        return result
+    if operation == "inspect_lead":
+        return knowledge_index.detail(config["workspace"], args["id"])
+    if operation == "select_lead":
+        return _select_lead(ledger, config, **args)
+    if operation == "recheck":
+        return evidence.recheck(ledger, args.pop("run"), **args)
+    if operation == "material":
+        data = ledger.get(args["ref"])
+        if args.get("encoding") == "json":
+            return {"ref": args["ref"], "value": json.loads(data)}
+        return {"ref": args["ref"], "base64": base64.b64encode(data).decode()}
+    raise ContractError(f"Unknown operation {operation}")
+
+
+def qualify(project_root: str, component, *, libraries: list | None = None) -> dict:
+    from . import drivers
+    ledger, config = _project(project_root)
+    paths = libraries if libraries is not None else config["libraries"]
+    selected = compile_component(components.resolve(component, paths), paths).root
+    results = []
+    for case in selected.definition.get("cases", []):
+        result = advance(project_root, request="qualification:" + selected.revision + ":" + case["id"],
+                         component=component, inputs=case["inputs"], libraries=libraries)
+        checks, error = [], result.get("error")
+        expected = case.get("expected_outcome", "pass")
+        if expected not in {"pass", "fail"}:
+            raise ContractError("A qualification requires an explicit pass or fail expectation")
+        if result["status"] == "completed" and case.get("checker"):
+            binding = case.get("checker_inputs", {"object": {
+                name: {"output": name} for name in result["outputs"]}})
+            checker_inputs = select(binding, case["inputs"], {}, outputs=result["outputs"])
             try:
-                root = Path(library).resolve() if library is not None else workspace / "library"
-                writing = action == "admit" and not parameters.get("preview")
-                # A saved journal and its pinned records remain readable even if
-                # the checkout is missing a file or midway through a git switch.
-                if (
-                    action == "inspect"
-                    and not parameters.get("current")
-                    and (
-                        "receipt" in parameters
-                        or "task" in parameters
-                        or "graph" in parameters
-                        and dataset.contains_named_graph(NamedNode(parameters["graph"]))
-                    )
-                ):
-                    result = _handle(dataset, workspace, directory, action, parameters)
-                else:
-                    with file_library.locked_library(root, writing=writing) as catalog:
-                        catalog.synchronize(dataset, directory)
-                        result = _handle(dataset, workspace, directory, action, parameters, catalog)
-            finally:
-                del dataset
-        if action == "open-project":
-            result.update(project)
-        return {"action": action, "result": result}
-    except (OSError, ValueError, SyntaxError, KeyError, TypeError, RuntimeError) as error:
-        return {
-            "action": action,
-            "error": {
-                "code": "environment" if isinstance(error, OSError) else "invalid_request",
-                "message": str(error),
-            },
-        }
+                pinned = _restore(ledger.frames(result["run"])["$program"]).root
+                outcome = drivers.execute(case["checker"], checker_inputs,
+                    directory=Path(pinned.directory), project_root=ledger.root.parent,
+                    read=ledger.get, write=ledger.put)
+                checks.append(outcome["value"])
+            except drivers.DriverError as exc:
+                error = {"type": type(exc).__name__, "message": str(exc)}
+            ledger.event(result["run"], "qualification_observed", {
+                "case": case["id"], "basis": case["basis"], "revision": selected.revision,
+                "checker": digest(case["checker"]), "checks": checks, "error": error})
+        required = [j for j in result.get("judgments", []) if j.get("required", True)]
+        passed = (result["status"] == "completed" and bool(checks) and all(value is True for value in checks)
+                  and (not required or result["acceptance"]["accepted"] is (expected == "pass")))
+        results.append({"case": case["id"], "run": result["run"], "passed": passed,
+                        "status": result["status"], "checks": checks, "error": error,
+                        "acceptance": result.get("acceptance"), "expected_outcome": expected})
+    return {"component": selected.id, "revision": selected.revision, "cases": results,
+            "case_count": len(results), "passed": bool(results) and all(c["passed"] for c in results)}

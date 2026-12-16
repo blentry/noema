@@ -8,18 +8,11 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parent.parent
-GROUPS = (
-    "knowledge",
-    "semantics",
-    "planning",
-    "execution",
-    "evidence",
-    "interfaces",
-)
+GROUPS = ("process",)
 
 
 def test_modules(group):
-    base = ROOT / "tests" / group if group else ROOT / "tests"
+    base = ROOT / "tests" / (group or "process")
     return [
         ".".join(path.relative_to(ROOT).with_suffix("").parts)
         for path in sorted(base.rglob("test_*.py"))
