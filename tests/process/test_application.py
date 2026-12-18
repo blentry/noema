@@ -42,7 +42,7 @@ class ApplicationTests(unittest.TestCase):
                         "arguments": {"n": {"input": "n"}}, "checks": ["check"]}]}
 
     def start(self, request="start", **changes):
-        return api.advance(str(self.source), request=request, definition=self.definition,
+        return api.advance(str(self.source), detail=True, request=request, definition=self.definition,
                            inputs={"n": 3}, **changes)
 
     def test_reports_are_canonical_persistent_and_retries_do_not_reorder_recent(self):
@@ -50,7 +50,7 @@ class ApplicationTests(unittest.TestCase):
         raw = (self.source / first["record"]).read_bytes()
         self.assertEqual(raw, canonical(json.loads(raw)))
         self.assertTrue((self.source / first["report"]).is_file())
-        second = api.advance(str(self.source), request="revised", action="revise", run=first["run"],
+        second = api.advance(str(self.source), detail=True, request="revised", action="revise", run=first["run"],
                              change={"n": 5})
         before = reports.recent(self.source)
         self.assertEqual(before[0]["run"], second["run"])
@@ -63,7 +63,7 @@ class ApplicationTests(unittest.TestCase):
         paused = self.start(limits={"steps": 1})
         self.assertEqual(paused["status"], "limit")
         self.assertTrue(reports.recent(self.source)[0]["pending"])
-        finished = api.advance(str(self.source), request="resume", action="resume", run=paused["run"],
+        finished = api.advance(str(self.source), detail=True, request="resume", action="resume", run=paused["run"],
                                limits={"steps": 10})
         self.assertEqual(finished["status"], "completed", finished)
         self.assertEqual(reports.recent(self.source)[0]["request"], "resume")
@@ -108,7 +108,7 @@ class ApplicationTests(unittest.TestCase):
         with target_ledger.connection() as db:
             self.assertEqual(db.execute("SELECT count(*) AS n FROM runs").fetchone()["n"], 0)
         shutil.rmtree(self.source)
-        result = api.advance(str(self.target), request="new-computation", component=selected["component"],
+        result = api.advance(str(self.target), detail=True, request="new-computation", component=selected["component"],
                              inputs={"n": 4})
         self.assertEqual(result["outputs"], {"result": 8}, result)
         self.assertEqual(len(result["work"]), 2)
@@ -171,7 +171,7 @@ class ApplicationTests(unittest.TestCase):
         definition = deepcopy(self.definition)
         for step in definition["process"]:
             step["driver"]["runtime"] = "profile:analysis"
-        result = api.advance(str(self.source), request="configured", definition=definition, inputs={"n": 3})
+        result = api.advance(str(self.source), detail=True, request="configured", definition=definition, inputs={"n": 3})
         self.assertEqual(result["status"], "completed", result)
 
     def test_api_rejects_invalid_types_limits_and_answers_before_starting_work(self):
@@ -209,14 +209,14 @@ class ApplicationTests(unittest.TestCase):
                     "inputs": deepcopy(selected.inputs), "outputs": deepcopy(selected.outputs),
                     "claims": deepcopy(selected.definition["claims"]), "effect": "pure"}}}],
             "claims": []}
-        waiting = api.advance(str(self.target), request="ask-method", definition=owner, inputs={"n": 3})
+        waiting = api.advance(str(self.target), detail=True, request="ask-method", definition=owner, inputs={"n": 3})
         self.assertEqual(waiting["status"], "waiting", waiting)
         return waiting, str(path)
 
     def test_dynamic_method_question_pins_selected_code_and_survives_source_deletion(self):
         waiting, path = self.method_question()
         question = waiting["questions"][0]
-        finished = api.advance(str(self.target), request="select-method", action="resume", run=waiting["run"],
+        finished = api.advance(str(self.target), detail=True, request="select-method", action="resume", run=waiting["run"],
             answers=[{"question": question["id"], "value": path, "source": "urn:test:author",
                       "basis": "The explicit matching method", "conditions": []}])
         self.assertEqual(finished["status"], "completed", finished)
@@ -224,13 +224,13 @@ class ApplicationTests(unittest.TestCase):
         snapshot = Ledger(self.target).frames(finished["run"])["$program"]
         self.assertTrue(any(":$method:method" in edge for edge in snapshot["bindings"]))
         shutil.rmtree(self.source)
-        changed = api.advance(str(self.target), request="changed-n", action="revise", run=finished["run"],
+        changed = api.advance(str(self.target), detail=True, request="changed-n", action="revise", run=finished["run"],
                               change={"n": 4})
         self.assertEqual(changed["status"], "completed", changed)
         self.assertEqual(changed["outputs"], {"result": 8})
         self.assertEqual(len(changed["work"]), 2)
         self.assertEqual(changed["reused"], [])
-        again = api.advance(str(self.target), request="same-n", action="revise", run=changed["run"])
+        again = api.advance(str(self.target), detail=True, request="same-n", action="revise", run=changed["run"])
         self.assertEqual(again["outputs"], {"result": 8})
         self.assertEqual(len(again["reused"]), 2, again)
         self.assertEqual({row["step"] for row in again["reused"]},
@@ -263,15 +263,15 @@ class ApplicationTests(unittest.TestCase):
         document.write_bytes(canonical(parent))
         library = self.root / "published"
         components.publish(document, library)
-        first = api.advance(str(self.target), request="nested", component=str(document), inputs={"n": 3})
+        first = api.advance(str(self.target), detail=True, request="nested", component=str(document), inputs={"n": 3})
         self.assertEqual(first["outputs"], {"result": 6})
         shutil.rmtree(self.source)
-        published = api.advance(str(self.target), request="published", component=parent["id"],
+        published = api.advance(str(self.target), detail=True, request="published", component=parent["id"],
                                 libraries=[str(library)], inputs={"n": 4})
         self.assertEqual(published["revision"], first["revision"])
         self.assertEqual(published["outputs"], {"result": 8})
         shutil.rmtree(library)
-        appended = api.advance(str(self.target), request="more", action="revise", base=first["run"],
+        appended = api.advance(str(self.target), detail=True, request="more", action="revise", base=first["run"],
             change={"append": {"outputs": {"original": {**parent["inputs"]["n"],
                                                      "binding": {"input": "n"}}}}})
         self.assertEqual(appended["outputs"], {"original": 3, "result": 6})
@@ -282,7 +282,7 @@ class ApplicationTests(unittest.TestCase):
         receiver = self.root / "receiver"
         receiver.mkdir()
         imported = api.operate(str(receiver), operation="import_bundle", arguments={"bundle": str(bundle)})
-        replay = api.advance(str(receiver), request="replay", component=parent["id"],
+        replay = api.advance(str(receiver), detail=True, request="replay", component=parent["id"],
                              libraries=[imported["library"]], inputs={"n": 5})
         self.assertEqual(replay["outputs"], {"result": 10})
         self.assertEqual(replay["reused"], [])
@@ -291,7 +291,7 @@ class ApplicationTests(unittest.TestCase):
         waiting, path = self.method_question()
         question = waiting["questions"][0]
         conditions = ["This implementation choice applies only to the measured integer range."]
-        finished = api.advance(str(self.target), request="select-conditional-method", action="resume",
+        finished = api.advance(str(self.target), detail=True, request="select-conditional-method", action="resume",
             run=waiting["run"], answers=[{"question": question["id"], "value": path,
                 "source": "urn:test:author", "basis": "Selected after reviewing the declared range",
                 "conditions": conditions}])
@@ -302,7 +302,7 @@ class ApplicationTests(unittest.TestCase):
         self.assertTrue(current["integrity"]["ok"], current)
         self.assertEqual(current["now"], finished["judgments"])
         for index in range(2):
-            finished = api.advance(str(self.target), request=f"conditional-change-{index}",
+            finished = api.advance(str(self.target), detail=True, request=f"conditional-change-{index}",
                 action="revise", run=finished["run"], change={"n": 4})
             self.assertEqual(finished["status"], "completed", finished)
             self.assertEqual(finished["acceptance"]["status"], "conditional")
@@ -328,13 +328,13 @@ class ApplicationTests(unittest.TestCase):
         api.open_project(str(receiver), libraries=[imported["library"]])
         shutil.rmtree(self.source)
         shutil.rmtree(self.target)
-        actual = api.advance(str(receiver), request="new-experiment", component=extracted["directory"],
+        actual = api.advance(str(receiver), detail=True, request="new-experiment", component=extracted["directory"],
                              inputs={"n": 4})
         self.assertEqual(actual["outputs"], {"result": 8}, actual)
         self.assertEqual(actual["acceptance"]["status"], "conditional")
         checked = api.inspect(str(receiver), run=actual["run"], current=True)["current"]
         self.assertTrue(checked["integrity"]["ok"], checked["integrity"])
-        opened = api.advance(str(receiver), request="another-method", component=reopened["directory"],
+        opened = api.advance(str(receiver), detail=True, request="another-method", component=reopened["directory"],
                              inputs={"n": 4})
         self.assertEqual(opened["status"], "waiting", opened)
 
@@ -349,13 +349,13 @@ class ApplicationTests(unittest.TestCase):
         answer = {"question": question["id"], "value": str(wrong_path), "source": "urn:test:author",
                   "basis": "Explicit test selection", "conditions": []}
         with self.assertRaises(ContractError):
-            api.advance(str(self.target), request="reject-method", action="resume", run=waiting["run"],
+            api.advance(str(self.target), detail=True, request="reject-method", action="resume", run=waiting["run"],
                         answers=[answer])
         ledger = Ledger(self.target)
         self.assertEqual(ledger.questions(waiting["run"])[0]["status"], "pending")
         self.assertEqual(len(ledger.frames(waiting["run"])["$program"]["components"]), 1)
         answer["value"] = path
-        finished = api.advance(str(self.target), request="valid-method", action="resume", run=waiting["run"],
+        finished = api.advance(str(self.target), detail=True, request="valid-method", action="resume", run=waiting["run"],
                                answers=[answer])
         self.assertEqual(finished["status"], "completed", finished)
         self.assertEqual(finished["outputs"], {"result": 6})

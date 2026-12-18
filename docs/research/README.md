@@ -5,7 +5,7 @@ These notes examine engineering terminology, ontology concepts, workflow standar
 | Study | What it covers |
 | --- | --- |
 | [Domain terminology and evidence for connections](semantic-contracts-and-connections.md) | Approaches to mapping terms, with counterexamples involving temperature differences, concentrations, and clocks. |
-| [Evaluating process reuse](evaluating-process-reuse.md) | External engineering studies and criteria for measuring correctness, repeated work and maintenance cost. |
+| [Evaluating process reuse](evaluating-process-reuse.md) | Lifecycle checks and a same-source ordinary-code cost audit, including correctness, repeated work and maintenance. |
 | [Objects, processes and information in BFO](objects-processes-and-information.md) | How to keep a physical object, an acquisition, a reading and a claim about the reading distinct. |
 | [Workflow and provenance standards](workflow-and-provenance-standards.md) | Definitions, actual invocations, joint implementations and evidence exchange. |
 

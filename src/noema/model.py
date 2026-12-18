@@ -114,9 +114,93 @@ class Program:
     fingerprint: str
     unresolved: tuple[dict, ...] = ()
     bindings: dict[str, str] = field(default_factory=dict)
+    mappings: dict[str, dict] = field(default_factory=dict)
 
 
 class ContractError(ValueError):
     def __init__(self, message: str, *, issues: list[dict] | None = None):
         super().__init__(message)
         self.issues = issues or [{"message": message}]
+
+
+def normalize_mapping(mapping, inputs, outputs, *, offered_inputs=None, offered_outputs=None) -> dict:
+    """Complete explicit slot-to-offered port maps with identity correspondences."""
+    mapping = {} if mapping is None else mapping
+    if not isinstance(mapping, dict) or set(mapping) - {"inputs", "outputs"}:
+        raise ContractError("A port mapping requires structured inputs and outputs")
+    result = {}
+    for direction, required, offered in (("inputs", inputs, offered_inputs),
+                                          ("outputs", outputs, offered_outputs)):
+        names = mapping.get(direction, {})
+        if not isinstance(names, dict) or any(not isinstance(k, str) or not k
+                or not isinstance(v, str) or not v for k, v in names.items()):
+            raise ContractError(f"Invalid {direction} port mapping")
+        if required is None:
+            required = set(names) | (set(offered or ()) - set(names.values()))
+        if set(names) - set(required):
+            raise ContractError(f"Mapping names undeclared original {direction} ports")
+        pairs = {name: names.get(name, name) for name in required}
+        if (len(set(pairs.values())) != len(pairs)
+                or offered is not None and set(pairs.values()) != set(offered)):
+            raise ContractError(f"The {direction} port mapping must be a complete bijection")
+        result[direction] = pairs
+    return result
+
+
+def map_inputs(values: dict, mapping: dict) -> dict:
+    """Translate supplied slot inputs or input metadata to the actual child names."""
+    names = mapping["inputs"]
+    if set(values) - names.keys():
+        raise ContractError("Input values name ports outside the mapping")
+    return {names[name]: value for name, value in values.items()}
+
+
+def map_outputs(values: dict, mapping: dict) -> dict:
+    """Rebind actual child outputs or output metadata to their declared slot names."""
+    names = {offered: slot for slot, offered in mapping["outputs"].items()}
+    if set(values) - names.keys():
+        raise ContractError("Output values name ports outside the mapping")
+    return {names[name]: value for name, value in values.items()}
+
+
+def translate_binding(value: Any, mapping: dict) -> Any:
+    """Rename explicit input/output selectors without changing literal values."""
+    if isinstance(value, list):
+        return [translate_binding(item, mapping) for item in value]
+    if not isinstance(value, dict) or "literal" in value:
+        return value
+    if set(value) == {"object"}:
+        return {"object": {name: translate_binding(item, mapping)
+                           for name, item in value["object"].items()}}
+    result = {name: ({key: translate_binding(binding, mapping) for key, binding in item.items()}
+                     if name in {"inputs", "arguments"} and isinstance(item, dict)
+                     else item if name in {"driver", "parameters", "schema", "semantics"}
+                     else translate_binding(item, mapping)) for name, item in value.items()}
+    for kind, direction in (("input", "inputs"), ("output", "outputs")):
+        if set(value) <= {kind, "pointer"} and isinstance(value.get(kind), str):
+            result[kind] = mapping[direction].get(value[kind], value[kind])
+    return result
+
+
+def translate_contract(contract: dict, mapping: dict) -> dict:
+    """Translate named peer constraints across both port namespaces."""
+    from copy import deepcopy
+
+    result = deepcopy(contract)
+    for container in (result, result.get("semantics", {})):
+        for facet in ("sameSourceAs", "differentFromPort", "projectFrom"):
+            peer = container.get(facet)
+            if peer is None:
+                continue
+            choices = {names[peer] for names in mapping.values() if peer in names}
+            if len(choices) > 1:
+                raise ContractError(f"Ambiguous mapped peer {peer}")
+            if choices:
+                container[facet] = next(iter(choices))
+        fields = container.get("fields")
+        if isinstance(fields, dict):
+            container["fields"] = {path: translate_contract(value, mapping)
+                                   for path, value in fields.items()}
+        elif isinstance(fields, list):
+            container["fields"] = [translate_contract(value, mapping) for value in fields]
+    return result

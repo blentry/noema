@@ -6,7 +6,8 @@ from copy import deepcopy
 import json
 from pathlib import Path
 
-from .model import Component, Program, digest, material_items, references, select
+from .model import (Component, Program, digest, material_items, references, select,
+                    map_inputs, map_outputs)
 
 
 _VERDICTS = {"pass", "fail", "unknown", "conditional", "conflict"}
@@ -466,17 +467,34 @@ class _Review:
         self.verified = set()
         self.visiting = set()
         self.issues = []
+        self.validated_components = set()
+        self.lexical_paths = {}
+        self.declarations = {}
+        self.verified_objects = set()
+        self.snapshots = {}
+        self.file_digests = {}
 
     def available(self, *identities):
         for identity in identities:
             if isinstance(identity, str) and identity in self.withdrawn:
                 raise ValueError(f"withdrawn: {identity}")
 
+    def object(self, reference):
+        self.available(reference)
+        if not isinstance(reference, str) or reference not in self.verified_objects:
+            self.ledger.get(reference)
+            self.verified_objects.add(reference)
+
+    def file_digest(self, path):
+        path = Path(path)
+        if path not in self.file_digests:
+            self.file_digests[path] = digest(path.read_bytes())
+        return self.file_digests[path]
+
     def materials(self, value, *, source=False):
         if isinstance(value, dict):
             if set(value) == {"artifact"}:
-                self.available(value["artifact"])
-                self.ledger.get(value["artifact"])
+                self.object(value["artifact"])
             for _, item in material_items(value) if source else value.items():
                 self.materials(item, source=source)
         elif isinstance(value, list):
@@ -539,6 +557,8 @@ class _Review:
             _require(choice and choice["id"] == origin["event"] and choice["run_id"] == origin["run"]
                      and choice["detail"]["component"] == selected and original["simulation"] == run["simulation"],
                      "inherited_method_mismatch")
+            _matches(snapshot["mappings"][edge], original["snapshot"]["mappings"][edge],
+                     "inherited_method_mapping_mismatch")
             record["method_edges"][edge] = choice
         for event in events:
             if event["kind"] == "method_selected":
@@ -546,6 +566,9 @@ class _Review:
                 snapshot = self.selection(record, snapshot, event)
                 record["snapshot"] = snapshot
         _matches(snapshot, frames["$program"], "program_snapshot_mismatch")
+        from .compiler import typed_ir
+
+        typed_ir(self.program(snapshot))
         _matches(frames.get("$methods", {}), {
             edge: {"event": event["id"], "run": event["run_id"]}
             for edge, event in record["method_edges"].items()
@@ -554,14 +577,15 @@ class _Review:
         return record
 
     def snapshot(self, detail):
-        snapshot = json.loads(self.ledger.get(detail["record"]))
-        fingerprint = digest(
-            {
-                "components": sorted(snapshot["components"]),
-                "bindings": snapshot["bindings"],
-                "compiler": 1,
-            }
-        )
+        from .compiler import program_fingerprint
+
+        reference = detail["record"]
+        self.available(reference)
+        if reference not in self.snapshots:
+            self.snapshots[reference] = json.loads(self.ledger.get(reference))
+            self.verified_objects.add(reference)
+        snapshot = deepcopy(self.snapshots[reference])
+        fingerprint = program_fingerprint(snapshot["components"], snapshot["bindings"], snapshot["mappings"])
         _require(
             fingerprint == detail["fingerprint"] == snapshot["fingerprint"],
             "program_fingerprint_mismatch",
@@ -587,6 +611,7 @@ class _Review:
             snapshot["fingerprint"],
             tuple(snapshot["unresolved"]),
             snapshot["bindings"],
+            snapshot["mappings"],
         )
 
     def closure(self, snapshot, selected):
@@ -594,7 +619,7 @@ class _Review:
         # paths and library contents can change after the execution is complete.
         from . import compiler, coverage
 
-        found, bindings, unresolved = {}, {}, []
+        found, bindings, mappings, unresolved = {}, {}, {}, []
 
         def visit(identity):
             if identity in found:
@@ -620,6 +645,12 @@ class _Review:
                 elif isinstance(original, dict) and {"id", "revision"}.issubset(original):
                     visit(original["id"] + "@" + original["revision"])
             compiler._validate(current.definition, resolve=bind, unresolved=unresolved)
+            for step in compiler._walk(current.definition.get("process", [])):
+                if step.get("op") == "call" and step.get("component") and "mapping" in step:
+                    edge = compiler.mapping_edge(current, step)
+                    mapping = compiler._mapping(step, bind(step["component"]))
+                    _matches(snapshot["mappings"][edge], mapping, "method_mapping_mismatch")
+                    mappings[edge] = mapping
             declared_effect = current.definition.get("effect")
             _require(
                 declared_effect is None
@@ -633,8 +664,8 @@ class _Review:
                     visit(entry["component"] + "@" + entry["revision"])
 
         visit(selected)
-        fingerprint = digest({"components": sorted(found), "bindings": bindings, "compiler": 1})
-        program = Program(found[selected], found, fingerprint, tuple(unresolved), bindings)
+        fingerprint = compiler.program_fingerprint(found, bindings, mappings)
+        program = Program(found[selected], found, fingerprint, tuple(unresolved), bindings, mappings)
         compiler.typed_ir(program)
         return program
 
@@ -734,11 +765,11 @@ class _Review:
                 "method_reference_mismatch",
             )
         program = self.program(before)
+        child = self.closure(after, detail["component"])
         issues = compiler.method_issues(
-            program, owner, step, Component(**selected), mapping=mapping
+            program, owner, step, Component(**selected), mapping=mapping, candidate_program=child
         )
         _require(not issues, "method_contract_mismatch: " + str(issues))
-        child = self.closure(after, detail["component"])
         edge = frame["component"] + ":$method:" + name
         _require(detail["edge"] == edge, "method_edge_mismatch")
         _require(edge not in before["bindings"], "method_already_selected")
@@ -755,6 +786,11 @@ class _Review:
             )
             expected["bindings"][alias] = identity
         expected["bindings"][edge] = detail["component"]
+        for alias, names in child.mappings.items():
+            _require(alias not in expected["mappings"] or expected["mappings"][alias] == names,
+                     "method_changed_mapping")
+            expected["mappings"][alias] = names
+        expected["mappings"][edge] = compiler._mapping(step, Component(**selected), mapping)
         expected["unresolved"] = [
             record
             for record in before["unresolved"]
@@ -763,13 +799,8 @@ class _Review:
         for record in child.unresolved:
             if record not in expected["unresolved"]:
                 expected["unresolved"].append(record)
-        expected["fingerprint"] = digest(
-            {
-                "components": sorted(expected["components"]),
-                "bindings": expected["bindings"],
-                "compiler": 1,
-            }
-        )
+        expected["fingerprint"] = compiler.program_fingerprint(
+            expected["components"], expected["bindings"], expected["mappings"])
         _matches(after, expected, "method_snapshot_extension_mismatch")
         compiler.typed_ir(self.program(after))
         run["selections"][path] = event
@@ -785,31 +816,40 @@ class _Review:
                 frame["component"] == owner["id"] + "@" + owner["revision"],
                 "lexical_component_mismatch",
             )
-            _matches(
-                frame["inputs"], run["frames"][owner_path]["inputs"], "lexical_inputs_mismatch"
-            )
+            owner_frame = run["frames"][owner_path]
+            captured = frame["inputs"].keys()
+            _require(set(captured) <= owner["definition"].get("inputs", {}).keys()
+                     and set(captured) <= owner_frame["inputs"].keys(), "lexical_inputs_mismatch")
+            _matches(frame["inputs"], {name: owner_frame["inputs"][name] for name in captured},
+                     "lexical_inputs_mismatch")
+            _require(frame["input_sources"].keys() == captured
+                     and set(captured) <= owner_frame["input_sources"].keys(),
+                     "lexical_sources_mismatch")
             _matches(
                 frame["input_sources"],
-                run["frames"][owner_path]["input_sources"],
+                {name: owner_frame["input_sources"][name] for name in captured},
                 "lexical_sources_mismatch",
             )
             return owner
         identity = frame["component"]
         component = run["snapshot"]["components"][identity]
-        _matches(
-            run["frames"]["$program"]["components"][identity],
-            component,
-            "component_snapshot_mismatch",
-        )
         self.available(identity, component["id"], component["revision"])
-        _require(
-            identity == component["id"] + "@" + component["revision"], "component_revision_mismatch"
-        )
-        _require(
-            component["revision"]
-            == digest({"definition": component["definition"], "assets": component["assets"]}),
-            "component_revision_mismatch",
-        )
+        component_key = run["id"], identity
+        if component_key not in self.validated_components:
+            _matches(
+                run["frames"]["$program"]["components"][identity],
+                component,
+                "component_snapshot_mismatch",
+            )
+            _require(
+                identity == component["id"] + "@" + component["revision"], "component_revision_mismatch"
+            )
+            _require(
+                component["revision"]
+                == digest({"definition": component["definition"], "assets": component["assets"]}),
+                "component_revision_mismatch",
+            )
+            self.validated_components.add(component_key)
         if path == "root":
             _require(identity == run["snapshot"]["root"], "root_component_mismatch")
         else:
@@ -835,15 +875,19 @@ class _Review:
                 "invocation_revision_mismatch",
             )
             self.completed(run, invoked, "invocation_completed", "invocation")
+            step = self.declaration(run, parent, alias)
             expected_conditions = _unique([
                 *component["definition"].get("conditions", []),
-                *caller["conditions"].get(alias, []),
+                *self.invocation_conditions(run, parent, step),
             ])
             _matches(run["frames"][path].get("control_conditions", []), expected_conditions,
                      "invocation_condition_mismatch")
         return component
 
     def lexical(self, run, path):
+        cache_key = run["id"], path
+        if cache_key in self.lexical_paths:
+            return self.lexical_paths[cache_key]
         frame = run["frames"][path]
         component = self.component(run, path)
         if frame.get("owner_path", path) == path:
@@ -861,6 +905,8 @@ class _Review:
             elif operation == "parallel":
                 expected = step["branches"][label]
             elif operation == "repeat":
+                from .coverage import iteration_source
+
                 index = int(label)
                 _require(
                     str(index) == label and 0 <= index < step["max_iterations"],
@@ -870,6 +916,9 @@ class _Review:
                 if "items" in step:
                     iterable = self.binding(run, parent, step["items"])
                     item = iterable[index]
+                _matches(frame["sources"]["item"],
+                         iteration_source(step, index, self.namespace(run["frames"][parent])),
+                         "iteration_source_mismatch")
                 if "item" in frame:
                     _matches(frame["item"], item, "iteration_item_mismatch")
                 expected = step.get("body", [])
@@ -878,13 +927,31 @@ class _Review:
         _require(isinstance(expected, list), "missing_lexical_body")
         if "lexical_steps" in frame:
             _matches(frame["lexical_steps"], expected, "lexical_body_mismatch")
+        self.lexical_paths[cache_key] = expected
         return expected
 
     def declaration(self, run, path, name):
-        return _one(
+        cache_key = run["id"], path, name
+        if cache_key in self.declarations:
+            return self.declarations[cache_key]
+        declaration = _one(
             (step for step in self.lexical(run, path) if step["id"] == name),
             "missing_step_declaration",
         )
+        self.declarations[cache_key] = declaration
+        return declaration
+
+    def mapping(self, run, path, step):
+        from .compiler import call_mapping
+
+        return call_mapping(self.program(run["snapshot"]), run["frames"][path]["component"], step)
+
+    def invocation_conditions(self, run, path, step):
+        frame = run["frames"][path]
+        choice = run["method_edges"].get(frame["component"] + ":$method:" + step["id"])
+        selected = choice["detail"]["answer"].get("conditions", []) if choice else []
+        return _unique([*step.get("conditions", []),
+                        *self.conditions(frame, {"object": step.get("inputs", {})}), *selected])
 
     def completed(self, run, start, kind, field):
         finish = _one(
@@ -927,11 +994,11 @@ class _Review:
                 ref = component["assets"][source]
                 self.available(source)
                 _require(
-                    digest((Path(component["directory"]) / source).read_bytes()) == ref,
+                    self.file_digest(Path(component["directory"]) / source) == ref,
                     "component_material_mismatch",
                 )
             self.available(ref)
-            self.ledger.get(ref)
+            self.object(ref)
             files[name] = ref
         _matches(environment["files"], files, "executed_material_mismatch")
         runtime = environment.get("runtime", {})
@@ -942,11 +1009,11 @@ class _Review:
         )
         self.available(runtime_digest)
         _require(
-            digest(Path(runtime_path).read_bytes()) == runtime_digest, "runtime_material_mismatch"
+            self.file_digest(runtime_path) == runtime_digest, "runtime_material_mismatch"
         )
         for name, path in environment.get("tool_paths", {}).items():
             _require(
-                digest(Path(path).read_bytes()) == environment["tools"][name],
+                self.file_digest(path) == environment["tools"][name],
                 "tool_material_mismatch",
             )
         self.materials(driver.get("parameters", {}))
@@ -1047,7 +1114,7 @@ class _Review:
         else:
             parent, _, invocation = path.rpartition("/")
             step = self.declaration(run, parent, invocation)
-            bindings = step.get("inputs", {})
+            bindings = map_inputs(step.get("inputs", {}), self.mapping(run, parent, step))
             values = {name: self.binding(run, parent, bindings[name])} if name in bindings else {}
             if name in bindings:
                 from .coverage import bound_sources
@@ -1220,15 +1287,18 @@ class _Review:
             self.driver(component, step["driver"], result["environment"])
             for item in run["artifacts"]:
                 if item["role"] == "output" and item["name"].startswith(full_path + "/"):
-                    self.available(item["ref"])
-                    self.ledger.get(item["ref"])
+                    self.object(item["ref"])
         elif step["op"] == "call":
+            mapping = self.mapping(run, path, step)
+            actual_inputs = map_inputs(values, mapping)
             _require(
-                start["kind"] == "invocation_started" and digest(values) == detail["inputs"],
+                start["kind"] == "invocation_started" and digest(actual_inputs) == detail["inputs"],
                 "invocation_inputs_mismatch",
             )
             result = self.completed(run, start, "invocation_completed", "invocation")
-            _require(digest(value) == result["outputs"], "invocation_outputs_mismatch")
+            actual_outputs = {offered: value[slot] for slot, offered in mapping["outputs"].items()}
+            _require(digest(actual_outputs) == result["outputs"], "invocation_outputs_mismatch")
+            _matches(map_outputs(actual_outputs, mapping), value, "mapped_output_mismatch")
             child = self.component(run, full_path)
             edge = frame["component"] + ":$method:" + name
             _require(
@@ -1241,7 +1311,13 @@ class _Review:
             )
             for output, contract in child["definition"].get("outputs", {}).items():
                 actual = self.binding(run, full_path, contract["binding"])
-                _matches(actual, value[output], "returned_output_mismatch")
+                _matches(actual, actual_outputs[output], "returned_output_mismatch")
+            returned_conditions = [condition
+                for contract in child["definition"].get("outputs", {}).values()
+                for condition in self.conditions(run["frames"][full_path], contract["binding"])]
+            _matches(proof["conditions"], _unique([
+                *self.invocation_conditions(run, path, step), *returned_conditions]),
+                "returned_condition_mismatch")
         elif step["op"] == "ask":
             _require(start["kind"] == "answer_used", "missing_answer_event")
             answer = run["questions"][full_path]["answer"]
@@ -1280,13 +1356,15 @@ class _Review:
                     run, child_path, step.get("results", {}).get(label, {"literal": None})
                 )
         else:
+            from .coverage import bound_sources
+
             _require(
                 isinstance(value, list) and len(value) <= step["max_iterations"],
                 "iteration_count_mismatch",
             )
             _require(detail["iterations"] == len(value), "iteration_count_mismatch")
             iterable = self.binding(run, path, step["items"]) if "items" in step else None
-            expected = []
+            expected, row_sources = [], []
             stopped = False
             for index in range(len(value)):
                 _require(
@@ -1295,9 +1373,9 @@ class _Review:
                 )
                 child_path = full_path + "/" + str(index)
                 self.lexical(run, child_path)
-                expected.append(
-                    self.binding(run, child_path, step.get("result", {"literal": None}))
-                )
+                binding = step.get("result", {"literal": None})
+                expected.append(self.binding(run, child_path, binding))
+                row_sources.append(bound_sources(binding, self.namespace(run["frames"][child_path])))
                 if "until" in step:
                     stopped = bool(self.binding(run, child_path, step["until"]))
             _require(
@@ -1306,6 +1384,8 @@ class _Review:
                 or ("until" not in step and len(expected) == step["max_iterations"]),
                 "incomplete_iteration",
             )
+            _matches(run["frames"][path]["sources"]["step:" + step["id"]],
+                     {"array": row_sources}, "iteration_output_source_mismatch")
         _matches(value, expected, "control_result_mismatch")
 
 
@@ -1411,7 +1491,8 @@ def _rebuild(review, run_id, originals, additional):
                 if matches := additional.get(judgment["proposition"]):
                     _combine_support(judgment, matches)
 
-            for item in _evaluate(*args, review=check):
+            evaluated = _evaluate(*args, review=check)
+            for item in evaluated:
                 rebuilt[path, item["id"]] = item
             for missing in sorted(declared - archived):
                 reason = (
@@ -1480,7 +1561,6 @@ def recheck(ledger, run_id, *, additional=(), withdrawn=(), rules_version=RULES_
         then = ledger.findings(run_id)
         if target["status"] != "completed":
             review.issues.append({"run": run_id, "invocation": None, "reason": "run_incomplete"})
-        sources, supporting = {}, {}
         for citation in citations:
             _require(
                 isinstance(citation, dict)
@@ -1490,6 +1570,8 @@ def recheck(ledger, run_id, *, additional=(), withdrawn=(), rules_version=RULES_
                 and isinstance(citation["support"], str),
                 "An explicit run and support are required",
             )
+        sources, supporting = {}, {}
+        for citation in citations:
             other = citation["run"]
             if other not in sources:
                 _require(

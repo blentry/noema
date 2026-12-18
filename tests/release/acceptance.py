@@ -15,6 +15,7 @@ from mcp.client.stdio import stdio_client
 
 
 TOOLS = {"open_project", "discover", "advance", "inspect", "operate"}
+EXPECTED_PREFIX = None
 
 
 def require(condition, value):
@@ -51,6 +52,18 @@ def definition():
 
 async def connect(bin_dir, root, callback):
     env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+    env.pop("PYTHONHOME", None)
+    env.update(PYTHONNOUSERSITE="1", PYTHONSAFEPATH="1", PYTHONDONTWRITEBYTECODE="1")
+    if EXPECTED_PREFIX is not None:
+        probe = subprocess.run([str(bin_dir / "python"), "-I", "-B", "-c",
+            "import importlib,json,pathlib,sys; "
+            "names=['noema.api','noema.mcp_server','noema.cli','noema.model','noema.compiler','noema.evidence']; "
+            "paths={name:str(pathlib.Path(importlib.import_module(name).__file__).resolve()) for name in names}; "
+            "assert all(pathlib.Path(path).is_relative_to(pathlib.Path(sys.argv[1]).resolve()) for path in paths.values()), paths; "
+            "print(json.dumps(paths))", str(EXPECTED_PREFIX)],
+            cwd=root, env=env, text=True, capture_output=True, check=True)
+        with (root.parent / "service-imports.jsonl").open("a", encoding="utf-8") as log:
+            log.write(json.dumps({"project": str(root), "imports": json.loads(probe.stdout)}) + "\n")
     server = StdioServerParameters(command=str(bin_dir / "noema-mcp"), env=env, cwd=str(root))
     async with stdio_client(server) as (read, write):
         async with ClientSession(read, write) as session:
@@ -59,11 +72,22 @@ async def connect(bin_dir, root, callback):
             require({item.name for item in tools.tools} == TOOLS, tools)
 
             async def call(name, **parameters):
+                if name == "advance":
+                    parameters.setdefault("detail", True)
                 response = await session.call_tool(name, {"project_root": str(root), **parameters})
                 require(not response.isError, response)
                 result = response.structuredContent
                 if result is None:
-                    result = json.loads("".join(item.text for item in response.content if hasattr(item, "text")))
+                    content = "".join(item.text for item in response.content if hasattr(item, "text"))
+                    try:
+                        result = json.loads(content)
+                    except json.JSONDecodeError as error:
+                        raise AssertionError({"tool": name, "content": content}) from error
+                with (root.parent / "mcp-transcript.jsonl").open("a", encoding="utf-8") as log:
+                    log.write(json.dumps({"project": str(root), "tool": name,
+                                          "arguments": parameters, "is_error": response.isError,
+                                          "result": result}) + "\n")
+                require(not response.isError, response)
                 return result
 
             return await callback(call)
@@ -89,6 +113,16 @@ async def acceptance(bin_dir, directory):
         require(published, published)
         found = await call("discover", concept="urn:acceptance:Integer")
         require(len(found["components"]) == 1 and found["selection_required"], found)
+        page = await call("discover", concept="urn:acceptance:Integer", offset=0, limit=1)
+        require(page["components"] == found["components"], page)
+        require(page["pages"]["components"]["total"] == 1
+                and page["pages"]["components"]["next_offset"] is None, page)
+        empty = await call("discover", concept="urn:acceptance:Integer", offset=1, limit=1)
+        require(empty["components"] == [] and empty["pages"]["components"]["total"] == 1, empty)
+        selected = await call("inspect", component={key: page["components"][0][key]
+                              for key in ("id", "revision")}, libraries=[str(library)])
+        require(selected["definition"]["inputs"]["x"]["schema"] == {"type": "integer"}
+                and selected["program"], selected)
         preview = await call("advance", request="preview", component=declaration["id"],
                              inputs={"x": 3}, mode="preview")
         require(preview["executed"] is False, preview)
@@ -105,6 +139,11 @@ async def acceptance(bin_dir, directory):
         require(resumed["acceptance"]["accepted"] is True and len(resumed["work"]) == 1, resumed)
         repeated = await call("advance", request="resume", action="resume", run=paused["run"], limits={"steps": 5})
         require(repeated == resumed, repeated)
+        compact = await call("advance", request="resume", action="resume", run=paused["run"],
+                             limits={"steps": 5}, detail=False)
+        require(compact["run"] == resumed["run"] and compact["status"] == resumed["status"], compact)
+        full = await call("inspect", run=resumed["run"], pointer="/run/detail/outputs")
+        require(full["value"] == {"value": 6}, full)
         current = await call("inspect", run=resumed["run"], current=True)
         require(current["current"]["integrity"]["ok"] is True, current)
         revised = deepcopy(declaration)
@@ -120,6 +159,19 @@ async def acceptance(bin_dir, directory):
         delivered = await call("operate", operation="deliver", arguments={
             "component": declaration["id"], "destination": str(directory / "delivery"), "group": "python"})
         require((directory / "delivery" / "compute.py").read_bytes() == (project / "compute.py").read_bytes(), delivered)
+        receipt = delivered["delivery_record"]
+        repeated_delivery = await call("operate", operation="deliver", arguments={
+            "component": declaration["id"], "destination": str(directory / "delivery"), "group": "python"})
+        require(repeated_delivery["delivery_record"] == receipt, repeated_delivery)
+        records = await call("operate", operation="delivery_records", arguments={})
+        require(records["items"] == [receipt], records)
+        located_delivery = await call("operate", operation="impact", arguments={
+            "identity": receipt["component"]["revision"],
+        })
+        delivery_matches = [item for item in located_delivery["matches"]
+                            if item["kind"] == "delivery"]
+        require(len(delivery_matches) == 1
+                and delivery_matches[0]["delivery"] == receipt["id"], located_delivery)
         exported = await call("operate", operation="export_bundle", arguments={
             "destination": str(directory / "bundle"), "runs": [resumed["run"]]})
         require(exported, exported)
@@ -143,6 +195,7 @@ async def acceptance(bin_dir, directory):
         require(checked["acceptance"]["accepted"] is True and len(checked["work"]) == 1, checked)
         require(checked["reused"][0]["event"] == result["work"][0]["event"], checked)
         draft = await call("operate", operation="extract", arguments={"run": checked["run"],
+                           "invocation": "root",
                            "open_inputs": ["x"], "destination": str(directory / "draft")})
         require(not draft["published"] and "default" not in draft["definition"]["inputs"]["x"], draft)
         return checked
@@ -211,13 +264,50 @@ async def acceptance(bin_dir, directory):
     inspected = json.loads(response.stdout)
     require(inspected["current"]["integrity"]["ok"] is True, inspected)
     require(completed["run"] != fresh["run"], fresh)
+
+    governed = directory / "governed"
+    governed.mkdir()
+
+    async def record_governed_work(call):
+        await call("open_project", workspace=str(directory), libraries=[str(library)])
+        result = await call("advance", request="governed", component=declaration["id"], inputs={"x": 3})
+        return result
+
+    governed_run = await connect(bin_dir, governed, record_governed_work)
+
+    async def withdraw_and_restore(call):
+        located = await call("operate", operation="impact", arguments={"identity": governed_run["run"]})
+        require(located["total"] == 1 and located["matches"][0]["run"] == governed_run["run"], located)
+        withdrawn = await call("operate", operation="withdraw", arguments={
+            "identity": governed_run["run"], "reason": "Exercise current evidence withdrawal"})
+        current = await call("inspect", run=governed_run["run"], current=True)
+        require(not current["current"]["integrity"]["ok"]
+                and current["current"]["now"][0]["verdict"] == "unknown", current)
+        history = await call("operate", operation="withdrawals", arguments={"active_only": True})
+        require(len(history["items"]) == 1 and history["items"][0]["id"] == withdrawn["id"], history)
+        restored = await call("operate", operation="restore", arguments={
+            "withdrawal_id": withdrawn["id"], "reason": "Exercise withdrawal restoration"})
+        require(restored["status"] == "restored", restored)
+        recovered = await call("inspect", run=governed_run["run"], current=True)
+        require(recovered["current"]["integrity"]["ok"]
+                and recovered["current"]["now"][0]["verdict"] == "pass", recovered)
+
+    await connect(bin_dir, governed, withdraw_and_restore)
     print("Installed five-tool MCP, process recovery, scoped reuse, transfer, delivery and CLI passed.")
 
 
 def main():
+    global EXPECTED_PREFIX
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-dir", type=Path, default=Path(sys.executable).parent)
+    parser.add_argument("--directory", type=Path)
+    parser.add_argument("--expected-prefix", type=Path)
     args = parser.parse_args()
+    EXPECTED_PREFIX = args.expected_prefix.resolve() if args.expected_prefix is not None else None
+    if args.directory is not None:
+        args.directory.mkdir(parents=True, exist_ok=False)
+        asyncio.run(acceptance(args.bin_dir.resolve(), args.directory.resolve()))
+        return
     with TemporaryDirectory(prefix="noema-installed-acceptance-") as temporary:
         asyncio.run(acceptance(args.bin_dir.resolve(), Path(temporary)))
 

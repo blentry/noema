@@ -1,45 +1,43 @@
 # Evaluating Engineering Process Reuse
 
-Noema's practical value depends on correct results, useful verification and reduced repeated work across related engineering tasks. Account for the effort spent defining and maintaining components alongside any reduction in later work. [Product scope](../architecture/README.md)
+The evaluation scope covers lifecycle correctness and a same-source ordinary-code cost audit. It includes no paid model study. These checks cannot establish human or AI efficiency gains. [Product scope](../architecture/README.md)
 
-## Evidence from Engineering Tools
+## Lifecycle Checks
 
-These published studies motivate evaluation questions. Their results apply to the tasks and methods the authors tested.
+Follow one process through its first result, a changed criterion, changed inputs, a method replacement, reopening and transfer to another project. Verify values, sources, required checks, conditions and actual reuse at each step.
 
-| Study or tool | Reported result or capability | Evaluation question |
-| --- | --- | --- |
-| GPUPhysBench | The 2026 preprint evaluated 50 GPU physics programming tasks. The top two model-agent combinations passed all 50 in one attempt. The fastest combination reached 90% of expert performance on 22% of the tasks. | Does a stored method avoid repeated implementation while preserving numerical correctness and the required performance? |
-| EasyFoam | On 57 held-out OpenFOAM tasks, the paper reports 18 fully accepted cases before its skill update and 27 afterward. In the latter condition, 54 simulations completed. | Which checks separate process completion from an acceptable engineering result? |
-| ModelCenter and EDEM | Their documentation describes simulation automation and connecting engineering applications. | What additional benefit comes from explicit contracts and evidence across the actual tools used by the engineer? |
-| AiiDA and FMI | These projects document workflow provenance, checkpoints and exchange of simulation models. | Does the receiving process preserve model identity, source conditions and verification responsibilities? |
+Include missing inputs, an unresolved method choice, invalid supplied values, unused branches and nullable values. Check that preview separates unresolved work, deferred computation and errors without executing scientific code or changing answers, caches or material state.
 
-[GPUPhysBench paper](https://arxiv.org/abs/2609.35639) · [EasyFoam evaluation](https://arxiv.org/html/2611.14525v1#S4.T3) · [ModelCenter](https://www.ansys.com/products/connect/ansys-modelcenter) · [EDEM automation](https://blogs.sw.siemens.com/simcenter/automate-dem-simulation/) · [AiiDA](https://aiida.readthedocs.io/projects/aiida-core/en/stable/intro/index.html) · [FMI](https://fmi-standard.org/)
+Check renamed method ports with explicit total mappings, nested dynamic selections and extraction of a completed invocation. Reopen an input with new data and source provenance. A reusable definition must preserve its verification responsibilities.
 
-EasyFoam's extended benchmark also illustrates the difficulty of verification. The paper reports that 72 of 100 new tasks completed and six passed the full checks with its initial skill library. Its declared scope covers single-region simulations in OpenFOAM Foundation v13. Those results support examining both completion and acceptance. [Authors' paper](https://arxiv.org/abs/2611.14525) · [Published design](https://github.com/CAS-CLab/EasyFoam/blob/c29d11f99ed37235dead98fd25ac7e29cb2b5efe/README.md)
+## Same-Source Cost Audit
 
-## What to Measure
+Use the same scientific source files, algorithms, inputs, references and environment for the Noema process and an ordinary-code implementation. Keep orchestration and checking code visible. Record setup and authoring alongside subsequent work.
 
 | Measure | Record |
 | --- | --- |
-| Correctness | Independent checks against held-out cases, physical observations or justified reference calculations. |
-| Serious errors | Incorrectly accepted claims, missing preconditions, source substitutions and lost uncertainty. |
-| Repeated work | Reimplemented functions, resubmitted declarations, actual new calls and checked reuse events. |
-| Time and resources | Wall and monotonic time, model usage, tool calls and human intervention. |
+| Correctness | Outputs, independent references, counterexamples and applicability limits. |
+| Safety of conclusions | Incorrectly accepted claims, missing premises, lost conditions and substituted sources. |
+| Declarations | Definition, wiring, checking and source declarations required for each task. |
+| Execution | Actual new calls, check events and reuse links to original events. |
+| Resources | Wall and monotonic time, process launches, artifact reads and stored bytes. |
 | Maintenance | Initial component authoring, reference preparation, contract revisions and future updates. |
-| Transfer | What another process actually selected and used, including the new inputs and evidence. |
+| Transfer | Selected methods, pinned assets, reopened inputs and the receiving project's checks. |
 
-A shared quantity name or identical bytes do not establish a common source. Read the actual bindings and events when attributing reuse. A correct deliverable alone leaves the amount of work saved open.
+Use fixed inputs and scoring rules. Include failed and incomplete attempts. Separate setup cost from repeated-task cost and report the complete lifecycle total. Account for library work and custom ordinary-code caching wherever used.
 
-## Compare Complete Tasks
+One lifecycle or cost result applies only to its recorded source, environment and task. It does not measure engineering judgment, usability or general human or AI productivity. A correct deliverable alone does not establish a reduction in work.
 
-Give the comparison groups the same models, source code, tools, documentation, time budget and held-out engineering task. Make the extra component facilities explicit. Fix scoring and stopping criteria before running, then independently evaluate the deliverables.
+## Cross-Project Accumulation
 
-A useful sequence includes the first result, a changed criterion, changed inputs or implementation, a reopened session and a receiving project. Record each result and the complete task cost. Keep incomplete and failed attempts visible. Evaluate benefits against every declared comparison group using the same criteria.
+The [three-project example](https://github.com/blentry/noema-components/tree/main/examples/accumulation) carries a sampled-window assessment from a rotor to a heating schedule, then a finite schedule comparison to two coupled tanks. These are simulated tasks. The kernel receives ordinary explicit processes. The physical models, applicability restrictions and balance checks belong to their respective examples.
 
-For a one-off calculation, component authoring can add to the total effort. Related measurement, control or simulation tasks offer opportunities to reuse an established method. That opportunity needs evidence from actual subsequent work.
+Compare three paths in new directories: the existing library plus reusable predecessor files, that library plus frozen method packages, and ordinary Python with the same numerical programs, checks and persistent caching. A predecessor's source and wiring remain available to the file control. Importing a reusable function, submitting changed facts or generating a declaration automatically is not a manual rewrite. Identify repeated responsibilities in actual source and bindings; keep work shifted into preparation, testing or maintenance visible.
 
-## Scientific Limits
+Judge a method's incremental value separately from the value of the execution architecture. A newly packaged method must have a subsequent consumer using the exact checked revision, an independently verified result and demonstrably less repeated work than the file control before library admission. A tie or inconclusive result leaves the package in the example. Stronger provenance and higher runtime costs are separate observations, not substitutions for a reduction in repeated engineering.
+
+## Evidence Limits
 
 A checker can share errors with the subject calculation. Reuse can carry those errors into later tasks. Independent references, counterexamples, uncertainty and applicability limits therefore remain part of the assessment.
 
-A simulation component with a fixed model, explicit inputs and scoped checks can be selected in a larger process. The author declares its calls and bindings. The receiving run records whether its own claims are supported. Scientific credibility also depends on the context of use and the available physical evidence. [NASA modeling and simulation standard](https://standards.nasa.gov/standard/NASA/NASA-STD-7009) · [Evidence contract](../architecture/evidence-and-assessment.md)
+Identical values or quantity names do not establish a common source. Read the actual bindings and events when attributing reuse. A receiving process must establish support for its own scoped claims. [Evidence contract](../architecture/evidence-and-assessment.md)

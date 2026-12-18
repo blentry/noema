@@ -363,6 +363,7 @@ class MethodSelectionTests(unittest.TestCase):
         expanded = compiler.select_method(program, program.root, step, selected)
         edge = compiler.key(program.root) + ":$method:method"
         self.assertEqual(expanded.bindings[edge], compiler.key(selected))
+        self.assertEqual(expanded.mappings[edge], {"inputs": {"x": "x"}, "outputs": {"y": "y"}})
         self.assertNotIn(edge, program.bindings)
         self.assertEqual(expanded.root.definition, before)
         self.assertEqual(expanded.unresolved, ())
@@ -398,7 +399,7 @@ class MethodSelectionTests(unittest.TestCase):
         selected["process"] = [call("nested", "#nested")]
         expanded = compiler.select_method(program, program.root, step, components.freeze(selected, "."))
         self.assertEqual({c.id for c in expanded.components.values()}, {"root", "original", "selected", "nested"})
-        with self.assertRaisesRegex(ContractError, "same-name"):
+        with self.assertRaisesRegex(ContractError, "bijection"):
             compiler.select_method(program, program.root, step, components.freeze(selected, "."),
                                    mapping={"inputs": {"x": "renamed"}})
 

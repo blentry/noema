@@ -1,6 +1,9 @@
 """Build and check the wheel and source distribution from outside the checkout."""
 
 from collections import Counter
+import argparse
+import json
+import hashlib
 import os
 from pathlib import Path
 from shutil import copytree, ignore_patterns
@@ -105,68 +108,120 @@ def verify_archives(sdist_path, wheel_path, inventory, unpack_to):
     return unpack_to / release
 
 
-def main():
-    with TemporaryDirectory(prefix="noema-distribution-") as temporary:
-        directory = Path(temporary)
-        # Include current uncommitted sources, starting with fresh backend build metadata.
-        tree = directory / "checkout"
-        copytree(
-            ROOT,
-            tree,
-            ignore=ignore_patterns(
-                ".*", "build", "dist", "*.egg-info", "*.dist-info", "__pycache__", "*.py[cod]"
-            ),
-        )
-        inventory = source_inventory(tree)
-        archives = directory / "archives"
-        subprocess.run(["uv", "build", "--out-dir", archives], cwd=tree, check=True)
-        (source_archive,) = archives.glob("*.tar.gz")
-        (wheel,) = archives.glob("*.whl")
-        source = verify_archives(source_archive, wheel, inventory, directory / "source")
+def verify_installation(python, expected_files, directory):
+    expected = {name: hashlib.sha256(content).hexdigest()
+                for name, content in expected_files.items()}
+    selected = directory / "expected-installed-files.json"
+    selected.write_text(json.dumps(expected, sort_keys=True) + "\n")
+    script = """
+import hashlib, importlib, json, pathlib, sys
+expected = json.loads(pathlib.Path(sys.argv[1]).read_bytes())
+prefix = pathlib.Path(sys.prefix).resolve()
+package = importlib.import_module('noema')
+root = pathlib.Path(package.__file__).resolve().parent.parent
+assert root.is_relative_to(prefix), (root, prefix)
+actual = {}
+for relative, checksum in expected.items():
+    path = root / relative
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == checksum, relative
+    if relative.endswith('.py'):
+        name = relative[:-3].replace('/', '.')
+        if name.endswith('.__init__'):
+            name = name[:-9]
+        module = importlib.import_module(name)
+        loaded = pathlib.Path(module.__file__).resolve()
+        assert loaded == path.resolve(), (name, loaded, path)
+        actual[name] = str(loaded)
+print(json.dumps({'prefix': str(prefix), 'modules': actual, 'files': expected}, sort_keys=True))
+"""
+    result = subprocess.run([python, "-I", "-B", "-c", script, selected],
+                            cwd=directory, capture_output=True, text=True, check=True)
+    record = json.loads(result.stdout)
+    (directory / "installed-imports.json").write_text(json.dumps(record, indent=2) + "\n")
+    return record
 
-        # Resolve the wheel's dependencies from the release's own lockfile.
-        requirements = directory / "runtime.txt"
-        subprocess.run(
-            [
-                "uv",
-                "export",
-                "--locked",
-                "--no-dev",
-                "--no-emit-project",
-                "--no-hashes",
-                "--output-file",
-                requirements,
-            ],
-            cwd=source,
-            stdout=subprocess.DEVNULL,
-            check=True,
-        )
-        wheel_venv = directory / "wheel-env"
-        subprocess.run(["uv", "venv", "--python", sys.executable, wheel_venv], check=True)
-        python = wheel_venv / "bin/python"
-        subprocess.run(
-            ["uv", "pip", "install", "--python", python, "-r", requirements, wheel], check=True
-        )
-        env = os.environ.copy()
-        env.pop("PYTHONPATH", None)
-        # The installed client and MCP services inherit a fresh Linux
-        # network namespace. Only build and dependency installation use the host network.
-        subprocess.run(
-            [
-                "unshare",
-                "-Urn",
-                "--",
-                python,
-                "-I",
-                source / "tests" / "release" / "acceptance.py",
-                "--bin-dir",
-                python.parent,
-            ],
-            cwd=directory,
-            env=env,
-            check=True,
-        )
-        print("Installed MCP acceptance passed in an isolated network namespace.")
+
+def verify(directory, root, wheelhouse=None):
+    directory = Path(directory)
+    # Include current uncommitted sources, starting with fresh backend build metadata.
+    tree = directory / "checkout"
+    copytree(
+        root,
+        tree,
+        ignore=ignore_patterns(
+            ".*", "build", "dist", "*.egg-info", "*.dist-info", "__pycache__", "*.py[cod]"
+        ),
+    )
+    inventory = source_inventory(tree)
+    archives = directory / "archives"
+    if wheelhouse is None:
+        subprocess.run(["uv", "build", "--out-dir", archives], cwd=tree, check=True)
+    else:
+        build_env = directory / "build-env"
+        subprocess.run(["uv", "venv", "--python", sys.executable, build_env], check=True)
+        subprocess.run([
+            "uv", "pip", "install", "--python", build_env / "bin/python",
+            "--no-index", "--find-links", wheelhouse,
+            "setuptools==80.9.0", "wheel==0.45.1",
+        ], check=True)
+        archives.mkdir()
+        for operation in ("build_sdist", "build_wheel"):
+            subprocess.run([
+                build_env / "bin/python", "-I", "-B", "-c",
+                "from setuptools.build_meta import " + operation + "; "
+                "import sys; " + operation + "(sys.argv[1])",
+                str(archives.resolve()),
+            ], cwd=tree, check=True)
+    (source_archive,) = archives.glob("*.tar.gz")
+    (wheel,) = archives.glob("*.whl")
+    source = verify_archives(source_archive, wheel, inventory, directory / "source")
+
+    requirements = directory / "runtime.txt"
+    export = ["uv", "export", "--locked", "--no-dev", "--no-emit-project", "--no-hashes",
+              "--output-file", requirements]
+    if wheelhouse is not None:
+        export.append("--offline")
+    subprocess.run(export, cwd=source, stdout=subprocess.DEVNULL, check=True)
+    wheel_venv = directory / "wheel-env"
+    subprocess.run(["uv", "venv", "--python", sys.executable, wheel_venv], check=True)
+    python = wheel_venv / "bin/python"
+    installation = ["uv", "pip", "install", "--python", python, "-r", requirements, wheel]
+    if wheelhouse is not None:
+        installation.extend(["--no-index", "--find-links", wheelhouse])
+    subprocess.run(installation, check=True)
+    verify_installation(python, inventory[1], directory)
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    subprocess.run(
+        [
+            "unshare", "-Urn", "--", python, "-I", "-B",
+            source / "tests" / "release" / "acceptance.py",
+            "--bin-dir", python.parent,
+            "--directory", directory / "acceptance",
+            "--expected-prefix", wheel_venv,
+        ],
+        cwd=directory, env=env, check=True,
+    )
+    print("Installed MCP acceptance passed in an isolated network namespace.")
+    summary = {"passed": True, "source": str(root), "wheel": str(wheel),
+               "sdist": str(source_archive), "python": str(python),
+               "wheelhouse": str(wheelhouse) if wheelhouse is not None else None}
+    (directory / "distribution.json").write_text(json.dumps(summary, indent=2) + "\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--directory", type=Path)
+    parser.add_argument("--source-root", type=Path, default=ROOT)
+    parser.add_argument("--wheelhouse", type=Path)
+    args = parser.parse_args()
+    wheelhouse = args.wheelhouse.resolve() if args.wheelhouse is not None else None
+    if args.directory is not None:
+        args.directory.mkdir(parents=True, exist_ok=False)
+        verify(args.directory.resolve(), args.source_root.resolve(), wheelhouse)
+    else:
+        with TemporaryDirectory(prefix="noema-distribution-") as temporary:
+            verify(Path(temporary), args.source_root.resolve(), wheelhouse)
 
 
 if __name__ == "__main__":

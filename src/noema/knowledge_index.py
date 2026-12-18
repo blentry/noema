@@ -16,12 +16,13 @@ import sqlite3
 import tempfile
 from typing import Iterable
 
+from .components import _aliases, _match, _page, _page_bounds, _search_fields, _search_query, _search_rank
 from .model import ContractError, canonical, digest
 
 
 _SCHEMA = """
 CREATE TABLE records (
-    id TEXT PRIMARY KEY, project TEXT NOT NULL, metadata TEXT NOT NULL
+    id TEXT PRIMARY KEY, project TEXT NOT NULL, revision TEXT NOT NULL, metadata TEXT NOT NULL
 );
 CREATE INDEX records_project ON records(project);
 CREATE TABLE tags (
@@ -29,7 +30,10 @@ CREATE TABLE tags (
     record_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
     PRIMARY KEY(kind, value, record_id)
 );
-CREATE VIRTUAL TABLE text_index USING fts5(record_id UNINDEXED, text);
+CREATE TABLE search_terms (
+    token TEXT NOT NULL, record_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+    PRIMARY KEY(token, record_id)
+);
 """
 
 
@@ -66,8 +70,13 @@ def _metadata(record: dict) -> dict:
         if not isinstance(values, list) or any(not isinstance(item, str) or not item for item in values):
             raise ContractError(f"Knowledge lead {field} must be an array of names")
         value[field] = sorted(set(values))
+    _aliases(value.get("metadata", {}))
+    _aliases({"aliases": value.get("aliases", [])})
+    if "revision" in value:
+        _text(value["revision"], "revision")
     # Material values and full evidence belong to the selected source record.
-    for field in ("inputs", "outputs", "evidence", "materials", "values", "events"):
+    for field in ("inputs", "outputs", "evidence", "materials", "values", "events",
+                  "schema", "assets", "process", "cases", "definition"):
         value.pop(field, None)
     return value
 
@@ -77,16 +86,16 @@ def _insert(db: sqlite3.Connection, metadata: dict) -> None:
     existing = db.execute("SELECT project FROM records WHERE id = ?", (identity,)).fetchone()
     if existing is not None and existing[0] != metadata["project"]:
         raise ContractError("A knowledge lead id is already used by another project")
-    db.execute("DELETE FROM text_index WHERE record_id = ?", (identity,))
     db.execute("DELETE FROM records WHERE id = ?", (identity,))
-    db.execute("INSERT INTO records VALUES (?, ?, ?)",
-               (identity, metadata["project"], canonical(metadata).decode()))
+    db.execute("INSERT INTO records VALUES (?, ?, ?, ?)",
+               (identity, metadata["project"], metadata.get("revision", ""),
+                canonical(metadata).decode()))
     tags = [(kind, value, identity) for kind, field in (("concept", "concepts"), ("relation", "relations"))
             for value in metadata[field]]
     db.executemany("INSERT INTO tags VALUES (?, ?, ?)", tags)
-    searchable = {key: value for key, value in metadata.items()
-                  if key not in {"path", "digest", "project"}}
-    db.execute("INSERT INTO text_index VALUES (?, ?)", (identity, canonical(searchable).decode()))
+    tokens = sorted({token for field in _search_fields(metadata) for token in field})
+    db.executemany("INSERT INTO search_terms VALUES (?, ?)",
+                   [(token, identity) for token in tokens])
 
 
 class Index:
@@ -144,33 +153,43 @@ class Index:
             identities = [row[0] for row in db.execute("SELECT id FROM records WHERE project = ?", (project,))]
             for identity in identities:
                 (self.sources / (digest(identity)[7:] + ".json")).unlink(missing_ok=True)
-                db.execute("DELETE FROM text_index WHERE record_id = ?", (identity,))
             db.execute("DELETE FROM records WHERE project = ?", (project,))
         return {"indexed": False, "project": project, "removed": len(identities)}
 
     def search(self, query: str | None = None, concept: str | None = None,
-               relation: str | None = None, limit: int = 20) -> list[dict]:
-        if type(limit) is not int or limit <= 0:
-            raise ContractError("A knowledge search limit must be a positive integer")
+               relation: str | None = None, *, offset: int = 0, limit: int = 20) -> dict:
+        _page_bounds(offset, limit)
+        normalized = _search_query(query)
         conditions, parameters = [], []
         for kind, value in (("concept", concept), ("relation", relation)):
             if value is not None:
                 conditions.append("r.id IN (SELECT record_id FROM tags WHERE kind = ? AND value = ?)")
                 parameters.extend((kind, _text(value, kind)))
-        if query is not None:
-            _text(query, "query")
-            # Quote terms so a user's punctuation never becomes FTS query syntax.
-            terms = ['"' + term.replace('"', '""') + '"' for term in query.split()]
-            conditions.append("r.id IN (SELECT record_id FROM text_index WHERE text_index MATCH ?)")
-            parameters.append(" AND ".join(terms))
+        if normalized is not None:
+            tokens = sorted(set(normalized))
+            placeholders = ", ".join("?" for _ in tokens)
+            conditions.append("r.id IN (SELECT record_id FROM search_terms WHERE token IN ("
+                              + placeholders + ") GROUP BY record_id HAVING count(*) = ?)")
+            parameters.extend([*tokens, len(tokens)])
         where = " WHERE " + " AND ".join(conditions) if conditions else ""
         if not self.path.exists() and not self.sources.exists():
-            return []
+            return _page([], offset, limit, 0)
         with self._database() as db:
-            rows = db.execute("SELECT r.metadata FROM records r" + where + " ORDER BY r.id LIMIT ?",
-                              (*parameters, limit)).fetchall()
+            db.create_function("discovery_rank", 1, lambda raw:
+                               _search_rank(_search_fields(json.loads(raw)), normalized),
+                               deterministic=True)
+            total = db.execute("SELECT count(*) FROM records r" + where, parameters).fetchone()[0]
+            order = "discovery_rank(r.metadata), " if normalized is not None else ""
+            rows = db.execute("SELECT r.metadata FROM records r" + where
+                              + " ORDER BY " + order + "r.id, r.revision LIMIT ? OFFSET ?",
+                              (*parameters, min(limit, total), min(offset, total))).fetchall()
         self.metrics["metadata_reads"] += len(rows)
-        return [json.loads(row[0]) for row in rows]
+        items = []
+        for row in rows:
+            metadata = json.loads(row[0])
+            items.append({**metadata, "match": _match(metadata, normalized, concept=concept,
+                                                      relation=relation)})
+        return _page(items, offset, limit, total)
 
     def detail(self, identity: str) -> dict:
         """Read and verify only the explicitly selected lead's original JSON record."""
@@ -217,8 +236,9 @@ def store(workspace: Path | str, record: dict, *, enabled: bool = False) -> dict
 
 
 def search(workspace: Path | str, query: str | None = None, concept: str | None = None,
-           relation: str | None = None, limit: int = 20) -> list[dict]:
-    return Index(workspace).search(query=query, concept=concept, relation=relation, limit=limit)
+           relation: str | None = None, *, offset: int = 0, limit: int = 20) -> dict:
+    return Index(workspace).search(query=query, concept=concept, relation=relation,
+                                   offset=offset, limit=limit)
 
 
 def detail(workspace: Path | str, identity: str) -> dict:

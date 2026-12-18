@@ -16,7 +16,9 @@ from __future__ import annotations
 
 from collections import deque
 from copy import deepcopy
+from functools import lru_cache
 import math
+import json
 from typing import Any
 
 from jsonschema import Draft202012Validator
@@ -142,9 +144,9 @@ def _schema_issues(schema: Any, value: Any, path: str) -> list[dict]:
     if issues:
         return issues
     try:
-        Draft202012Validator.check_schema(schema)
+        validator = _schema_validator(canonical(schema).decode("utf-8"))
         if value is not UNSET:
-            for error in Draft202012Validator(schema).iter_errors(value):
+            for error in validator.iter_errors(value):
                 suffix = "".join("/" + str(part).replace("~", "~0").replace("/", "~1")
                                  for part in error.absolute_path)
                 issues.append(_issue("schema", error.message, path=path + suffix,
@@ -155,6 +157,13 @@ def _schema_issues(schema: Any, value: Any, path: str) -> list[dict]:
         # References have already been restricted to the in-memory schema.
         issues.append(_issue("schema", str(error), path=path, keyword="reference"))
     return issues
+
+
+@lru_cache(maxsize=512)
+def _schema_validator(encoded: str):
+    schema = json.loads(encoded)
+    Draft202012Validator.check_schema(schema)
+    return Draft202012Validator(schema)
 
 
 def _facets(contract: dict) -> dict:

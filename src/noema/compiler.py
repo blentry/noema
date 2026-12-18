@@ -9,11 +9,39 @@ import re
 from typing import Any
 
 from . import coverage, semantics
-from .model import Component, ContractError, EFFECTS, FORMAT, OPERATIONS, Program, canonical, digest, pointer
+from .model import (Component, ContractError, EFFECTS, FORMAT, OPERATIONS, Program, canonical,
+                    digest, pointer, normalize_mapping, references, translate_binding, translate_contract)
 
 
 def key(component: Component) -> str:
     return component.id + "@" + component.revision
+
+
+def program_fingerprint(components, bindings, mappings) -> str:
+    return digest({"components": sorted(components), "bindings": bindings,
+                   "mappings": mappings, "compiler": 1})
+
+
+def mapping_edge(owner: Component | str, step: dict) -> str:
+    return (key(owner) if isinstance(owner, Component) else owner) + (
+        ":$method:" if "slot" in step else ":$call:") + step["id"]
+
+
+def _mapping(step, target, mapping=None):
+    contract = step.get("slot", {}).get("contract", {})
+    return normalize_mapping(mapping if mapping is not None else step.get("mapping"),
+                             contract.get("inputs"), contract.get("outputs"),
+                             offered_inputs=target.inputs, offered_outputs=target.outputs)
+
+
+def call_mapping(program: Program, owner: Component | str, step: dict) -> dict:
+    """Return the explicit call-site correspondence used by execution and review."""
+    identity = key(owner) if isinstance(owner, Component) else owner
+    target = program.bindings.get(identity + ":$method:" + step["id"])
+    if target is None:
+        target = program.bindings[identity + ":" + step["component"]]
+    selected = program.components[target]
+    return _mapping(step, selected, program.mappings.get(mapping_edge(identity, step)))
 
 
 def _require(name, issues):
@@ -104,6 +132,7 @@ class _StepIR:
     target_revision: str | None
     slot: dict | None
     claims: tuple[str, ...]
+    mapping: dict | None
 
 
 def _field(contract, suffix):
@@ -224,10 +253,14 @@ def _source(binding):
     return None
 
 
-def _call(step, offered, target, witnesses):
+def _call(step, offered, target, witnesses, mapping=None):
     name = step["id"]
     slot = step.get("slot", {}).get("contract", {})
-    ports = target.inputs if target else slot.get("inputs")
+    aliases = _mapping(step, target, mapping) if target else None
+    inverse = {direction: {actual: local for local, actual in names.items()}
+               for direction, names in aliases.items()} if aliases else None
+    ports = {local: translate_contract(target.inputs[actual], inverse)
+             for local, actual in aliases["inputs"].items()} if target else slot.get("inputs")
     if ports is not None:
         extra = set(offered) - ports.keys()
         if extra and not (target and target.definition.get("allow_extra_inputs")):
@@ -247,11 +280,11 @@ def _call(step, offered, target, witnesses):
             if direction not in slot:
                 continue
             before, after = slot[direction], getattr(target, direction)
-            if before.keys() != after.keys():
-                raise ContractError(f"Method {name} changes {direction}")
             for port, contract in before.items():
-                _require(port, contract_match(after[port], contract, witnesses=witnesses))
-                _require(port, contract_match(contract, after[port], witnesses=witnesses))
+                required = translate_contract(contract, aliases)
+                supplied = after[aliases[direction][port]]
+                _require(port, contract_match(supplied, required, witnesses=witnesses))
+                _require(port, contract_match(required, supplied, witnesses=witnesses))
         if "effect" in slot and coverage.effect(target) != coverage.EFFECT_LEVELS.get(slot["effect"]):
             raise ContractError(f"Method {name} changes the required effect")
         if "claims" in slot:
@@ -260,17 +293,19 @@ def _call(step, offered, target, witnesses):
                     k: v for k, v in claim.items()
                     if k not in {"id", "checks", "title", "description"}
                 } for claim in rows), key=canonical)
-            if obligations(slot["claims"]) != obligations(target.definition.get("claims", [])):
+            if obligations(translate_binding(slot["claims"], aliases)) != obligations(target.definition.get("claims", [])):
                 raise ContractError(f"Method {name} changes the required claims")
             if any(claim.get("checks") for claim in slot["claims"]) and any(
                 not claim.get("checks") for claim in target.definition.get("claims", [])
             ):
                 raise ContractError(f"Method {name} removes a required check")
-    return _Result("call", ports=target.outputs if target else slot.get("outputs"))
+    return _Result("call", ports={local: translate_contract(target.outputs[actual], inverse)
+                                 for local, actual in aliases["outputs"].items()}
+                   if target else slot.get("outputs"))
 
 
 def _steps(steps, definition, known, unresolved, *, resolve=None, path="process", item=False,
-           typed=None, methods=None):
+           typed=None, methods=None, mappings=None):
     if not isinstance(steps, list):
         raise ContractError(f"{path} must be an ordered step array")
     inputs = definition.get("inputs", {})
@@ -281,6 +316,11 @@ def _steps(steps, definition, known, unresolved, *, resolve=None, path="process"
             raise ContractError(f"Repeated or invalid step id {name}")
         if operation not in OPERATIONS:
             raise ContractError(f"Unknown operation {operation} on {name}")
+        if "mapping" in step:
+            if operation != "call":
+                raise ContractError("Only an explicit call may declare a port mapping")
+            contract = step.get("slot", {}).get("contract", {})
+            normalize_mapping(step["mapping"], contract.get("inputs"), contract.get("outputs"))
         if step.get("effect", "external") not in EFFECTS:
             raise ContractError(f"Invalid effect on {name}")
         if "witnesses" in step and not isinstance(step["witnesses"], list):
@@ -322,7 +362,7 @@ def _steps(steps, definition, known, unresolved, *, resolve=None, path="process"
                 _name(reference, local)
             target = resolve(reference) if reference and resolve else (methods or {}).get(name)
             witnesses = [*definition.get("witnesses", []), *step.get("witnesses", [])]
-            result = _call(step, offered, target, witnesses)
+            result = _call(step, offered, target, witnesses, (mappings or {}).get(name))
         elif operation == "ask":
             _name(step.get("question"), f"Question {name}")
             if step.get("purpose", "fact") not in {"fact", "choice", "assumption", "evidence"}:
@@ -345,41 +385,50 @@ def _steps(steps, definition, known, unresolved, *, resolve=None, path="process"
                 if "/" in _name(label, local):
                     raise ContractError(f"Invalid branch label on {name}")
                 inner = _steps(branch, definition, dict(known), unresolved, resolve=resolve,
-                               path=f"{local}/{label}", item=item, typed=typed, methods=methods)
+                               path=f"{local}/{label}", item=item, typed=typed, methods=methods,
+                               mappings=mappings)
                 _selector(results.get(label, step.get("result")), inputs, inner, item=item)
             if "default" in step:
                 inner = _steps(step["default"], definition, dict(known), unresolved, resolve=resolve,
-                               path=f"{local}/default", item=item, typed=typed, methods=methods)
+                               path=f"{local}/default", item=item, typed=typed, methods=methods,
+                               mappings=mappings)
                 _selector(step.get("result"), inputs, inner, item=item)
         elif operation == "repeat":
             if type(step.get("max_iterations")) is not int or step["max_iterations"] < 0:
                 raise ContractError(f"Repeat {name} requires a finite iteration bound")
             _selector(step.get("items"), inputs, known, item=item)
             inner = _steps(step.get("body", []), definition, dict(known), unresolved,
-                           resolve=resolve, path=local, item=True, typed=typed, methods=methods)
+                           resolve=resolve, path=local, item=True, typed=typed, methods=methods,
+                           mappings=mappings)
             for field in ("result", "until"):
                 _selector(step.get(field), inputs, inner, item=True)
         if typed is not None:
+            aliases = _mapping(step, target, (mappings or {}).get(name)) if target else None
+            inverse = {direction: {actual: local for local, actual in names.items()}
+                       for direction, names in aliases.items()} if aliases else None
+            required = {local: translate_contract(target.inputs[actual], inverse)
+                        for local, actual in aliases["inputs"].items()} if target else {}
             claims = tuple(claim["id"] for claim in definition.get("claims", [])
                            if name in claim.get("checks", []))
             typed.append(_StepIR(
                 local, operation,
                 {port: {"binding": deepcopy(binding),
                         "contract": deepcopy(offered.get(port)),
-                        **({"required": deepcopy(target.inputs[port])}
-                           if target is not None and port in target.inputs else {})}
+                        **({"required": deepcopy(required[port])}
+                           if port in required else {})}
                  for port, binding in supplied.items()},
                 deepcopy(result.contract) if result.contract is not None else None,
                 deepcopy(result.ports) if result.ports is not None else None,
                 step.get("effect", "external"), deepcopy(step.get("driver")),
                 target.id if target else None, target.revision if target else None,
                 deepcopy(slot) if slot else None, claims,
+                aliases,
             ))
         known[name] = result
     return known
 
 
-def _validate(definition, *, resolve=None, unresolved=None, typed=None, methods=None):
+def _validate(definition, *, resolve=None, unresolved=None, typed=None, methods=None, mappings=None):
     if not isinstance(definition, dict) or definition.get("format") != FORMAT:
         raise ContractError(f"Expected {FORMAT}")
     for field in ("id", "version", "title", "scope"):
@@ -392,7 +441,7 @@ def _validate(definition, *, resolve=None, unresolved=None, typed=None, methods=
     inputs, outputs = definition.get("inputs", {}), definition.get("outputs", {})
     known = _steps(definition.get("process", []), definition, {},
                    unresolved if unresolved is not None else [], resolve=resolve, typed=typed,
-                   methods=methods)
+                   methods=methods, mappings=mappings)
     all_steps = list(_walk(definition.get("process", [])))
     for step in all_steps:
         if "conditions" in step:
@@ -473,7 +522,9 @@ def typed_ir(program: Program) -> dict:
     resolved immutable revision. The IR is derived from the durable component JSON
     and bindings, so the SQLite snapshot needs no second source of truth.
     """
-    result = {"format": "noema.process-ir/1", "root": key(program.root), "components": {}}
+    result = {"format": "noema.process-ir/1", "root": key(program.root), "components": {},
+              "mappings": deepcopy(program.mappings)}
+    expected_edges = set()
     for identity, component in sorted(program.components.items()):
         typed_calls = []
 
@@ -484,8 +535,25 @@ def typed_ir(program: Program) -> dict:
         selections = {step["id"]: program.bindings[identity + ":$method:" + step["id"]]
                       for step in _walk(component.definition.get("process", []))
                       if identity + ":$method:" + step["id"] in program.bindings}
+        for step in _walk(component.definition.get("process", [])):
+            edge = mapping_edge(identity, step)
+            if step["id"] in selections or "mapping" in step:
+                if step.get("op") != "call":
+                    raise ContractError("Only an explicit call may declare a port mapping")
+                expected_edges.add(edge)
+                if edge not in program.mappings:
+                    raise ContractError("A selected call is missing its pinned port mapping")
+                mapping = call_mapping(program, component, step)
+                if program.mappings[edge] != mapping:
+                    raise ContractError("Pinned port mapping is not canonical")
+                if step["id"] not in selections and mapping != _mapping(step, resolve(step["component"])):
+                    raise ContractError("Pinned port mapping differs from the call declaration")
+        maps = {step["id"]: program.mappings[mapping_edge(identity, step)]
+                for step in _walk(component.definition.get("process", []))
+                if mapping_edge(identity, step) in program.mappings}
         _validate(component.definition, resolve=resolve, typed=typed_calls,
-                  methods={name: program.components[target] for name, target in selections.items()})
+                  methods={name: program.components[target] for name, target in selections.items()},
+                  mappings=maps)
         result["components"][identity] = {
             "id": component.id, "revision": component.revision,
             "assets": deepcopy(component.assets),
@@ -494,10 +562,13 @@ def typed_ir(program: Program) -> dict:
                        "output": row.output, "output_ports": row.output_ports,
                        "effect": row.effect, "driver": row.driver,
                        "component": row.target, "revision": row.target_revision,
-                       "slot": row.slot, "claims": list(row.claims)} for row in typed_calls],
+                       "slot": row.slot, "claims": list(row.claims),
+                       "mapping": row.mapping} for row in typed_calls],
             "coverage": coverage_for(program, component),
             "selected_methods": selections,
         }
+    if set(program.mappings) != expected_edges:
+        raise ContractError("Program contains mappings outside its selected call sites")
     return result
 
 
@@ -531,22 +602,7 @@ def _original_method(program, owner, original):
     return program.components[identity]
 
 
-def _same_names(mapping, inputs, outputs):
-    if mapping is None or mapping == {}:
-        return
-    _object(mapping, "method mapping")
-    if set(mapping).issubset({"inputs", "outputs"}):
-        for direction, names in (("inputs", inputs), ("outputs", outputs)):
-            _object(mapping.get(direction, {}), direction)
-            for before, after in mapping.get(direction, {}).items():
-                if before not in names or before != after:
-                    raise ContractError("Method selection currently requires same-name port mapping")
-    elif any(before not in set(inputs) | set(outputs) or before != after
-             for before, after in mapping.items()):
-        raise ContractError("Method selection currently requires same-name port mapping")
-
-
-def _exact_run_method(owner, original, selected):
+def _exact_run_method(owner, original, selected, mapping):
     """Check a fixed run wrapped as one component with unchanged named inputs."""
     steps = selected.definition.get("process", [])
     if len(steps) != 1 or steps[0].get("op") != "run":
@@ -555,9 +611,10 @@ def _exact_run_method(owner, original, selected):
     if coverage.checker_identity(owner, original) != coverage.checker_identity(selected, actual):
         raise ContractError("An unformalized run changes its fixed program or materials")
     expected_names = set(original.get("inputs", {}))
-    if expected_names != set(selected.inputs):
-        raise ContractError("An exact run wrapper must preserve its named inputs")
-    if any(actual.get("inputs", {}).get(name) != {"input": name} for name in expected_names):
+    if expected_names != set(mapping["inputs"]):
+        raise ContractError("An exact run wrapper must preserve its mapped inputs")
+    if any(actual.get("inputs", {}).get(name) != {"input": mapping["inputs"][name]}
+           for name in expected_names):
         raise ContractError("An exact run wrapper changes its input bindings")
     if set(actual.get("inputs", {})) != expected_names:
         raise ContractError("An exact run wrapper changes its input bindings")
@@ -570,8 +627,136 @@ def _exact_run_method(owner, original, selected):
         raise ContractError("An exact run wrapper cannot add proof to an unformalized result")
 
 
+def _descendant_proof(program, component):
+    visited = set()
+
+    def callees(current):
+        for step in _walk(current.definition.get("process", [])):
+            if step.get("op") != "call":
+                continue
+            identity = program.bindings.get(key(current) + ":$method:" + step["id"])
+            if identity is None and step.get("component"):
+                identity = program.bindings[key(current) + ":" + step["component"]]
+            if identity is not None:
+                yield program.components[identity]
+
+    def required(current):
+        identity = key(current)
+        if identity in visited:
+            return False
+        visited.add(identity)
+        if (current.definition.get("required_checks")
+                or any(claim.get("required", True) for claim in current.definition.get("claims", []))):
+            return True
+        return any(required(child) for child in callees(current))
+
+    return any(required(child) for child in callees(component))
+
+
+def _preserve_descendants(program, original, offered_program, mapping):
+    if not _descendant_proof(program, original):
+        return []
+
+    def structure(pinned, component, names):
+        descendants, visited = [], {key(component)}
+
+        def relevant_process(owner):
+            definition = owner.definition
+            process = deepcopy(definition.get("process", []))
+            required = set(definition.get("required_checks", []))
+            bindings = [port["binding"] for port in owner.outputs.values()]
+            for claim in definition.get("claims", []):
+                if claim.get("required", True):
+                    required.update(claim.get("checks", []))
+                    bindings.extend(claim.get("arguments", {}).values())
+                    bindings.append(claim.get("result"))
+            for step in _walk(process):
+                if step.get("op") == "call":
+                    target = pinned.bindings.get(key(owner) + ":$method:" + step["id"])
+                    if target is None and step.get("component"):
+                        target = pinned.bindings[key(owner) + ":" + step["component"]]
+                    if target:
+                        child = pinned.components[target]
+                        if (child.definition.get("required_checks")
+                                or any(c.get("required", True) for c in child.definition.get("claims", []))
+                                or _descendant_proof(pinned, child)):
+                            required.add(step["id"])
+            required.update(name for binding in bindings for kind, name in references(binding) if kind == "step")
+
+            def prune(body):
+                result = []
+                for step in body:
+                    for label in ("body", "default"):
+                        if label in step:
+                            step[label] = prune(step[label])
+                    for label in ("cases", "branches"):
+                        if label in step:
+                            step[label] = {name: prune(branch) for name, branch in step[label].items()}
+                    nested = any(step.get(label) for label in ("body", "default")) or any(
+                        any(step.get(label, {}).values()) for label in ("cases", "branches"))
+                    if nested:
+                        required.add(step["id"])
+                    if step["id"] in required:
+                        result.append(step)
+                return result
+
+            while True:
+                before = set(required)
+                for step in _walk(process):
+                    if step["id"] in required:
+                        value = {name: item for name, item in step.items()
+                                 if name not in {"body", "default", "cases", "branches"}}
+                        required.update(name for kind, name in references(value) if kind == "step")
+                pruned = prune(deepcopy(process))
+                if required == before:
+                    return pruned
+
+        def capture(identity):
+            if identity in visited:
+                return
+            visited.add(identity)
+            child = pinned.components[identity]
+            definition = {name: deepcopy(value) for name, value in child.definition.items()
+                          if name in {"id", "inputs", "outputs", "claims", "required_checks", "conditions", "effect"}}
+            definition["process"] = relevant_process(child)
+            programs = {step["id"]: coverage.checker_identity(child, step)
+                        for step in _walk(definition["process"]) if step.get("op") == "run"}
+            normalize_calls(definition.get("process", []), child)
+            descendants.append({"definition": definition, "programs": programs})
+
+        def normalize_calls(process, owner):
+            for call in _walk(process):
+                if call.get("op") != "call":
+                    continue
+                target = pinned.bindings.get(key(owner) + ":$method:" + call["id"])
+                if target is None and call.get("component"):
+                    target = pinned.bindings[key(owner) + ":" + call["component"]]
+                if target is None:
+                    continue
+                if "slot" in call:
+                    call["selected_revision"] = target
+                call["mapping"] = call_mapping(pinned, owner, call)
+                call["component"] = pinned.components[target].id
+                capture(target)
+
+        process = relevant_process(component)
+        programs = {step["id"]: coverage.checker_identity(component, step)
+                    for step in _walk(process) if step.get("op") == "run"}
+        normalize_calls(process, component)
+        return {"process": translate_binding(process, names),
+                "outputs": {names["outputs"][name]: translate_binding(port["binding"], names)
+                            for name, port in component.outputs.items()},
+                "descendants": sorted(descendants, key=canonical), "programs": programs}
+
+    supplied = offered_program.root
+    identity = normalize_mapping(None, supplied.inputs, supplied.outputs)
+    if canonical(structure(program, original, mapping)) != canonical(structure(offered_program, supplied, identity)):
+        return [{"field": "checks", "message": "Replacement changes descendant proof responsibilities"}]
+    return []
+
+
 def method_issues(program: Program, owner: Component, step: dict, component: Component, *,
-                  mapping=None) -> list[dict]:
+                  mapping=None, candidate_program=None) -> list[dict]:
     """Check one explicitly selected slot candidate against its pinned obligations."""
     from . import reuse
 
@@ -585,7 +770,7 @@ def method_issues(program: Program, owner: Component, step: dict, component: Com
         if step.get("op") != "call" or not isinstance(step.get("slot", {}).get("contract"), dict):
             raise ContractError("Method selection requires an explicit typed slot")
         contract = step["slot"]["contract"]
-        _same_names(mapping, component.inputs, component.outputs)
+        mapping = _mapping(step, component, mapping)
 
         def resolve(alias):
             target = program.bindings.get(key(owner) + ":" + alias)
@@ -595,20 +780,33 @@ def method_issues(program: Program, owner: Component, step: dict, component: Com
                         key(owner) + ":$method:" + record["id"]]]
                     for record in _walk(owner.definition.get("process", []))
                     if key(owner) + ":$method:" + record["id"] in program.bindings}
-        _validate(owner.definition, resolve=resolve, methods={**selected, step["id"]: component})
+        maps = {record["id"]: program.mappings[mapping_edge(owner, record)]
+                for record in _walk(owner.definition.get("process", []))
+                if mapping_edge(owner, record) in program.mappings}
+        _validate(owner.definition, resolve=resolve, methods={**selected, step["id"]: component},
+                  mappings={**maps, step["id"]: mapping})
         for obligation in contract.get("obligations", []):
             if obligation not in owner.definition.get("claims", []):
                 raise ContractError("Method selection loses a parent slot obligation")
         source = contract.get("original")
         original = _original_method(program, owner, source)
         if original is not None:
-            return reuse.replacement(original, component, mapping)
+            previous = _mapping(source, original) if isinstance(source, dict) else normalize_mapping(
+                None, original.inputs, original.outputs)
+            if any(set(previous[direction]) != set(mapping[direction])
+                   for direction in ("inputs", "outputs")):
+                raise ContractError("Replacement changes the original mapped interface")
+            composed = {direction: {previous[direction][local]: offered
+                        for local, offered in mapping[direction].items()}
+                        for direction in ("inputs", "outputs")}
+            return reuse.replacement(original, component, composed, original_program=program,
+                                     offered_program=candidate_program)
         if isinstance(source, dict) and source.get("op") == "run":
             formal = {"inputs", "outputs", "claims"}.issubset(contract)
             if not formal:
-                _exact_run_method(owner, source, component)
+                _exact_run_method(owner, source, component, mapping)
             elif not contract["claims"]:
-                _exact_run_method(owner, source, component)
+                _exact_run_method(owner, source, component, mapping)
             else:
                 template = {"id": owner.id + "/method/" + step["id"],
                             "inputs": contract["inputs"], "outputs": contract["outputs"],
@@ -635,21 +833,24 @@ def select_method(program: Program, owner: Component, step: dict, component, *,
 
     The durable edge is key(owner)+':$method:'+step['id']. Repeating an identical
     choice is idempotent; changing an already pinned choice requires revision.
-    Port mappings preserve names.
+    Explicit named mappings preserve the slot's interface and proof obligations.
     """
     from . import components
 
     selected = component if isinstance(component, Component) else components.resolve(component, libraries)
     child = compile_component(selected, libraries)
     selected = child.root
-    _require(step.get("id", "method"), method_issues(program, owner, step, selected, mapping=mapping))
+    _require(step.get("id", "method"), method_issues(program, owner, step, selected, mapping=mapping,
+                                                   candidate_program=child))
+    mapping = _mapping(step, selected, mapping)
     edge = key(owner) + ":$method:" + step["id"]
     selected_key = key(selected)
     if edge in program.bindings:
-        if program.bindings[edge] != selected_key:
+        if program.bindings[edge] != selected_key or program.mappings.get(edge) != mapping:
             raise ContractError("This method position is already pinned to a different revision")
         return program
     found, bindings = dict(program.components), dict(program.bindings)
+    mappings = deepcopy(program.mappings)
     for identity, candidate in child.components.items():
         if identity in found and found[identity] != candidate:
             before, after = found[identity], candidate
@@ -662,13 +863,18 @@ def select_method(program: Program, owner: Component, step: dict, component, *,
             raise ContractError("Selected method conflicts with an existing pinned call")
         bindings[alias] = identity
     bindings[edge] = selected_key
+    for alias, names in child.mappings.items():
+        if alias in mappings and mappings[alias] != names:
+            raise ContractError("Selected method conflicts with an existing port mapping")
+        mappings[alias] = names
+    mappings[edge] = mapping
     unresolved = [record for record in program.unresolved
                   if not (record.get("component") == owner.id and record.get("step") == step["id"])]
     for record in child.unresolved:
         if record not in unresolved:
             unresolved.append(record)
-    fingerprint = digest({"components": sorted(found), "bindings": bindings, "compiler": 1})
-    result = Program(program.root, found, fingerprint, tuple(unresolved), bindings)
+    fingerprint = program_fingerprint(found, bindings, mappings)
+    result = Program(program.root, found, fingerprint, tuple(unresolved), bindings, mappings)
     typed_ir(result)
     return result
 
@@ -678,7 +884,7 @@ def compile_component(component: Component | dict, libraries: list | None = None
     """Pin only explicitly selected revisions. Recursive edges reuse the same node."""
     from . import components
 
-    found, bindings, unresolved = {}, {}, []
+    found, bindings, mappings, unresolved = {}, {}, {}, []
     available = dict(pinned or {})
 
     def visit(current):
@@ -719,7 +925,7 @@ def compile_component(component: Component | dict, libraries: list | None = None
             return found[bindings[edge]]
 
         for alias in _object(current.definition.get("dependencies", {}), "dependencies"):
-            if (_name(alias, "dependency") == "self" or alias.startswith(("#", "$method:"))):
+            if (_name(alias, "dependency") == "self" or alias.startswith(("#", "$method:", "$call:"))):
                 raise ContractError(f"Reserved dependency alias {alias}")
             bind(alias)
         for step in _walk(current.definition.get("process", [])):
@@ -731,6 +937,12 @@ def compile_component(component: Component | dict, libraries: list | None = None
             elif isinstance(original, dict) and {"id", "revision"}.issubset(original):
                 visit(resolve(original))
         _validate(current.definition, resolve=bind, unresolved=unresolved)
+        for step in _walk(current.definition.get("process", [])):
+            if step.get("op") == "call" and step.get("component") and "mapping" in step:
+                edge = mapping_edge(current, step)
+                if edge in mappings:
+                    raise ContractError("Mapped call ids must be unique within a component")
+                mappings[edge] = _mapping(step, bind(step["component"]))
         declared_effect = current.definition.get("effect")
         if (declared_effect is not None
                 and coverage.effect(current) > coverage.EFFECT_LEVELS[declared_effect]):
@@ -751,14 +963,17 @@ def compile_component(component: Component | dict, libraries: list | None = None
             component = components.freeze(deepcopy(component), directory or ".")
         component = components.pin_files(component, available)
         visit(component)
-        fingerprint = digest({"components": sorted(found), "bindings": bindings, "compiler": 1})
-        program = Program(component, found, fingerprint, tuple(unresolved), bindings)
+        fingerprint = program_fingerprint(found, bindings, mappings)
+        program = Program(component, found, fingerprint, tuple(unresolved), bindings, mappings)
         for current in found.values():
             coverage_for(program, current)
             for step in _walk(current.definition.get("process", [])):
                 if step.get("slot") and step.get("component"):
                     selected = program.components[program.bindings[key(current) + ":" + step["component"]]]
-                    _require(step["id"], method_issues(program, current, step, selected))
+                    _require(step["id"], method_issues(program, current, step, selected,
+                                                     mapping=step.get("mapping"),
+                                                     candidate_program=Program(selected, found, fingerprint,
+                                                         tuple(unresolved), bindings, mappings)))
         typed_ir(program)
         return program
     except (KeyError, TypeError, AttributeError) as error:

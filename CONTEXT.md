@@ -9,6 +9,8 @@
 | Contract | A port's concept, JSON Schema and semantic requirements, including relevant units, protocol or object identity. |
 | Binding | An explicit reference from an input, earlier step, literal or selected structure to its consumer. |
 | Program | The typed result of compiling a selected root component and resolving its declared calls and method positions. |
+| Slot mapping | Complete input and output bijections from a method slot's port names to the offered method's port names, with compatible contracts. |
+| Preview | Read-only evaluation of binding and control semantics that separates missing inputs or choices, deferred computation and errors. |
 | Run | One execution of a Program using particular inputs, sources, environment and simulation mode. |
 | Event | A recorded activity, answer, completed action or reuse relationship within a run. |
 | Artifact | Immutable bytes addressed by a `sha256:` digest. |
@@ -25,11 +27,14 @@
 | Material state | A physical object's identity, state, reservation or consumption record. |
 | Library | A `noema.library/1` manifest and its content-pinned component packages. |
 | Lead | Discoverable workspace metadata pointing to a source project's recorded run. Inspect and select it explicitly before use. |
+| Impact query | Read-only exact-identity search over explicitly connected project records, returning source locations without judging them. |
+| Withdrawal | Append-only workspace state marking one exact identity unavailable until an explicit restoration. |
 | Recheck | Reassessment of recorded evidence and explicitly cited support without executing scientific code, preserving original findings. |
-| Extraction | Producing a reusable component definition while retaining explicit bindings and verification responsibilities. |
+| Extraction | Producing a reusable definition from a completed selected invocation, retaining nested choices, input sources and verification responsibilities. |
 | Delivery | Exporting declared files and dependency licenses for a selected component. |
+| Delivery record | Immutable project record of the selected component revision, delivery group, destination and file digests written by Noema. |
 | Bundle | A `noema.bundle/1` directory containing selected components, their pinned dependency closure and optional run records. |
 
-Discovery supplies candidates. The author or an external AI selects the root and methods. Numerical optimization and method comparison are explicit component processes.
+Discovery supplies deterministic pages of compact candidates, including optional multilingual aliases. Full selected definitions are available through component inspection. The author or an external AI selects the root and methods. Numerical optimization and method comparison are explicit component processes.
 
 [Architecture](docs/architecture/README.md) · [Process definitions](docs/architecture/processes.md) · [Evidence](docs/architecture/evidence-and-assessment.md)

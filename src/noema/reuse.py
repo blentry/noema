@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import Any, Iterable
+from typing import Iterable
 
-from .model import Component, ContractError, canonical, digest
+from .model import (Component, ContractError, canonical, digest, normalize_mapping,
+                    translate_binding, translate_contract)
 
 
 def _steps(process: list) -> Iterable[dict]:
@@ -19,7 +20,7 @@ def _steps(process: list) -> Iterable[dict]:
 
 
 def extract(definition: dict | Component, *, open_inputs: Iterable[str] = (),
-            open_methods: Iterable[str | int] = (), title: str | None = None) -> dict:
+            open_methods: Iterable[str] = (), title: str | None = None) -> dict:
     """Copy a process and open only the named inputs and explicitly selected methods.
 
     Input defaults are retained unless named in open_inputs. A method position keeps
@@ -42,17 +43,13 @@ def extract(definition: dict | Component, *, open_inputs: Iterable[str] = (),
     methods = list(open_methods)
     selected = []
     for choice in methods:
-        if type(choice) is int:
-            if choice < 0 or choice >= len(steps):
-                raise ContractError(f"Unknown method position {choice}")
-            step = steps[choice]
-        elif isinstance(choice, str):
+        if isinstance(choice, str) and choice:
             matches = [item for item in steps if item.get("id") == choice]
             if len(matches) != 1:
                 raise ContractError(f"Expected one method named {choice}")
             step = matches[0]
         else:
-            raise ContractError("Open methods must be step names or zero-based indices")
+            raise ContractError("Open methods must be unique declared step names")
         if step in selected:
             raise ContractError(f"Repeated open method {choice}")
         if step.get("op") not in {"call", "run"}:
@@ -115,53 +112,33 @@ def _effect(definition: dict) -> str:
     return max(effects, key=lambda value: rank.get(value, 3), default="pure")
 
 
-def _rename(value: Any, ports: dict, *, argument: bool = False) -> Any:
-    if isinstance(value, list):
-        return [_rename(item, ports, argument=argument) for item in value]
-    if isinstance(value, dict):
-        if "literal" in value:
-            return deepcopy(value)
-        return {key: ports.get(item, item) if key in {"input", "output", "port"}
-                and isinstance(item, str) else _rename(item, ports, argument=key == "arguments")
-                for key, item in value.items()}
-    return ports.get(value, value) if argument and isinstance(value, str) else value
+def _claim(claim: dict, mapping: dict) -> dict:
+    return translate_binding({key: value for key, value in claim.items()
+                              if key not in {"id", "checks"}}, mapping)
 
 
-def _claim(claim: dict, ports: dict) -> dict:
-    return _rename({key: value for key, value in claim.items()
-                    if key not in {"id", "checks"}}, ports)
-
-
-def replacement(original: Component, offered: Component, mapping: dict | None = None) -> list[dict]:
+def replacement(original: Component, offered: Component, mapping: dict | None = None, *,
+                original_program=None, offered_program=None) -> list[dict]:
     """Check exact named contracts and proof responsibilities for an explicit replacement.
 
-    mapping is {inputs: {old: new}, outputs: {old: new}}. A flat mapping is also
-    accepted when both directions use the same correspondence. No schema
+    mapping is {inputs: {old: new}, outputs: {old: new}}. No schema
     implication, unit conversion or provider search is performed.
     """
-    mapping = mapping or {}
-    if not isinstance(mapping, dict):
-        return [{"field": "mapping", "message": "A port mapping must be an object"}]
+    try:
+        mapping = normalize_mapping(mapping, original.inputs, original.outputs,
+                                    offered_inputs=offered.inputs, offered_outputs=offered.outputs)
+    except ContractError as error:
+        return [{"field": "mapping", **issue} for issue in error.issues]
     issues = []
-    renames = {}
     for direction in ("inputs", "outputs"):
         before, after = getattr(original, direction), getattr(offered, direction)
-        names = mapping.get(direction, {}) if any(k in mapping for k in ("inputs", "outputs")) \
-            else mapping
-        if not isinstance(names, dict) or set(names) - set(before):
-            issues.append({"field": direction, "message": "Mapping names undeclared original ports"})
-            continue
-        pairs = {name: names.get(name, name) for name in before}
-        if (any(not isinstance(name, str) for name in pairs.values())
-                or len(set(pairs.values())) != len(pairs) or set(pairs.values()) != set(after)):
-            issues.append({"field": direction, "message": "Port mapping must be a complete bijection"})
-            continue
+        pairs = mapping[direction]
         for name, target in pairs.items():
-            if name in renames and renames[name] != target:
-                issues.append({"field": direction, "port": name,
-                               "message": "Input and output mappings disagree for a shared name"})
-            renames[name] = target
-            expected = _rename(_port(before[name]), pairs)
+            try:
+                expected = translate_contract(_port(before[name]), mapping)
+            except ContractError as error:
+                issues.extend(error.issues)
+                continue
             supplied = _port(after[target])
             if canonical(expected) != canonical(supplied):
                 issues.append({"field": direction, "port": name, "offered_port": target,
@@ -172,8 +149,9 @@ def replacement(original: Component, offered: Component, mapping: dict | None = 
                        "required": _effect(original.definition), "supplied": _effect(offered.definition)})
     before_claims = original.definition.get("claims", [])
     after_claims = offered.definition.get("claims", [])
-    expected_claims = sorted((_claim(claim, renames) for claim in before_claims), key=canonical)
-    supplied_claims = sorted((_claim(claim, {}) for claim in after_claims), key=canonical)
+    identity = {"inputs": {}, "outputs": {}}
+    expected_claims = sorted((_claim(claim, mapping) for claim in before_claims), key=canonical)
+    supplied_claims = sorted((_claim(claim, identity) for claim in after_claims), key=canonical)
     if canonical(expected_claims) != canonical(supplied_claims):
         issues.append({"field": "claims", "message": "Replacement changes a proof obligation",
                        "required": expected_claims, "supplied": supplied_claims})
@@ -181,7 +159,7 @@ def replacement(original: Component, offered: Component, mapping: dict | None = 
     original_steps = {step.get("id"): step for step in _steps(original.definition.get("process", []))}
     for claim in before_claims:
         matching = [item for item in after_claims
-                    if canonical(_claim(claim, renames)) == canonical(_claim(item, {}))]
+                    if canonical(_claim(claim, mapping)) == canonical(_claim(item, identity))]
         if claim.get("checks") and not any(item.get("checks") for item in matching):
             issues.append({"field": "claims", "claim": claim.get("id"),
                            "message": "Replacement removes required checks"})
@@ -194,13 +172,32 @@ def replacement(original: Component, offered: Component, mapping: dict | None = 
         for check in claim.get("checks", []):
             expected = original_steps.get(check)
             actual = offered_steps.get(check)
-            if expected is None or canonical(_rename(expected, renames)) != canonical(actual):
+            if expected is None or canonical(translate_binding(expected, mapping)) != canonical(actual):
                 issues.append({"field": "checks", "check": check,
                                "message": "An unformalized check must retain its program and binding"})
                 continue
             if original.assets != offered.assets:
                 issues.append({"field": "checks", "check": check,
                                "message": "An unformalized check must retain its fixed materials"})
+    for check in original.definition.get("required_checks", []):
+        expected, actual = original_steps.get(check), offered_steps.get(check)
+        if (check not in offered.definition.get("required_checks", []) or expected is None
+                or canonical(translate_binding(expected, mapping)) != canonical(actual)
+                or original.assets != offered.assets):
+            issues.append({"field": "checks", "check": check,
+                           "message": "Replacement changes a mandatory check responsibility"})
+    if any(step.get("op") == "call" for step in _steps(original.definition.get("process", []))):
+        from . import compiler
+
+        try:
+            original_program = original_program or compiler.compile_component(original)
+            if compiler._descendant_proof(original_program, original):
+                offered_program = offered_program or compiler.compile_component(
+                    offered, pinned=original_program.components)
+                issues.extend(compiler._preserve_descendants(original_program, original, offered_program, mapping))
+        except (ContractError, KeyError) as error:
+            issues.append({"field": "checks", "message": "Missing pinned descendant proof responsibilities",
+                           "detail": str(error)})
     return issues
 
 

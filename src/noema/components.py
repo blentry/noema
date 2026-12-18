@@ -6,8 +6,10 @@ from copy import deepcopy
 import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import tempfile
 from typing import Any, Iterable
+import unicodedata
 
 from .model import Component, ContractError, FORMAT, LIBRARY_FORMAT, Program, canonical, digest, material_items
 
@@ -63,6 +65,16 @@ def _document(path: Path | str) -> Path:
     return path / "component.json" if path.is_dir() else path
 
 
+def _aliases(metadata: dict) -> list[str]:
+    if not isinstance(metadata, dict):
+        raise _error("Component metadata must be an object")
+    aliases = metadata.get("aliases", [])
+    if not isinstance(aliases, list) or any(
+            not isinstance(alias, str) or not alias.strip() for alias in aliases):
+        raise _error("Metadata aliases must be an array of nonempty strings")
+    return aliases
+
+
 def _definition(value: dict) -> dict:
     if not isinstance(value, dict):
         raise _error("A component definition must be an object")
@@ -80,6 +92,7 @@ def _definition(value: dict) -> dict:
     for key in ("process", "claims", "cases"):
         if key in result and not isinstance(result[key], list):
             raise _error(f"Component {key} must be an array")
+    _aliases(result.get("metadata", {}))
     for direction in ("inputs", "outputs"):
         for name, contract in result.get(direction, {}).items():
             if not isinstance(name, str) or not name or not isinstance(contract, dict):
@@ -410,27 +423,141 @@ def _metadata(component: Component, path: str, package_digest: str) -> dict:
     result = {key: deepcopy(definition[key]) for key in
               ("version", "title", "scope", "promise", "sources", "inputs", "outputs", "claims")
               if key in definition}
+    if "aliases" in definition.get("metadata", {}):
+        result["metadata"] = {"aliases": deepcopy(definition["metadata"]["aliases"])}
     return {**result, "id": component.id, "revision": component.revision, "path": path,
             "assets": component.assets, "package_digest": package_digest}
 
 
+def _tokens(value: str) -> tuple[str, ...]:
+    return tuple(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", value).casefold()))
+
+
+def _search_descriptors(metadata: dict) -> dict[str, list[tuple[str, ...]]]:
+    def descriptors(value):
+        if isinstance(value, str):
+            yield value
+        elif isinstance(value, dict):
+            for text in value.values():
+                if isinstance(text, str):
+                    yield text
+
+    fields = {key: list(descriptors(metadata.get(key)))
+              for key in ("id", "title", "scope", "promise")}
+    fields["aliases"] = [*_aliases(metadata.get("metadata", {})),
+                         *_aliases({"aliases": metadata.get("aliases", [])})]
+    fields["concept"] = list(metadata.get("concepts", []))
+    fields["relation"] = list(metadata.get("relations", []))
+    for direction in ("inputs", "outputs"):
+        fields["concept"].extend(port["concept"]
+                                 for port in metadata.get(direction, {}).values()
+                                 if isinstance(port.get("concept"), str))
+    fields["relation"].extend(claim["relation"] for claim in metadata.get("claims", [])
+                              if isinstance(claim.get("relation"), str))
+    return {name: [tokens for text in texts if (tokens := _tokens(text))]
+            for name, texts in fields.items()}
+
+
+def _search_fields(metadata: dict) -> list[tuple[str, ...]]:
+    return [field for fields in _search_descriptors(metadata).values() for field in fields]
+
+
+def _search_query(query: str | None) -> tuple[str, ...] | None:
+    if query is None:
+        return None
+    if not isinstance(query, str) or not (tokens := _tokens(query)):
+        raise _error("A discovery query requires nonempty text tokens")
+    return tokens
+
+
+def _search_rank(fields: list[tuple[str, ...]], query: tuple[str, ...] | None) -> int | None:
+    if query is None:
+        return 0
+    if not set(query).issubset(token for field in fields for token in field):
+        return None
+    for field in fields:
+        if any(field[start:start + len(query)] == query
+               for start in range(len(field) - len(query) + 1)):
+            return 0
+    return 1
+
+
+def _match(metadata: dict, query: tuple[str, ...] | None, *, concept: str | None = None,
+           relation: str | None = None) -> dict:
+    descriptors = _search_descriptors(metadata)
+    tokens = set(query or ())
+    matched = {name for name, fields in descriptors.items()
+               if any(tokens.intersection(field) for field in fields)}
+    filters = {name: value for name, value in (("concept", concept), ("relation", relation))
+               if value is not None}
+    matched.update(filters)
+    return {"query": " ".join(query) if query is not None else None,
+            "fields": [name for name in
+                       ("id", "title", "aliases", "scope", "promise", "concept", "relation")
+                       if name in matched],
+            "rank": _search_rank([field for fields in descriptors.values() for field in fields],
+                                 query), **filters}
+
+
+def _page_bounds(offset: int, limit: int) -> None:
+    if type(offset) is not int or offset < 0:
+        raise _error("A discovery offset must be a nonnegative integer")
+    if type(limit) is not int or not 1 <= limit <= 100:
+        raise _error("A discovery limit must be an integer from 1 through 100")
+
+
+def _page(items: list[dict], offset: int, limit: int, total: int) -> dict:
+    return {"items": items, "offset": offset, "limit": limit, "total": total,
+            "next_offset": offset + len(items) if offset + len(items) < total else None}
+
+
+def _summary(entry: dict) -> dict:
+    result = {key: deepcopy(entry[key]) for key in
+              ("id", "revision", "version", "title", "scope", "promise") if key in entry}
+    result["aliases"] = deepcopy(_aliases(entry.get("metadata", {})))
+    for direction in ("inputs", "outputs"):
+        result[direction] = {name: {"concept": port["concept"]}
+                             for name, port in sorted(entry.get(direction, {}).items())}
+    result["claims"] = [{key: deepcopy(claim[key]) for key in
+                         ("id", "title", "relation", "scope", "required", "expected", "checks")
+                         if key in claim} for claim in entry.get("claims", [])]
+    return result
+
+
 def discover(libraries: list, query: str | None = None, concept: str | None = None,
-             relation: str | None = None) -> list[dict]:
+             relation: str | None = None, *, offset: int = 0, limit: int = 20) -> dict:
     """Filter manifest metadata without loading implementation files."""
+    _page_bounds(offset, limit)
+    normalized = _search_query(query)
+    for field, value in (("concept", concept), ("relation", relation)):
+        if value is not None and (not isinstance(value, str) or not value.strip()):
+            raise _error(f"A discovery {field} requires a nonempty name")
     result = {}
     for library in _libraries(libraries):
         _, manifest = _library(library)
         for entry in manifest["entries"]:
-            if query and query.casefold() not in canonical(entry).decode().casefold():
-                continue
             ports = [*entry.get("inputs", {}).values(), *entry.get("outputs", {}).values()]
-            if concept and not any(port.get("concept") == concept for port in ports):
+            if concept is not None and not any(port.get("concept") == concept for port in ports):
                 continue
-            if relation and not any(claim.get("relation") == relation
-                                    for claim in entry.get("claims", [])):
+            if relation is not None and not any(claim.get("relation") == relation
+                                                for claim in entry.get("claims", [])):
                 continue
-            result[entry["id"], entry["revision"]] = deepcopy(entry)
-    return [result[key] for key in sorted(result)]
+            rank = _search_rank(_search_fields(entry), normalized)
+            if rank is None:
+                continue
+            result[entry["id"], entry["revision"]] = rank, {
+                **_summary(entry), "match": _match(entry, normalized, concept=concept,
+                                                  relation=relation)}
+    ordered = sorted(result, key=lambda key: (result[key][0], *key))
+    return _page([result[key][1] for key in ordered[offset:offset + limit]],
+                 offset, limit, len(ordered))
+
+
+def describe(reference: str | dict, libraries: list = ()) -> dict:
+    """Verify the selected package and return its complete pinned declaration."""
+    component = resolve(reference, libraries)
+    return {**deepcopy(component.definition), "revision": component.revision,
+            "assets": deepcopy(component.assets)}
 
 
 def _siblings(component: Component) -> dict[str, Component]:

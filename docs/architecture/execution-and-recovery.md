@@ -13,15 +13,17 @@
 | `completed` | The process returned its declared outputs. Read claim judgments and acceptance separately. |
 | `failed` | An execution or contract error prevented completion. Recorded diagnostics remain available. |
 
-`mode="preview"` validates the selected process and exposes unresolved positions. `mode="run"` executes it. Preview does not carry out the component's commands or external actions.
+`mode="preview"` shares runtime binding and control semantics. It consumes only inputs needed on the selected branch, validates supplied values and reports missing inputs or choices separately from deferred computed results and errors. A computed branch selector remains deferred until its computation is available.
+
+Preview executes no scientific code and changes no answers, result cache or material state. `mode="run"` executes the selected process. JSON `null` is a supplied value, and explicit invalid values are errors.
 
 ## Checkpoints and Requests
 
 The SQLite ledger stores runs, ordered events, nested frames, questions, findings and artifact references. Frames record the next step and previously obtained results for each invocation, branch and iteration. A resume continues from those checkpoints.
 
-A request key identifies one exact request payload. Repeating that key with the same payload retrieves its recorded receipt. Reusing the key for a different payload is rejected. Use a new request for an answer, revision or changed execution limit.
+A request key identifies one exact request payload. Repeating that key with the same payload retrieves its recorded receipt. Reusing the key for a different payload is rejected. Use a new request for an answer, revision or changed execution limit. The display option `detail` is excluded from request identity, so switching between compact and full results keeps the same execution.
 
-A run pins its Program snapshot. Resuming a declared typed method slot validates the selection, records `method_selected` and pins the extended snapshot before the call. Changing an already selected method or extending the process beyond that slot uses `revise`. Keep the original run as the record of what actually happened.
+A run pins its Program snapshot, including canonical input and output mappings. Resuming a declared typed method slot validates the selection, records `method_selected` and pins the extended snapshot before the call. Child frames and events retain offered port names, actual input digests and source identities. Changing an already selected method or extending the process beyond that slot uses `revise`. Keep the original run as the record of what actually happened.
 
 ## Cache Identity
 
@@ -29,7 +31,11 @@ Only pure computations are eligible for automatic result reuse. Their identity i
 
 The new run records a reuse event pointing to the original event and run. Reuse preserves conditions and source identities. Equal values from different experiments do not establish equal provenance.
 
+Selecting a child output follows that port's actual producer. A fresh invocation of the same child need not invalidate unchanged derived work. A repeated item retains its source and index; each returned row keeps the origin of its result. Reassessment reconstructs these projections from the recorded inputs, calls and loop bodies.
+
 Environmental reads and external actions run fresh. Cache availability does not establish a scientific claim. Required checks, premises and scope still determine each judgment.
+
+Active workspace withdrawals prevent new execution from using the withdrawn identity. A revision can proceed after replacing the affected input and source declarations. If a completed run's cached action depends on withdrawn material or provenance, that cache entry is unavailable. Reassessment marks affected support unknown without changing the original finding.
 
 ## Questions and External Outcomes
 

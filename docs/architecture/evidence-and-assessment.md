@@ -61,7 +61,38 @@ Caller-supplied `sources` preserve a provenance declaration and its conditions. 
 
 `operate(operation="recheck")` takes a `run`, optional `additional` citations and optional `withdrawn` identities. An additional citation is `{run, support}`, where `support` is the `evidence.support_identity` of a recorded finding in the cited run. The evaluator rebuilds that support from its recorded events and materials, checks proposition identity and requires matching simulation mode. Imported reference or evidence materials become active only through an applicable, explicit assessment.
 
+Active workspace withdrawals are added to every `recheck` and `inspect(current=true)` assessment. `operate(operation="impact")` can locate exact identity references in runs and delivery receipts from explicitly connected project records before a withdrawal is made, including pinned dependency revisions in new receipts. It returns candidate record and JSON Pointer locations and does not infer that evidence has failed. A delivery receipt records what Noema wrote and does not establish current file presence or external installation. `withdraw` and `restore` append a workspace audit history. Restoring an identity permits new use. It does not rewrite the original run, its finding or an existing delivery receipt.
+
 The result contains `then`, `now`, `changes`, `integrity` and `reexecuted=false`. It preserves the original findings and appends a `judgment_rechecked` event. No component or checker is executed. Missing, changed or withdrawn support remains visible in the current result. `inspect(current=true)` uses the same reassessment and includes it under `current`.
+
+### Read Work Within a Reassessment
+
+One reassessment shares successfully verified content-object identities, decoded program snapshots and file-content digests across the evidence it actually reaches. Every use still checks withdrawal identities, expected digests, provenance, bindings, conditions and verification responsibility. Snapshot validation compares each use's expected fingerprint and component revisions. File verification compares each use's expected digest, including when different runs name the same path with different expected contents.
+
+Ordinary object bytes are discarded after integrity verification. Decoded snapshots are retained separately and copied before applying recorded method selections. If a snapshot was first encountered as an ordinary artifact, decoding it requires an additional read. Failed object reads are retried for later dependent claims so their individual limits remain visible. The cache retains no large ordinary artifact payloads and stores no persistent verification results. A later reassessment rereads actual files and objects, including after withdrawal, restoration or file replacement. Filesystem reads within a reassessment do not form an atomic filesystem snapshot.
+
+The test-side measurement harness observes SQLite SELECT statements and returned records, file reads and bytes, object reads, and SHA-256 input bytes. It does not add a production telemetry API. Run the reproducible comparison from the repository root.
+
+```bash
+uv run --locked python -m tests.release.measure_recheck
+```
+
+The comparison disables only these read caches while retaining the current validation rules. It checks the entire returned result for equality, including `then`, `now`, `changes`, `integrity` and `verified_steps`. Each measurement rolls back its audit append so the next comparison reads the same records.
+
+In a local synthetic process with three nested invocations, two checks per invocation and a shared three-byte material, the measured work was as follows. Byte totals depend on the pinned Python executable and generated program records.
+
+| Measured Work | Caches Disabled | Caches Enabled |
+| --- | --- | --- |
+| Object reads | 55 | 3 |
+| Fixed file reads | 12 | 2 |
+| Fixed file bytes | 48,084,684 | 8,014,114 |
+| SHA-256 input bytes | 48,187,072 | 8,116,031 |
+| SQLite SELECT statements | 14 | 14 |
+| Returned records | 45 | 45 |
+
+With an explicit cross-run citation, object reads changed from 110 to 3 and fixed file reads from 24 to 2. Seven compared scenarios retained identical complete results, covering shared material, cross-run and repeated citations, withdrawn material and events, corrupt material and a changed checker. Separate regressions verify shared outputs, snapshot-as-material ordering, per-use expected digests, missing and restored objects, and changed package, runtime and tool files. Adding 40 unrelated runs with events, frames and findings left the measured target result, database reads, file reads and checksum work unchanged. Repeating one citation eight times left I/O unchanged, with additional in-memory support deduplication work.
+
+These measurements establish reduced reading work for the tested shapes. They do not establish a general latency improvement, a database-query optimization or a large-history benchmark. No domain program or scientific qualification case was changed for this optimization.
 
 ## Qualification
 

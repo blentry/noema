@@ -12,6 +12,7 @@ This process computes a peak in millimeters, then checks the peak against a supp
   "id": "urn:example:peak-check",
   "version": "1.0.0",
   "title": "Peak displacement check",
+  "metadata": {"aliases": ["peak-displacement", "Spitzenverschiebung"]},
   "scope": "Peak of the supplied displacement samples in mm",
   "inputs": {
     "samples": {
@@ -128,6 +129,8 @@ The empty JSON Pointer selects the whole value. Use `~0` for a literal `~` and `
 
 Step IDs are unique within their sequence. Inputs and outputs are named objects. Every output names its source through a binding.
 
+Inputs are consumed lazily along the selected control path. A branch that is not selected needs no input values. Explicitly invalid values produce errors. JSON `null` is a supplied value, accepted only when its contract allows it. Preview follows the same binding and control rules while leaving computed results deferred.
+
 A `run` step can declare an `output_contract`. Use its `fields` to describe values selected by JSON Pointer. The compiler can then check those explicit field contracts when connecting a result to another component. Runtime values are checked against the receiving port contract as well.
 
 ## Questions and Choices
@@ -150,6 +153,7 @@ A method position uses a `call` with a typed `slot` contract. `advance` can paus
 ```python
 selected = api.advance(
     root, request="select-method", action="resume", run=waiting["run"],
+    detail=True,
     answers=[{
         "question": method_question["id"],
         "value": {"component": method_ref},
@@ -160,7 +164,18 @@ selected = api.advance(
 )
 ```
 
-Here `api` and `root` are from the [interface example](local-interfaces.md), `waiting` is the paused result, `method_question` is its returned method question and `method_ref` is the chosen `{id, revision}` reference. An optional `mapping` inside `value` can state same-name input and output mappings. Current method selection preserves port names. Use an explicit adapter component for renamed ports.
+Here `api` and `root` are from the [interface example](local-interfaces.md), `waiting` is the paused result, `method_question` is its returned method question and `method_ref` is the chosen `{id, revision}` reference. Request `detail=True` when consuming the full result programmatically.
+
+An optional `mapping` inside `value` uses the canonical shape below. Keys are slot port names, and values are offered port names for both inputs and outputs.
+
+```json
+{
+  "inputs": {"samples": "readings"},
+  "outputs": {"peak": "maximum"}
+}
+```
+
+Unlisted ports receive identity mappings. The completed input and output mappings must each be total bijections. Unknown names, duplicate targets, omitted unmatched ports and incompatible contracts are rejected. The mapping renames ports only. Unit or protocol transformations require declared computation. Actual child events and digests use offered names, while the parent exposes slot names.
 
 Pure preflight rejects an incompatible selection before recording the answer. The original question remains pending. A valid selection records `method_selected`, extends and pins the Program snapshot, then invokes the method. This fills the declared slot without changing the root definition. A different choice for an already pinned position, or a new process outside the slot's contract, requires `revise`.
 

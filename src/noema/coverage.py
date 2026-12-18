@@ -409,6 +409,13 @@ def bound_sources(expression, values: dict):
     return {key: bound_sources(binding, values) for key, binding in expression.items()}
 
 
+def iteration_source(step, index, namespace):
+    """Project a repetition onto the input occurrence that supplied this element."""
+    if "items" not in step:
+        return {"literal": digest(index)}
+    return _source_projection(bound_sources(step["items"], namespace), "/" + str(index))
+
+
 def _value(binding, values):
     return select(binding, values.get("inputs", {}), values.get("steps", {}),
                   item=values.get("item"), environments=values.get("environments", {}),

@@ -477,7 +477,10 @@ class LedgerTests(unittest.TestCase):
             },
             str(self.project),
         )
-        program = Program(component, {}, "budget-program")
+        from noema.compiler import key, program_fingerprint
+
+        pinned = {key(component): component}
+        program = Program(component, pinned, program_fingerprint(pinned, {}, {}))
         run = self.ledger.start(program, {"x": 8})
         first = Execution(self.ledger, program, run).drive({"x": 8})
         self.assertEqual(first["status"], "completed", first)
@@ -789,6 +792,7 @@ class RecheckTests(unittest.TestCase):
 
         result = api.advance(
             str(self.root),
+            detail=True,
             request=request,
             definition=definition or self.definition(),
             inputs=inputs or {"a": 3, "b": 4},
@@ -982,6 +986,7 @@ class RecheckTests(unittest.TestCase):
 
         result = api.advance(
             str(self.root),
+            detail=True,
             request="paused",
             definition=self.definition(),
             inputs={"a": 3, "b": 4},
@@ -1065,6 +1070,56 @@ class RecheckTests(unittest.TestCase):
             current = evidence.recheck(self.ledger, run)
         self.assertEqual([row["verdict"] for row in current["now"]], ["unknown", "pass", "unknown"])
 
+    def test_one_recheck_reads_a_reused_artifact_object_once(self):
+        (self.root / "left.py").write_text(
+            "def run(inputs, parameters):\n    return len(inputs['x']) == 3\n"
+        )
+        (self.root / "right-bytes.py").write_text(
+            "def run(inputs, parameters):\n    return len(inputs['x']) > 0\n"
+        )
+        ref = self.ledger.put(b"raw")
+        definition = self.definition()
+        definition["inputs"]["a"]["schema"] = {
+            "type": "object", "required": ["artifact"],
+            "properties": {"artifact": {"type": "string", "pattern": "^sha256:"}},
+        }
+        definition["process"][1]["driver"]["source"] = "right-bytes.py"
+        definition["process"][1]["inputs"] = {"x": {"input": "a"}}
+        definition["claims"][1]["arguments"] = {"reading": {"input": "a"}}
+        run = self.start("shared-artifact", definition=definition,
+                         inputs={"a": {"artifact": ref}, "b": 4})
+
+        with patch.object(self.ledger, "get", wraps=self.ledger.get) as read_object:
+            current = evidence.recheck(self.ledger, run)
+
+        artifact_reads = [call for call in read_object.call_args_list if call.args == (ref,)]
+        self.assertEqual(len(artifact_reads), 1)
+        self.assertTrue(current["integrity"]["ok"], current["integrity"])
+        self.assertEqual([item["verdict"] for item in current["now"]], ["pass"] * 3)
+        self.assertFalse(current["reexecuted"])
+
+        withdrawn = evidence.recheck(self.ledger, run, withdrawn=[ref])
+        self.assertEqual([item["verdict"] for item in withdrawn["now"]],
+                         ["unknown", "unknown", "unknown"])
+        self.assertFalse(withdrawn["integrity"]["ok"])
+
+    def test_a_program_snapshot_can_also_be_a_material_before_its_origin_is_reached(self):
+        original = self.start("snapshot-origin")
+        snapshot = next(event["detail"]["record"] for event in self.ledger.events(original)
+                        if event["kind"] == "program_pinned")
+        definition = self.definition()
+        definition["process"][0]["driver"]["parameters"]["revision_note"] = "new check"
+        definition["claims"][0]["arguments"]["material"] = {"literal": {"artifact": snapshot}}
+        run = self.start("snapshot-as-material", definition=definition)
+        self.assertTrue(any(event["kind"] == "reused" for event in self.ledger.events(run)))
+
+        with patch("noema.drivers.execute", side_effect=AssertionError("Reexecuted")):
+            current = evidence.recheck(self.ledger, run)
+
+        self.assertTrue(current["integrity"]["ok"], current["integrity"])
+        self.assertEqual(current["changes"], [])
+        self.assertEqual([item["verdict"] for item in current["now"]], ["pass"] * 3)
+
     def test_business_artifact_fields_remain_values_during_native_recheck(self):
         business = {
             "artifact": "catalog label",
@@ -1109,7 +1164,7 @@ class RecheckTests(unittest.TestCase):
         self.assertIn("checksum", current["now"][0]["limits"][0]["reason"])
 
     def test_malformed_exact_artifact_markers_cannot_become_current_proof(self):
-        for index, ref in enumerate(("catalog label", "sha256:bad", None, 7)):
+        for index, ref in enumerate(("catalog label", "sha256:bad", None, 7, [], {})):
             with self.subTest(ref=ref):
                 definition = self.definition()
                 definition["claims"][0]["arguments"]["material"] = {"literal": {"artifact": ref}}
@@ -1224,7 +1279,7 @@ class RecheckTests(unittest.TestCase):
         from noema import api
 
         first = api.advance(
-            str(self.root), request="ask-a", definition=self.definition(), inputs={"b": 4}
+            str(self.root), request="ask-a", definition=self.definition(), inputs={"b": 4}, detail=True
         )
         self.assertEqual(first["status"], "waiting", first)
         answer = {
@@ -1234,7 +1289,7 @@ class RecheckTests(unittest.TestCase):
             "basis": "Read on the independent bench",
         }
         second = api.advance(
-            str(self.root), request="answer-a", action="resume", run=first["run"], answers=[answer]
+            str(self.root), request="answer-a", action="resume", run=first["run"], answers=[answer], detail=True
         )
         self.assertEqual(second["status"], "completed", second)
         current = evidence.recheck(self.ledger, first["run"])
@@ -1333,7 +1388,7 @@ class RecheckTests(unittest.TestCase):
             ],
         }
         result = api.advance(
-            str(self.root), request="named-ports", definition=definition, inputs=values
+            str(self.root), request="named-ports", definition=definition, inputs=values, detail=True
         )
         self.assertEqual(result["status"], "completed", result)
         current = evidence.recheck(self.ledger, result["run"])
@@ -1489,12 +1544,13 @@ class RecheckTests(unittest.TestCase):
                 {"id": "selected-result", "checks": ["verify"], "arguments": {"selected": returned}}
             ],
         }
-        current = api.advance(str(self.root), request=request, definition=owner, inputs={"a": 3})
+        current = api.advance(str(self.root), request=request, definition=owner, inputs={"a": 3}, detail=True)
         for index, path in enumerate(methods):
             self.assertEqual(current["status"], "waiting", current)
             question = self.ledger.questions(current["run"])[0]
             current = api.advance(
                 str(self.root),
+                detail=True,
                 request=f"{request}-answer-{index}",
                 action="resume",
                 run=current["run"],
@@ -1631,6 +1687,7 @@ class RecheckTests(unittest.TestCase):
                 {
                     "components": sorted(changed["components"]),
                     "bindings": changed["bindings"],
+                    "mappings": changed["mappings"],
                     "compiler": 1,
                 }
             )

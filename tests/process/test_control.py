@@ -36,7 +36,7 @@ class ControlTests(unittest.TestCase):
                     {"schema": {"type": "boolean"}} if function == "check" else deepcopy(NUMBER))}
 
     def start(self, definition, name="start", **kwargs):
-        return api.advance(str(self.root), request=name, definition=definition, **kwargs)
+        return api.advance(str(self.root), detail=True, request=name, definition=definition, **kwargs)
 
     def test_switch_keeps_external_answer_conditions_and_local_scope(self):
         process = [{"id": "quote", "op": "ask", "question": "Supply a quote",
@@ -48,7 +48,7 @@ class ControlTests(unittest.TestCase):
         first = self.start(definition)
         self.assertEqual(first["status"], "waiting", first)
         question = first["questions"][0]["id"]
-        final = api.advance(str(self.root), request="answer", action="resume", run=first["run"],
+        final = api.advance(str(self.root), detail=True, request="answer", action="resume", run=first["run"],
             answers=[{"question": question, "value": 4, "source": "urn:test:quote",
                       "basis": "A local quotation", "conditions": ["The quotation is valid today"]}])
         self.assertEqual(final["status"], "completed", final)
@@ -100,7 +100,7 @@ class ControlTests(unittest.TestCase):
         first = self.start(definition)
         self.assertEqual(first["status"], "waiting", first)
         self.assertEqual(len(first["work"]), 1)
-        final = api.advance(str(self.root), request="answer", action="resume", run=first["run"],
+        final = api.advance(str(self.root), detail=True, request="answer", action="resume", run=first["run"],
             answers=[{"question": first["questions"][0]["id"], "value": "chosen",
                       "source": "urn:test:person", "basis": "A choice", "conditions": []}])
         self.assertEqual(final["outputs"], {"both": {"waiting": "chosen", "ready": 7}}, final)
@@ -114,10 +114,39 @@ class ControlTests(unittest.TestCase):
             {"values": {"concept": "urn:test:Values", "schema": {"type": "array"}}})
         first = self.start(definition, inputs={"values": [3, 4, 5]}, limits={"steps": 1})
         self.assertEqual(first["status"], "limit", first)
-        resumed = api.advance(str(self.root), request="continue", action="resume", run=first["run"],
+        resumed = api.advance(str(self.root), detail=True, request="continue", action="resume", run=first["run"],
                               limits={"steps": 5})
         self.assertEqual(resumed["outputs"], {"values": [3, 4, 5]}, resumed)
         self.assertEqual(len(resumed["work"]), 2)
+
+    def test_repeated_items_keep_the_observation_and_index_in_their_source(self):
+        definition = self.component([
+            {"id": "loop", "op": "repeat", "items": {"input": "values"}, "max_iterations": 2,
+             "body": [self.run_step("copy", {"item": True, "pointer": "/n"})],
+             "result": {"step": "copy"}},
+            self.run_step("verified", {"step": "loop", "pointer": "/0"}, "check"),
+        ], {"rows": {"concept": "urn:test:Rows", "binding": {"step": "loop"}}},
+            {"values": {"concept": "urn:test:Samples", "schema": {"type": "array"}}})
+        definition["claims"] = [{"id": "first", "checks": ["verified"], "arguments": {"rows": {"step": "loop"}}}]
+        first = self.start(definition, inputs={"values": [{"n": 4}, {"n": 4}]},
+                           sources={"values": {"source": "urn:test:series:A"}})
+        self.assertEqual(len(first["work"]), 3, first)
+        same = api.advance(str(self.root), detail=True, request="same", action="revise", base=first["run"])
+        self.assertEqual([x["event"] for x in same["reused"]], [x["event"] for x in first["work"]])
+        other = api.advance(str(self.root), detail=True, request="other", action="revise", base=first["run"],
+                            sources={"values": {"source": "urn:test:series:B"}})
+        self.assertEqual(other["outputs"]["rows"], [4, 4])
+        self.assertEqual(len(other["work"]), 3)
+        self.assertFalse(other["reused"])
+        review = api.inspect(str(self.root), run=other["run"], current=True)["current"]
+        self.assertTrue(review["integrity"]["ok"], review)
+        ledger = Ledger(self.root)
+        frame = ledger.frames(other["run"])["root/loop/0"]
+        frame["sources"]["item"]["pointer"] = "/1"
+        ledger.save_frame(other["run"], "root/loop/0", frame)
+        review = api.inspect(str(self.root), run=other["run"], current=True)["current"]
+        self.assertFalse(review["integrity"]["ok"])
+        self.assertEqual(review["now"][0]["verdict"], "unknown")
 
     def test_bounded_self_recursion_executes_only_selected_branch(self):
         definition = self.component([
@@ -167,9 +196,9 @@ class ControlTests(unittest.TestCase):
         self.assertEqual(first["status"], "failed", first)
         another = self.start(definition, name="competing", inputs=inputs)
         self.assertEqual(another["status"], "failed", another)
-        waiting = api.advance(str(self.root), request="resume", action="resume", run=first["run"])
+        waiting = api.advance(str(self.root), detail=True, request="resume", action="resume", run=first["run"])
         self.assertEqual(waiting["status"], "waiting", waiting)
-        outcome = api.advance(str(self.root), request="observed", action="resume", run=first["run"],
+        outcome = api.advance(str(self.root), detail=True, request="observed", action="resume", run=first["run"],
             answers=[{"question": waiting["questions"][0]["id"], "value": 7,
                       "source": "urn:test:device-log", "basis": "Recovered measurement log",
                       "conditions": ["Recovered observation"]}])

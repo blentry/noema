@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from contextlib import nullcontext
 import base64
 import json
 import os
 from functools import wraps
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from . import components, evidence, interface, knowledge_index, reports, reuse, transfer
-from .compiler import compile_component, key, select_method, validate_value
+from . import (components, delivery_records, evidence, impact, interface, knowledge_index,
+               reports, reuse, transfer, withdrawals)
+from .compiler import compile_component, key, program_fingerprint, select_method, typed_ir, validate_value
 from .executor import Execution
 from .ledger import Ledger
 from .model import Component, ContractError, Program, canonical, digest, select
@@ -90,6 +93,30 @@ def _publish_result(ledger, config, result):
     _index_run(ledger, config, result)
 
 
+def _contains_identity(value, identities):
+    if isinstance(value, str):
+        return value if value in identities else None
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key in identities:
+                return key
+            found = _contains_identity(item, identities)
+            if found is not None:
+                return found
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            found = _contains_identity(item, identities)
+            if found is not None:
+                return found
+    return None
+
+
+def _withdrawal_error(identities, value):
+    identity = _contains_identity(value, identities)
+    if identity is not None:
+        raise ContractError(f"New work depends on withdrawn identity {identity}")
+
+
 def open_project(project_root: str, *, enabled: bool | None = None,
                  libraries: list[str] | None = None, workspace: str | None = None) -> dict:
     interface.validate("open_project", {"enabled": enabled, "libraries": libraries, "workspace": workspace})
@@ -116,15 +143,20 @@ def open_project(project_root: str, *, enabled: bool | None = None,
 
 
 def discover(project_root: str, *, query: str | None = None, concept: str | None = None,
-             relation: str | None = None, libraries: list[str] | None = None) -> dict:
+             relation: str | None = None, libraries: list[str] | None = None,
+             offset: int = 0, limit: int = 20) -> dict:
     interface.validate("discover", {"query": query, "concept": concept, "relation": relation,
-                                    "libraries": libraries})
+                                    "libraries": libraries, "offset": offset, "limit": limit})
     _, config = _project(project_root)
-    return {"components": components.discover(
+    found = components.discover(
         libraries if libraries is not None else config["libraries"],
-        query=query, concept=concept, relation=relation),
-        "leads": knowledge_index.search(config["workspace"], query=query, concept=concept,
-                                        relation=relation), "selection_required": True}
+        query=query, concept=concept, relation=relation, offset=offset, limit=limit)
+    leads = knowledge_index.search(config["workspace"], query=query, concept=concept,
+                                   relation=relation, offset=offset, limit=limit)
+    return {"components": found["items"], "leads": leads["items"],
+            "pages": {"components": {k: v for k, v in found.items() if k != "items"},
+                      "leads": {k: v for k, v in leads.items() if k != "items"}},
+            "selection_required": True}
 
 
 def _snapshot(ledger, program):
@@ -145,7 +177,8 @@ def _snapshot(ledger, program):
         records[identity] = {"id": component.id, "revision": component.revision,
             "definition": component.definition, "directory": str(directory), "assets": component.assets}
     return {"root": key(program.root), "components": records, "fingerprint": program.fingerprint,
-            "bindings": program.bindings, "unresolved": list(program.unresolved)}
+            "bindings": program.bindings, "mappings": program.mappings,
+            "unresolved": list(program.unresolved)}
 
 
 def _restore(value):
@@ -159,24 +192,26 @@ def _restore(value):
         pinned = components.freeze(component.definition, component.directory)
         if pinned.revision != component.revision or pinned.assets != component.assets:
             raise ContractError(f"Pinned component declaration changed: {component.id}")
+    if value["fingerprint"] != program_fingerprint(installed, value["bindings"], value["mappings"]):
+        raise ContractError("Pinned program fingerprint does not match its declared closure")
     return Program(installed[value["root"]], installed, value["fingerprint"],
-                   tuple(value.get("unresolved", [])), value["bindings"])
+                   tuple(value.get("unresolved", [])), value["bindings"], value["mappings"])
 
 
-def _inputs(ledger, value):
+def _inputs(ledger, value, *, persist=True):
     if (isinstance(value, dict) and "file" in value
             and set(value) <= {"file", "media_type", "encoding"}):
         path = Path(value["file"])
         path = path if path.is_absolute() else ledger.root.parent / path
         data = path.read_bytes()
-        ref = ledger.put(data, value.get("media_type", "application/octet-stream"))
+        ref = ledger.put(data, value.get("media_type", "application/octet-stream")) if persist else digest(data)
         if value.get("encoding") == "json":
             return json.loads(data)
         return {"artifact": ref}
     if isinstance(value, dict):
-        return {name: _inputs(ledger, item) for name, item in value.items()}
+        return {name: _inputs(ledger, item, persist=persist) for name, item in value.items()}
     if isinstance(value, list):
-        return [_inputs(ledger, item) for item in value]
+        return [_inputs(ledger, item, persist=persist) for item in value]
     return value
 
 
@@ -185,11 +220,13 @@ def _serialized(function):
     def call(project_root, **parameters):
         import fcntl
         interface.validate(function.__name__, parameters)
+        detail = parameters.pop("detail", False)
         ledger, _ = _project(project_root)
         with (ledger.root / "execution.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             try:
-                return function(project_root, **parameters)
+                result = function(project_root, **parameters)
+                return result if detail or result.get("status") == "preview" else reports.compact(result)
             finally:
                 fcntl.flock(lock, fcntl.LOCK_UN)
     return call
@@ -219,6 +256,32 @@ def _preflight_method(program, frames, question, value, libraries):
     return select_method(program, owner, candidates[0], reference, mapping=mapping, libraries=libraries)
 
 
+def _resume_answers(program, frames, questions, answers, libraries):
+    """Validate one immutable answer set before preview or durable continuation."""
+    proposed = {}
+    for answer in answers:
+        question = questions.get(answer["question"])
+        if question is None:
+            raise ContractError("The answer does not belong to this execution")
+        if bool("value" in answer) == bool("unable" in answer):
+            raise ContractError("An answer supplies either a value or a reason it is unavailable")
+        if not all(isinstance(answer.get(name), str) and answer[name].strip()
+                   for name in ("source", "basis")):
+            raise ContractError("An answer requires its actual source and basis")
+        supplied = {name: value for name, value in answer.items() if name != "question"}
+        fixed = proposed.get(answer["question"], question.get("answer"))
+        if fixed is not None and canonical(fixed) != canonical(supplied):
+            raise ContractError(f"Answer to {answer['question']} is immutable")
+        if "value" in answer:
+            validate_value(question["detail"]["contract"], answer["value"])
+            if question["detail"].get("kind") == "method":
+                program = _preflight_method(program, frames, question, answer["value"], libraries)
+        proposed[answer["question"]] = supplied
+    return {question["key"]: proposed.get(identity, question.get("answer"))
+            for identity, question in questions.items()
+            if identity in proposed or question.get("answer") is not None}
+
+
 def _drive(ledger, config, request, payload, active, paths):
     frames = ledger.frames(active["id"])
     program = _restore(frames["$program"])
@@ -240,7 +303,17 @@ def advance(project_root: str, *, request: str, action: str = "start", component
             definition: dict | None = None, inputs: dict | None = None, sources: dict | None = None,
             run: str | None = None, base: str | None = None, change: dict | None = None,
             answers: list[dict] | None = None, limits: dict | None = None, mode: str = "run",
-            libraries: list[str] | None = None, simulation: bool = False) -> dict:
+            libraries: list[str] | None = None, simulation: bool = False, detail: bool = False) -> dict:
+    scratch = TemporaryDirectory(prefix="noema-preview-") if mode == "preview" else nullcontext(None)
+    with scratch as directory:
+        return _advance(project_root, request=request, action=action, component=component,
+            definition=definition, inputs=inputs, sources=sources, run=run, base=base,
+            change=change, answers=answers, limits=limits, mode=mode, libraries=libraries,
+            simulation=simulation, preview_directory=directory)
+
+
+def _advance(project_root, *, request, action, component, definition, inputs, sources, run,
+             base, change, answers, limits, mode, libraries, simulation, preview_directory):
     if action not in {"start", "resume", "revise"} or mode not in {"run", "preview"}:
         raise ContractError("Choose start, resume or revise and run or preview")
     if action == "start" and (run is not None or base is not None or change is not None or answers):
@@ -291,8 +364,9 @@ def advance(project_root: str, *, request: str, action: str = "start", component
                 if component is not None or definition is not None or set(change) - {"inputs", "append"}:
                     raise ContractError("Append extends one fixed process and accepts only added declarations and inputs")
                 extended = reuse.append(program.root.definition, change["append"])
-                selected = components.extend(program.root, extended, ledger.root.parent,
-                                             ledger.root / "drafts" / digest(payload)[7:])
+                destination = Path(preview_directory) if preview_directory is not None else \
+                    ledger.root / "drafts" / digest(payload)[7:]
+                selected = components.extend(program.root, extended, ledger.root.parent, destination)
                 program = compile_component(selected, paths, pinned=program.components)
                 actual_inputs.update(change.get("inputs", {}))
             else:
@@ -305,41 +379,29 @@ def advance(project_root: str, *, request: str, action: str = "start", component
         selected = components.freeze(definition, project_root) if definition is not None \
             else components.resolve(component, paths)
         program = compile_component(selected, paths)
-    actual_inputs = _inputs(ledger, actual_inputs)
+    actual_inputs = _inputs(ledger, actual_inputs, persist=mode != "preview")
     if set(actual_sources) - set(program.root.inputs):
         raise ContractError("Input sources must name a declared input")
     for name, source in actual_sources.items():
         if source.get("simulation") is True and not simulation:
             raise ContractError(f"A simulated source cannot supply a physical run: {name}")
+    preview_questions = {}
+    if action == "resume":
+        allowed = {question["id"]: question for question in ledger.questions(prior["id"], pending_only=False)}
+        preview_questions = _resume_answers(program, frames, allowed, answers or [], paths)
+    active_withdrawals = set(withdrawals.active(ledger))
+    if active_withdrawals and mode != "preview":
+        _withdrawal_error(active_withdrawals, answers or [])
+        _withdrawal_error(active_withdrawals, preview_questions)
+        _withdrawal_error(active_withdrawals,
+                           {"component": program.root.id, "revision": program.root.revision})
     if mode == "preview":
-        extra = set(actual_inputs) - program.root.inputs.keys()
-        if extra and not program.root.definition.get("allow_extra_inputs", False):
-            raise ContractError(f"Undeclared process inputs: {sorted(extra)}")
-        for name, contract in program.root.inputs.items():
-            if name in actual_inputs:
-                validate_value(contract, actual_inputs[name], name=name)
-        missing = [{"kind": "input", "name": name, "contract": contract}
-                   for name, contract in program.root.inputs.items()
-                   if name not in actual_inputs and "default" not in contract]
-        return {"status": "preview", "component": program.root.id, "revision": program.root.revision,
-                "unresolved": [*program.unresolved, *missing], "inputs": actual_inputs,
-                "calls": program.bindings, "executed": False}
+        return Execution(None, program, {"id": "preview", "simulation": simulation},
+                         limits=limits, sources=actual_sources, libraries=paths,
+                         preview=True, frames=frames if action == "resume" else {},
+                         answers=preview_questions).preview(actual_inputs)
     if action == "resume":
         active = prior
-        allowed = {q["id"]: q for q in ledger.questions(prior["id"], pending_only=False)}
-        checked_program = program
-        for answer in answers or []:
-            if answer.get("question") not in allowed:
-                raise ContractError("The answer does not belong to this execution")
-            if bool("value" in answer) == bool("unable" in answer):
-                raise ContractError("An answer supplies either a value or a reason it is unavailable")
-            if not all(isinstance(answer.get(k), str) and answer[k].strip() for k in ("source", "basis")):
-                raise ContractError("An answer requires its actual source and basis")
-            if "value" in answer:
-                validate_value(allowed[answer["question"]]["detail"]["contract"], answer["value"])
-                if allowed[answer["question"]]["detail"].get("kind") == "method":
-                    checked_program = _preflight_method(checked_program, frames,
-                        allowed[answer["question"]], answer["value"], paths)
         with ledger.atomic():
             ledger.request_run(request, payload, active["id"])
             for answer in answers or []:
@@ -367,29 +429,44 @@ def advance(project_root: str, *, request: str, action: str = "start", component
     return _drive(ledger, config, request, payload, active, paths)
 
 
-def inspect(project_root: str, *, run: str | None = None, current: bool = False,
+def inspect(project_root: str, *, run: str | None = None, component=None,
+            libraries: list[str] | None = None, current: bool = False,
             pointer: str | None = None, offset: int = 0, limit: int | None = None,
             operation: str | None = None) -> dict:
-    interface.validate("inspect", {"run": run, "current": current, "pointer": pointer,
+    interface.validate("inspect", {"run": run, "component": component, "libraries": libraries,
+                                  "current": current, "pointer": pointer,
                                   "offset": offset, "limit": limit, "operation": operation})
     if operation is not None:
-        if run is not None or current or pointer is not None or offset or limit is not None:
+        if run is not None or component is not None or libraries is not None or current or pointer is not None or offset or limit is not None:
             raise ContractError("Operation inspection cannot also select a run")
         return interface.describe(operation)
-    if run is None:
-        raise ContractError("Run inspection requires a run")
+    if (run is None) == (component is None):
+        raise ContractError("Select exactly one run or component for inspection")
     if offset and limit is None:
         raise ContractError("An offset requires a page limit")
     if limit is not None and pointer is None:
         raise ContractError("A page limit requires a pointer")
     ledger, _ = _project(project_root)
+    if component is not None:
+        if current:
+            raise ContractError("Current evidence assessment requires a run")
+        _, config = _project(project_root)
+        paths = libraries if libraries is not None else config["libraries"]
+        selected = components.resolve(component, paths)
+        program = compile_component(selected, paths)
+        result = {"component": {"id": selected.id, "revision": selected.revision},
+                  "definition": selected.definition, "assets": selected.assets,
+                  "program": typed_ir(program)}
+        return reports.page(result, pointer=pointer, offset=offset, limit=limit) if pointer is not None else result
+    if libraries is not None:
+        raise ContractError("Library selection belongs to component inspection")
     record = ledger.run(run)
     if not record:
         raise KeyError(f"Unknown run {run}")
     result = {"run": record, "events": ledger.events(run), "artifacts": ledger.artifacts(run),
               "questions": ledger.questions(run, pending_only=False), "judgments": ledger.findings(run)}
     if current:
-        review = evidence.recheck(ledger, run)
+        review = evidence.recheck(ledger, run, withdrawn=withdrawals.active(ledger))
         result["current"] = {**review, "material_integrity": review["integrity"]["ok"]}
         result["events"] = ledger.events(run)
     if pointer is not None:
@@ -483,7 +560,19 @@ def operate(project_root: str, *, operation: str, arguments: dict) -> dict:
         return qualify(project_root, args["component"], libraries=args.get("libraries"))
     if operation == "publish":
         return components.publish(args["component"], args["library"])
-    if operation in {"deliver", "extract", "export_bundle", "import_bundle"}:
+    if operation == "deliver":
+        selected = components.resolve(args["component"], config.get("libraries", []))
+        _withdrawal_error(set(withdrawals.active(ledger)), {
+            "id": selected.id, "revision": selected.revision, "assets": selected.assets,
+        })
+        destination = str(Path(args["destination"]).expanduser().resolve())
+        result = components.delivery(selected, destination, args.get("group"),
+                                     libraries=config.get("libraries", []))
+        result["delivery_record"] = delivery_records.record(
+            ledger, component={"id": selected.id, "revision": selected.revision},
+            group=args.get("group"), destination=destination, manifest=result)
+        return result
+    if operation in {"extract", "export_bundle", "import_bundle"}:
         result = transfer.operate(ledger, config, operation, args)
         if operation == "import_bundle":
             _store_materials(ledger, result)
@@ -492,7 +581,20 @@ def operate(project_root: str, *, operation: str, arguments: dict) -> dict:
         return knowledge_index.detail(config["workspace"], args["id"])
     if operation == "select_lead":
         return _select_lead(ledger, config, **args)
+    if operation == "impact":
+        return impact.query(ledger, args["identity"], projects=args.get("projects"),
+                            offset=args.get("offset", 0), limit=args.get("limit", 100))
+    if operation == "withdraw":
+        return withdrawals.withdraw(ledger, args["identity"], reason=args["reason"])
+    if operation == "restore":
+        return withdrawals.restore(ledger, args["withdrawal_id"], reason=args["reason"])
+    if operation == "withdrawals":
+        return {"items": withdrawals.records(ledger, active_only=args.get("active_only", False))}
+    if operation == "delivery_records":
+        return {"items": delivery_records.records(ledger)}
     if operation == "recheck":
+        args["withdrawn"] = sorted(set(args.get("withdrawn") or ()) | set(withdrawals.active(ledger)))
+        args["additional"] = args.get("additional") or []
         return evidence.recheck(ledger, args.pop("run"), **args)
     if operation == "material":
         data = ledger.get(args["ref"])
@@ -510,7 +612,7 @@ def qualify(project_root: str, component, *, libraries: list | None = None) -> d
     results = []
     for case in selected.definition.get("cases", []):
         result = advance(project_root, request="qualification:" + selected.revision + ":" + case["id"],
-                         component=component, inputs=case["inputs"], libraries=libraries)
+                         component=component, inputs=case["inputs"], libraries=libraries, detail=True)
         checks, error = [], result.get("error")
         expected = case.get("expected_outcome", "pass")
         if expected not in {"pass", "fail"}:

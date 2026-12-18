@@ -37,19 +37,33 @@ For a joint implementation, `coverage` maps each pinned member's inputs, outputs
 
 ## Extraction and Replacement
 
-`extract` creates an ordinary definition with explicitly opened input or method positions. Fixed values remain fixed. Open inputs receive new values under their contracts. Open methods require an explicitly offered replacement.
+`extract` selects an actual completed frame using `invocation`, whose default is `"root"`. A nested invocation uses its recorded frame path. The draft pins that frame's inputs, sources and recursively selected dynamic methods. Missing or incomplete frames cannot supply an extracted result. Fixed values remain fixed. Open inputs receive new values under their contracts. Open methods require an explicitly offered replacement.
 
-The Python helper `reuse.extract(definition, open_inputs=(), open_methods=(), title=None)` returns the extracted definition. `reuse.replacement(original, offered, mapping)` reports contract issues for the offered replacement. Input and output mappings relate the old and new named ports.
+For the completed `first` run in the [interface example](local-interfaces.md), reopen the sample and limit inputs together.
 
-Extraction from a run fixes a dynamically selected method as an explicit dependency. The selected call retains its conditions when the extracted process runs in another project. Opening that method again preserves its interface and proof responsibilities while asking for a new explicit choice.
+```python
+draft = api.operate(
+    root, operation="extract",
+    arguments={
+        "run": first["run"], "invocation": "root",
+        "open_inputs": ["samples", "limit"],
+    },
+)
+```
+
+The result includes the draft's `definition` and `directory`. Use a nested frame path from the run's recorded invocation when selecting a completed child.
+
+The Python helper `reuse.extract(definition, open_inputs=(), open_methods=(), title=None)` opens uniquely named steps in that definition and returns the extracted definition. Run extraction accepts exact local paths, including nested call paths. Both require named positions. `reuse.replacement(original, offered, mapping)` reports contract issues for the offered replacement. Input and output mappings relate the old and new named ports.
+
+Extraction from a run fixes each dynamically selected method as an explicit dependency, including choices made inside nested calls. The selected calls retain their port mappings, conditions and source provenance when the extracted process runs in another project. A finite nested method path opens only the selected call, including inside recursive processes. Calls outside that path retain their fixed implementations. Opening a method again preserves its interface and proof responsibilities while asking for a new explicit choice.
 
 An input retained from the run carries its `default` value and `default_source` provenance. Conditions apply whenever that value supplies the input. Simulated defaults can only supply simulations. Opening an input removes the default and its source together. A new observation needs its own source.
 
 When a retained value references a file, extraction includes its verified bytes in the draft's declared materials. An open input contributes no observation file. Files required by the implementation or its qualification cases remain pinned. Use the returned `directory` to load the draft together with its files.
 
-An open typed method slot can be filled through a waiting run's `resume` answer. The answer supplies `value={"component":ref}` with an optional same-name `mapping`. Preflight validates the contract before the selection extends the pinned Program. Renamed ports require an explicit adapter. See [method questions](processes.md#questions-and-choices).
+An open typed method slot can be filled through a waiting run's `resume` answer. The answer supplies `value={"component":ref}` with an optional `mapping={"inputs":{slot:offered},"outputs":{slot:offered}}`. Identity completion must produce total bijections. Preflight validates the mapping and contracts before the selection extends the pinned Program. Unit and protocol conversions require explicit computation. See [method questions](processes.md#questions-and-choices).
 
-Replacement needs compatible inputs, outputs, scope, claim responsibilities and effects. The new execution must provide its own applicable evidence. Retaining a proof program or a claim declaration preserves a verification obligation.
+Replacement needs compatible inputs, outputs, scope, claim responsibilities and effects. Checked descendants retain their responsibilities and the bindings connecting their evidence to public outputs. Unrelated unused computations can change independently. The new execution must provide its own applicable evidence. Retaining a proof program or a claim declaration preserves a verification obligation.
 
 Review the extracted definition, then use the same compilation, execution, qualification and publication path as any authored component.
 

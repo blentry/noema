@@ -37,7 +37,7 @@ class TransferTests(unittest.TestCase):
             "claims": [], "dependencies": {}, "cases": [],
         }
         self.run = api.advance(str(self.project), request="produce", definition=self.definition,
-                               inputs={"n": 1})
+                               inputs={"n": 1}, detail=True)
         self.ledger = Ledger(self.project)
 
     def test_run_bundle_exports_selected_snapshot_and_transitive_blobs(self):
@@ -122,7 +122,7 @@ class TransferTests(unittest.TestCase):
         shutil.rmtree(self.project)
         receiver = self.root / "receiver"
         receiver.mkdir()
-        result = api.advance(str(receiver), request="fixed-bytes", component=str(fixed))
+        result = api.advance(str(receiver), request="fixed-bytes", component=str(fixed), detail=True)
         self.assertEqual(result["status"], "completed", result)
         self.assertEqual(result["outputs"], {"raw": {"artifact": digest(b"elpmas")}}, result)
         self.assertEqual(Ledger(receiver).get(digest(b"sample")), b"sample")

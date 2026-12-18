@@ -51,6 +51,13 @@ def _text(value, label):
     return value
 
 
+def _workspace_text(value, label):
+    _text(value, label)
+    if not value.strip():
+        raise ValueError(f"{label} must be a nonempty string")
+    return value
+
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
     id TEXT PRIMARY KEY, component TEXT NOT NULL, revision TEXT NOT NULL,
@@ -105,6 +112,38 @@ CREATE TABLE IF NOT EXISTS physical.reservations (
     released INTEGER NOT NULL DEFAULT 0, successor_state TEXT, consumed INTEGER,
     PRIMARY KEY(simulation, run_id, event, object_id)
 );
+CREATE TABLE IF NOT EXISTS workspace.projects (
+    project TEXT PRIMARY KEY, database TEXT NOT NULL, registered_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS workspace.withdrawals (
+    id TEXT PRIMARY KEY, identity TEXT NOT NULL, reason TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('active', 'restored')),
+    created_at TEXT NOT NULL, restored_at TEXT, restore_reason TEXT,
+    project TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS workspace.active_withdrawal_identity
+    ON withdrawals(identity) WHERE status = 'active';
+CREATE TABLE IF NOT EXISTS workspace.withdrawal_events (
+    id TEXT PRIMARY KEY, withdrawal_id TEXT NOT NULL REFERENCES withdrawals(id),
+    action TEXT NOT NULL CHECK(action IN ('withdraw', 'restore')),
+    reason TEXT NOT NULL, recorded_at TEXT NOT NULL, project TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS workspace.withdrawal_event_no_update
+    BEFORE UPDATE ON withdrawal_events
+    BEGIN SELECT RAISE(ABORT, 'Withdrawal audit events are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS workspace.withdrawal_event_no_delete
+    BEFORE DELETE ON withdrawal_events
+    BEGIN SELECT RAISE(ABORT, 'Withdrawal audit events are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS workspace.withdrawal_identity_immutable
+    BEFORE UPDATE ON withdrawals
+    WHEN NEW.id != OLD.id OR NEW.identity != OLD.identity OR NEW.reason != OLD.reason
+         OR NEW.created_at != OLD.created_at OR NEW.project != OLD.project
+         OR OLD.status != 'active' OR NEW.status != 'restored'
+         OR NEW.restored_at IS NULL OR NEW.restore_reason IS NULL
+    BEGIN SELECT RAISE(ABORT, 'Invalid withdrawal state transition'); END;
+CREATE TRIGGER IF NOT EXISTS workspace.withdrawal_no_delete
+    BEFORE DELETE ON withdrawals
+    BEGIN SELECT RAISE(ABORT, 'Withdrawal records are retained'); END;
 """
 
 
@@ -118,11 +157,14 @@ class Ledger:
 
     def __init__(self, project_root, workspace=None):
         self.root = Path(project_root).resolve() / ".noema"
+        self.project = self.root.parent
         self.objects = self.root / "objects"
         self.objects.mkdir(parents=True, exist_ok=True)
         self.database = self.root / "ledger.sqlite3"
-        shared = Path(workspace).resolve() / ".noema" if workspace is not None else self.root
+        self.workspace_root = Path(workspace).expanduser().resolve() if workspace is not None else self.project
+        shared = self.workspace_root / ".noema" if workspace is not None else self.root
         shared.mkdir(parents=True, exist_ok=True)
+        self.workspace_database = shared / "workspace.sqlite3"
         self._physical = shared / "physical.sqlite3"
         self._local = local()
         db = self._connect()
@@ -130,6 +172,7 @@ class Ledger:
             db.executescript(_SCHEMA)
         finally:
             db.close()
+        self.register_workspace_project()
         with self.atomic() as db:
             for run in db.execute("SELECT * FROM runs WHERE status = 'running'").fetchall():
                 if _owner(run["owner_pid"]) != run["owner_start"]:
@@ -158,6 +201,8 @@ class Ledger:
             db.execute("PRAGMA synchronous = FULL")
             db.execute("ATTACH DATABASE ? AS physical", (str(self._physical),))
             db.execute("PRAGMA physical.synchronous = FULL")
+            db.execute("ATTACH DATABASE ? AS workspace", (str(self.workspace_database),))
+            db.execute("PRAGMA workspace.synchronous = FULL")
             return db
         except BaseException:
             db.close()
@@ -544,6 +589,245 @@ class Ledger:
                     "SELECT value FROM findings WHERE run_id = ? ORDER BY rowid", (run_id,)
                 )
             ]
+
+    def register_workspace_project(self):
+        """Register this explicitly opened project for workspace-local queries."""
+        project, database = str(self.project), str(self.database)
+        with self.atomic() as db:
+            row = db.execute(
+                "SELECT database FROM workspace.projects WHERE project = ?", (project,)
+            ).fetchone()
+            if row is not None and row["database"] != database:
+                raise ValueError(f"Workspace project {project} has a different ledger path")
+            db.execute(
+                "INSERT OR IGNORE INTO workspace.projects VALUES (?, ?, ?)",
+                (project, database, _now()),
+            )
+
+    @contextmanager
+    def _workspace_read(self):
+        nested = getattr(self._local, "db", None)
+        if nested is not None:
+            yield nested, "workspace."
+            return
+        db = sqlite3.connect(self.workspace_database.as_uri() + "?mode=ro", uri=True)
+        db.row_factory = _rows
+        try:
+            db.execute("BEGIN")
+            yield db, ""
+        finally:
+            db.close()
+
+    def workspace_projects(self):
+        """Return only project paths explicitly registered through this workspace."""
+        with self._workspace_read() as (db, schema):
+            records = db.execute(
+                f"SELECT project, database, registered_at FROM {schema}projects ORDER BY project"
+            ).fetchall()
+        result = []
+        for record in records:
+            project = Path(record["project"]).resolve()
+            expected = project / ".noema" / "ledger.sqlite3"
+            database = Path(record["database"]).resolve()
+            if database != expected:
+                raise ValueError(f"Invalid registered ledger path for {project}")
+            config_path = project / ".noema" / "project.json"
+            if config_path.is_file():
+                config = json.loads(config_path.read_bytes())
+                if not isinstance(config, dict) or config.get("format") != "noema.project/1":
+                    raise ValueError(f"Invalid project configuration for {project}")
+                workspace = config.get("workspace")
+                if not isinstance(workspace, str) or not workspace:
+                    raise ValueError(f"Missing configured workspace for {project}")
+                if Path(workspace).expanduser().resolve() != self.workspace_root:
+                    continue
+            result.append({**record, "project": str(project), "database": str(database),
+                           "available": database.is_file()})
+        return result
+
+    def workspace_runs(self, projects=None):
+        """Yield raw run records from explicitly registered projects using read-only DBs."""
+        connected = self.workspace_projects()
+        if projects is not None:
+            if isinstance(projects, (str, bytes)) or not isinstance(projects, (list, tuple, set)):
+                raise TypeError("projects must be a collection of connected project paths")
+            selected = {str(Path(item).expanduser().resolve()) for item in projects}
+            known = {record["project"] for record in connected}
+            unknown = selected - known
+            if unknown:
+                raise ValueError(f"Projects are not connected to this workspace: {sorted(unknown)}")
+            connected = [record for record in connected if record["project"] in selected]
+        for project in connected:
+            path = Path(project["database"])
+            if not project["available"]:
+                continue
+            db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+            db.row_factory = _rows
+            try:
+                db.execute("BEGIN")
+                runs = db.execute("SELECT * FROM runs ORDER BY created_at, id").fetchall()
+                for raw_run in runs:
+                    run = dict(raw_run)
+                    run["component"] = json.loads(run["component"])
+                    run["inputs"] = json.loads(run["inputs"])
+                    run["detail"] = json.loads(run["detail"]) if run["detail"] is not None else None
+                    run["simulation"] = bool(run["simulation"])
+                    run_id = run["id"]
+                    events = [
+                        {**item, "detail": json.loads(item["detail"])}
+                        for item in db.execute(
+                            "SELECT * FROM events WHERE run_id = ? ORDER BY sequence", (run_id,)
+                        )
+                    ]
+                    frames = {
+                        item["path"]: json.loads(item["frame"])
+                        for item in db.execute(
+                            "SELECT path, frame FROM frames WHERE run_id = ? ORDER BY path", (run_id,)
+                        )
+                    }
+                    findings = [
+                        json.loads(item["value"])
+                        for item in db.execute(
+                            "SELECT value FROM findings WHERE run_id = ? ORDER BY rowid", (run_id,)
+                        )
+                    ]
+                    questions = [
+                        {**item, "detail": json.loads(item["detail"]),
+                         "answer": json.loads(item["answer"]) if item["answer"] is not None else None}
+                        for item in db.execute(
+                            "SELECT id, key, detail, answer FROM questions WHERE run_id = ? ORDER BY rowid",
+                            (run_id,),
+                        )
+                    ]
+                    artifacts = db.execute(
+                        "SELECT role, name, ref FROM artifacts WHERE run_id = ? ORDER BY role, name",
+                        (run_id,),
+                    ).fetchall()
+                    yield {"project": project["project"], "run": run, "events": events,
+                           "frames": frames, "findings": findings, "questions": questions,
+                           "artifacts": artifacts}
+            finally:
+                db.close()
+
+    def workspace_delivery_records(self, projects=None):
+        """Yield delivery receipts from connected project ledgers without writes."""
+        connected = self.workspace_projects()
+        if projects is not None:
+            if isinstance(projects, (str, bytes)) or not isinstance(projects, (list, tuple, set)):
+                raise TypeError("projects must be a collection of connected project paths")
+            selected = {str(Path(item).expanduser().resolve()) for item in projects}
+            known = {record["project"] for record in connected}
+            unknown = selected - known
+            if unknown:
+                raise ValueError(f"Projects are not connected to this workspace: {sorted(unknown)}")
+            connected = [record for record in connected if record["project"] in selected]
+        for project in connected:
+            if not project["available"]:
+                continue
+            path = Path(project["database"])
+            db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+            db.row_factory = _rows
+            try:
+                db.execute("BEGIN")
+                exists = db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'delivery_records'"
+                ).fetchone()
+                if exists is None:
+                    continue
+                rows = db.execute(
+                    "SELECT result, recorded_at FROM delivery_records "
+                    "ORDER BY recorded_at, operation_key"
+                )
+                for row in rows:
+                    yield {
+                        "project": project["project"],
+                        "delivery": {**json.loads(row["result"]),
+                                     "recorded_at": row["recorded_at"]},
+                    }
+            finally:
+                db.close()
+
+    @staticmethod
+    def _workspace_withdrawal(row):
+        return dict(row) if row is not None else None
+
+    def withdraw_source(self, identity, reason):
+        """Record a workspace-wide source withdrawal, idempotently by identity/reason."""
+        _workspace_text(identity, "Withdrawal identity")
+        _workspace_text(reason, "Withdrawal reason")
+        with self.atomic() as db:
+            row = db.execute(
+                "SELECT * FROM workspace.withdrawals WHERE identity = ? AND status = 'active'",
+                (identity,),
+            ).fetchone()
+            if row is not None:
+                if row["reason"] != reason:
+                    raise ValueError("An active withdrawal cannot change its reason")
+                return self._workspace_withdrawal(row)
+            identity_id = "urn:noema:withdrawal:" + uuid4().hex
+            now = _now()
+            db.execute(
+                "INSERT INTO workspace.withdrawals "
+                "(id, identity, reason, status, created_at, project) VALUES (?, ?, ?, 'active', ?, ?)",
+                (identity_id, identity, reason, now, str(self.project)),
+            )
+            db.execute(
+                "INSERT INTO workspace.withdrawal_events VALUES (?, ?, 'withdraw', ?, ?, ?)",
+                ("urn:noema:withdrawal-event:" + uuid4().hex, identity_id, reason, now,
+                 str(self.project)),
+            )
+            return self._workspace_withdrawal(
+                db.execute("SELECT * FROM workspace.withdrawals WHERE id = ?", (identity_id,)).fetchone()
+            )
+
+    def restore_source(self, withdrawal_id, reason):
+        """Restore one withdrawal without deleting its workspace audit history."""
+        _workspace_text(withdrawal_id, "Withdrawal ID")
+        _workspace_text(reason, "Restoration reason")
+        with self.atomic() as db:
+            row = db.execute(
+                "SELECT * FROM workspace.withdrawals WHERE id = ?", (withdrawal_id,)
+            ).fetchone()
+            if row is None:
+                raise KeyError(f"Unknown withdrawal {withdrawal_id}")
+            if row["status"] == "restored":
+                if row["restore_reason"] != reason:
+                    raise ValueError("A restoration cannot change its reason")
+                return self._workspace_withdrawal(row)
+            now = _now()
+            db.execute(
+                "UPDATE workspace.withdrawals SET status = 'restored', restored_at = ?, "
+                "restore_reason = ? WHERE id = ?",
+                (now, reason, withdrawal_id),
+            )
+            db.execute(
+                "INSERT INTO workspace.withdrawal_events VALUES (?, ?, 'restore', ?, ?, ?)",
+                ("urn:noema:withdrawal-event:" + uuid4().hex, withdrawal_id, reason, now,
+                 str(self.project)),
+            )
+            return self._workspace_withdrawal(
+                db.execute("SELECT * FROM workspace.withdrawals WHERE id = ?", (withdrawal_id,)).fetchone()
+            )
+
+    def workspace_withdrawals(self, active_only=False):
+        """Read withdrawal state and its ordered audit events without writing a run."""
+        if not isinstance(active_only, bool):
+            raise TypeError("active_only must be boolean")
+        where = " WHERE status = 'active'" if active_only else ""
+        with self._workspace_read() as (db, schema):
+            rows = db.execute(
+                f"SELECT * FROM {schema}withdrawals" + where + " ORDER BY rowid"
+            ).fetchall()
+            records = []
+            for row in rows:
+                record = self._workspace_withdrawal(row)
+                record["events"] = db.execute(
+                    "SELECT id, action, reason, recorded_at, project "
+                    f"FROM {schema}withdrawal_events WHERE withdrawal_id = ? ORDER BY rowid",
+                    (row["id"],),
+                ).fetchall()
+                records.append(record)
+        return records
 
     def resource_state(self, object_id, *, simulation=False):
         """Read the current physical state without establishing or reserving it."""

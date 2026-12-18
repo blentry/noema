@@ -4,9 +4,9 @@
 
 A `Component` carries `id`, `revision`, `definition`, `directory` and `assets`. Its definition uses `format="noema.component/1"`. Named `inputs` and `outputs` describe concepts, structure and semantic constraints. Every output has an explicit `binding`. The `process` array declares operations and `claims` describe what their checks can establish.
 
-`revision` is the digest of the normalized definition and its asset digest map. Labels and human-readable versions help discovery. The content digest pins the exact revision used by a run.
+`revision` is the digest of the normalized definition and its asset digest map. Labels, human-readable versions and optional `metadata.aliases` help discovery. Aliases can contain multilingual search terms. They leave the component's scientific contracts unchanged. The content digest pins the exact revision used by a run.
 
-`Program` contains the chosen `root`, resolved `components`, `fingerprint`, `bindings` and `unresolved` positions. Compilation resolves only dependencies and calls named in the definition. Recursive calls retain their identity and execute through nested frames. A finite depth limit bounds recursion.
+`Program` contains the chosen `root`, resolved `components`, `fingerprint`, `bindings`, `mappings` and `unresolved` positions. The fingerprint includes component revisions, method bindings and canonical mappings. Compilation resolves only dependencies and calls named in the definition. Recursive calls retain their identity and execute through nested frames. A finite depth limit bounds recursion.
 
 ## Contracts and Bindings
 
@@ -15,6 +15,10 @@ A port contract has a `concept`, optional `schema` and optional `semantics`. Sch
 Two equal numbers can describe different sensors or acquisitions. Reusing one binding preserves one source identity. Independent experiments require independent source records.
 
 Bindings name the supplying input or step. JSON Pointers select fields without changing their meaning. Numerical transformations, reference changes and conversions are explicit process operations.
+
+A method slot uses a canonical mapping with `inputs` and `outputs`. Both map slot names to offered names. Explicit entries plus identity completion must form a total bijection for each interface. Actual child frames use offered names, and the parent retains its slot names. Mapping never infers a unit or protocol conversion.
+
+Input consumption follows the selected control path. An unused branch does not require its inputs. An explicitly supplied invalid value is an error. JSON `null`, represented as Python `None`, is a supplied value and must satisfy the receiving schema.
 
 Use `fields` to attach a contract to a JSON Pointer. `sameSourceAs` and `differentFromPort` compare source occurrences. `projectFrom` and `pointer` identify a projection of another port's source. A nominal type relationship can use an explicitly adopted `witnesses` entry with `id`, `source`, `target`, `relation` and `adopted=true`. Such a relationship leaves unit, protocol and reference-frame requirements intact.
 

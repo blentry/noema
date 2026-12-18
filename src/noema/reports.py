@@ -27,6 +27,26 @@ def paths(request: str) -> dict:
     return {"report": f".noema/reports/{name}.md", "record": f".noema/reports/{name}.json"}
 
 
+def compact(result: dict) -> dict:
+    """Project a committed result without changing its identity or stored bytes."""
+    projected = {name: deepcopy(value) for name, value in result.items()
+                 if name not in {"outputs", "judgments"}}
+    projected["outputs"] = {}
+    for name, value in result.get("outputs", {}).items():
+        path = "/run/detail/outputs/" + name.replace("~", "~0").replace("/", "~1")
+        item = {"pointer": path}
+        if value is None or type(value) in (int, float, bool) or isinstance(value, str) and len(value) <= 240:
+            item["value"] = deepcopy(value)
+        projected["outputs"][name] = item
+    projected["judgments"] = [{
+        **{key: deepcopy(judgment[key]) for key in (
+            "id", "component", "revision", "invocation", "relation", "scope", "proposition",
+            "verdict", "expected", "required", "conditions", "limits", "conclusion") if key in judgment},
+        "pointer": "/run/detail/judgments/" + str(index),
+    } for index, judgment in enumerate(result.get("judgments", []))]
+    return projected
+
+
 def recent(project_root: Path | str, limit: int = 12) -> list[dict]:
     path = Path(project_root) / ".noema" / "recent.json"
     return json.loads(path.read_bytes())[:limit] if path.is_file() else []

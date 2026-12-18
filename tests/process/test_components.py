@@ -98,9 +98,9 @@ class ComponentTests(unittest.TestCase):
         loaded = components.resolve({"id": component.id, "revision": component.revision}, [clone])
         self.assertEqual(loaded.definition, component.definition)
         self.assertEqual(loaded.assets, component.assets)
-        self.assertEqual(len(components.discover([clone], concept="Integer")), 1)
-        self.assertEqual(components.discover([clone], query="missing"), [])
-        self.assertEqual(components.discover([clone], relation="missing"), [])
+        self.assertEqual(len(components.discover([clone], concept="Integer")["items"]), 1)
+        self.assertEqual(components.discover([clone], query="missing")["items"], [])
+        self.assertEqual(components.discover([clone], relation="missing")["items"], [])
 
     def test_resolve_never_selects_latest_from_multiple_revisions(self):
         path = self.write()
@@ -325,7 +325,7 @@ class KnowledgeIndexTests(unittest.TestCase):
     def test_disabled_project_does_not_create_index_or_read_source(self):
         record = self.record()
         self.assertFalse(self.index.store(record, enabled=False)["indexed"])
-        self.assertEqual(self.index.search(), [])
+        self.assertEqual(self.index.search()["items"], [])
         self.assertFalse(self.index.path.exists())
         self.assertEqual(self.index.metrics["source_reads"], 0)
 
@@ -337,7 +337,7 @@ class KnowledgeIndexTests(unittest.TestCase):
         self.index.metrics["source_reads"] = 0
         Path(other["path"]).unlink()
         matches = self.index.search(query="storage bill", concept="Bill", relation="within-budget")
-        self.assertEqual(len(matches), 2)
+        self.assertEqual(len(matches["items"]), 2)
         self.assertEqual(self.index.metrics["source_reads"], 0)
         self.assertEqual(self.index.detail(record["id"])["record"]["outputs"], {"bill": 3})
         self.assertEqual(self.index.metrics["source_reads"], 1)
@@ -348,10 +348,10 @@ class KnowledgeIndexTests(unittest.TestCase):
         self.index.store(other, enabled=True)
         result = self.index.store({"project": record["project"]}, enabled=False)
         self.assertEqual(result["removed"], 1)
-        self.assertEqual([item["id"] for item in self.index.search()], [other["id"]])
+        self.assertEqual([item["id"] for item in self.index.search()["items"]], [other["id"]])
         self.assertTrue(Path(record["path"]).exists())
         self.index.path.unlink()
-        self.assertEqual([item["id"] for item in self.index.search()], [other["id"]])
+        self.assertEqual([item["id"] for item in self.index.search()["items"]], [other["id"]])
 
     def test_rebuild_is_derived_from_metadata_and_reads_no_materials(self):
         record = self.record()
@@ -359,7 +359,7 @@ class KnowledgeIndexTests(unittest.TestCase):
         self.index.path.unlink()
         Path(record["path"]).unlink()
         rebuilt = knowledge_index.Index(self.root / "workspace")
-        self.assertEqual(rebuilt.search(concept="Bill")[0]["id"], record["id"])
+        self.assertEqual(rebuilt.search(concept="Bill")["items"][0]["id"], record["id"])
         self.assertEqual(rebuilt.metrics["source_reads"], 0)
 
     def test_selected_source_tampering_is_reported(self):
@@ -374,8 +374,8 @@ class KnowledgeIndexTests(unittest.TestCase):
         self.index.store(record, enabled=True)
         record["title"] = "Updated calculation"
         self.index.store(record, enabled=True)
-        self.assertEqual(len(self.index.search()), 1)
-        self.assertEqual(self.index.search(query="updated")[0]["title"], record["title"])
+        self.assertEqual(len(self.index.search()["items"]), 1)
+        self.assertEqual(self.index.search(query="updated")["items"][0]["title"], record["title"])
         other = self.record(2, "other")
         other["id"] = record["id"]
         with self.assertRaisesRegex(ContractError, "another project"):
@@ -386,9 +386,9 @@ class KnowledgeIndexTests(unittest.TestCase):
             record = self.record(number)
             record["inputs"] = {"private": "data"}
             self.index.store(record, enabled=True)
-        self.assertEqual(len(self.index.search(limit=1)), 1)
-        self.assertNotIn("inputs", self.index.search(limit=1)[0])
-        self.assertEqual(self.index.search(query='" OR anything'), [])
+        self.assertEqual(len(self.index.search(limit=1)["items"]), 1)
+        self.assertNotIn("inputs", self.index.search(limit=1)["items"][0])
+        self.assertEqual(self.index.search(query='" OR anything')["items"], [])
         with self.assertRaises(ContractError):
             self.index.search(limit=0)
 

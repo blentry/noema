@@ -38,9 +38,17 @@ uv run noema open_project --project-root "$PWD" <<<'{"libraries":["../noema-comp
 uv run noema discover --project-root "$PWD" <<<'{"query":"longitudinal"}'
 ```
 
-五個入口為 `open_project`、`discover`、`advance`、`inspect`、`operate`。`advance` 的 `action` 為 `start`、`resume` 或 `revise`，`mode` 為 `preview` 或 `run`。預覽不執行科學計算。
+五個入口為 `open_project`、`discover`、`advance`、`inspect`、`operate`。`advance` 的 `action` 為 `start`、`resume` 或 `revise`，`mode` 為 `preview` 或 `run`。
 
-`operate` 的 `inspect_lead` 讀取已選來源，`select_lead` 按 `reference`、`method` 或 `evidence` 用途明確取用，`recheck` 不執行科學程式而複核已記錄證據。來源與條件保持不變，接收工程的主張仍需自身適用性評估。
+`discover` 使用 `offset` 與 `limit` 傳回確定性排序的精簡 `components`、`leads` 陣列，分頁資訊位於 `pages`。可選的 `metadata.aliases` 提供多語言搜尋詞。明確選擇後，以 `inspect(component=ref, libraries=[...])` 讀取完整定義、具型別的 IR 與素材；元件、執行、操作三種檢視互斥。 每頁最多 100 項。`match` 說明正規化查詢、參與比對的描述欄位、排序等級及精確概念或關係篩選。
+
+`advance` 預設傳回精簡顯示與完整紀錄的指標，小型純量可附原值，不會靜默截斷值。`detail=true` 傳回完整規範結果，顯示選項不計入冪等摘要。預覽採用執行時的繫結與控制語意，不執行科學計算，也不更改答案、快取或材料狀態；缺少的輸入與選擇、延後計算結果、錯誤分別呈現。僅所選分支按需使用輸入，明確無效的值會報錯，`None` 是須通過結構描述驗證的已提供值。
+
+具型別的方法對應採用 `{"inputs":{slot:offered},"outputs":{slot:offered}}`，同名補全後必須為完整雙射，不推斷單位或協定轉換。`extract` 預設以 `invocation="root"` 選取實際完成的框架，也可選擇已記錄的巢狀呼叫，遞迴固定動態選擇與來源。開放輸入會同時移除預設值及其來源。 `open_methods` 使用精確區域路徑，可含巢狀呼叫路徑，不接受數字序號。
+
+評估範圍為生命週期核驗與同源一般程式碼成本稽核，不包含付費模型研究，也不據此宣稱人或 AI 的效率提升。
+
+`operate` 的 `inspect_lead` 讀取已選來源，`select_lead` 按 `reference`、`method` 或 `evidence` 用途明確取用，`recheck` 不執行科學程式而複核已記錄證據。`impact` 在明確連接工程的運行記錄與交付回執中定位精確引用，不判斷科學結論。`withdraw` 與 `restore` 將撤回和恢復追加至 workspace 歷史。撤回期間目前複核會反映影響，原始判定維持不變。
 
 程序狀態與主張結論分別記錄。結論可為 `pass`、`fail`、`conditional`、`unknown` 或 `conflict`。選擇答案記錄方法選擇，事實、假設與證據保留各自的來源及條件。
 
